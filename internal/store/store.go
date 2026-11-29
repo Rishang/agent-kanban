@@ -27,9 +27,9 @@ type Settings struct {
 	DefaultCol      string          `json:"defaultCol"`
 	DefaultAssignee string          `json:"defaultAssignee"`
 	ArchiveDays     int             `json:"archiveDays"`
-	PlanStorage     string          `json:"planStorage,omitempty"` // "" = in the board's database; PlanStorageFiles = also as files in the repo; PlanStorageSupabase = mirrored to Supabase
+	PlanStorage     string          `json:"planStorage,omitempty"`   // "" = in the board's database; PlanStorageFiles = also as files in the repo; PlanStorageSupabase = mirrored to Supabase
 	TicketStorage   string          `json:"ticketStorage,omitempty"` // "" = only in the board's database (default); TicketStorageFiles = also exported as YAML files (ticketexport.go)
-	Me              string          `json:"me"`                    // per process (OS user), never stored: synced machines differ
+	Me              string          `json:"me"`                      // per process (OS user), never stored: synced machines differ
 	Perms           map[string]bool `json:"perms"`
 }
 
@@ -118,6 +118,28 @@ type Comment struct {
 	Who  string `json:"who"`
 	Text string `json:"text"`
 	T    int64  `json:"t"`
+	Anchor
+	ReplyTo  int64 `json:"replyTo,omitempty"`  // the comment this answers (one level: always a top-level comment)
+	Resolved bool  `json:"resolved,omitempty"` // a human marked the point handled (top-level comments)
+}
+
+// Anchor ties a comment to a passage of the task's plan: the selected text with a little context on each
+// side (a web-annotation "text quote" anchor), the ## section it was in and the plan version it was made on.
+// The board finds the passage again in later versions, or shows the comment as outdated.
+type Anchor struct {
+	Quote       string `json:"quote,omitempty"`
+	Prefix      string `json:"prefix,omitempty"`
+	Suffix      string `json:"suffix,omitempty"`
+	Section     string `json:"section,omitempty"`
+	PlanVersion int    `json:"planVersion,omitempty"`
+}
+
+// commentCols is the column list scanComment reads, after task_id when a query selects it.
+const commentCols = `id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved`
+
+func scanComment(r interface{ Scan(...any) error }, extra ...any) (c Comment, err error) {
+	err = r.Scan(append(extra, &c.ID, &c.Who, &c.Text, &c.T, &c.Quote, &c.Prefix, &c.Suffix, &c.Section, &c.PlanVersion, &c.ReplyTo, &c.Resolved)...)
+	return
 }
 
 type Task struct {
@@ -206,8 +228,10 @@ type MoveInput struct {
 }
 
 type CommentInput struct {
-	ID   string `json:"id" jsonschema:"task id"`
-	Text string `json:"text" jsonschema:"markdown comment"`
+	ID      string  `json:"id" jsonschema:"task id"`
+	Text    string  `json:"text" jsonschema:"markdown comment"`
+	ReplyTo int64   `json:"reply_to,omitempty"` // the comment this answers (MCP: CommentToolInput)
+	Anchor  *Anchor `json:"anchor,omitempty"`   // board only: the plan passage the comment is about
 }
 
 type RenameInput struct {
@@ -348,15 +372,15 @@ func getTasks(q querier, pid string, comments bool) ([]Task, error) {
 	if !comments {
 		return out, nil
 	}
-	crows, err := q.Query(`SELECT id,task_id,who,text,t FROM comments WHERE project=? ORDER BY id`, pid)
+	crows, err := q.Query(`SELECT task_id,`+commentCols+` FROM comments WHERE project=? ORDER BY id`, pid)
 	if err != nil {
 		return nil, err
 	}
 	defer crows.Close()
 	for crows.Next() {
-		var c Comment
 		var tid string
-		if err := crows.Scan(&c.ID, &tid, &c.Who, &c.Text, &c.T); err != nil {
+		c, err := scanComment(crows, &tid)
+		if err != nil {
 			return nil, err
 		}
 		if i, ok := idx[tid]; ok {
@@ -374,14 +398,14 @@ func getTask(q querier, pid, id string) (Task, error) {
 	if err != nil {
 		return t, err
 	}
-	rows, err := q.Query(`SELECT id,who,text,t FROM comments WHERE project=? AND task_id=? ORDER BY id`, pid, id)
+	rows, err := q.Query(`SELECT `+commentCols+` FROM comments WHERE project=? AND task_id=? ORDER BY id`, pid, id)
 	if err != nil {
 		return t, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var c Comment
-		if err := rows.Scan(&c.ID, &c.Who, &c.Text, &c.T); err != nil {
+		c, err := scanComment(rows)
+		if err != nil {
 			return t, err
 		}
 		t.Comments = append(t.Comments, c)
@@ -926,11 +950,30 @@ func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err err
 		if strings.TrimSpace(in.Text) == "" {
 			return Event{}, errors.New("comment text is required")
 		}
-		if _, err := getTask(tx, s.pid, in.ID); err != nil {
+		t, err := getTask(tx, s.pid, in.ID)
+		if err != nil {
 			return Event{}, err
 		}
 		c = Comment{Who: who, Text: in.Text, T: time.Now().UnixMilli()}
-		res, err := tx.Exec(`INSERT INTO comments(project,task_id,who,text,t) VALUES (?,?,?,?,?)`, s.pid, in.ID, c.Who, c.Text, c.T)
+		if in.ReplyTo != 0 {
+			var task string
+			if err := tx.QueryRow(`SELECT reply_to,task_id FROM comments WHERE project=? AND id=?`, s.pid, in.ReplyTo).Scan(&c.ReplyTo, &task); err != nil || task != in.ID {
+				return Event{}, fmt.Errorf("comment %d not found on %s", in.ReplyTo, in.ID)
+			}
+			if c.ReplyTo == 0 { // one level: a reply to a reply joins the same thread
+				c.ReplyTo = in.ReplyTo
+			}
+		} else if in.Anchor != nil {
+			if t.Plan == "" {
+				return Event{}, fmt.Errorf("%s has no plan to comment on", in.ID)
+			}
+			if c.Anchor, err = cleanAnchor(*in.Anchor); err != nil {
+				return Event{}, err
+			}
+			c.PlanVersion = t.PlanVersion // the version on screen when it was made
+		}
+		res, err := tx.Exec(`INSERT INTO comments(project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+			s.pid, in.ID, c.Who, c.Text, c.T, c.Quote, c.Prefix, c.Suffix, c.Section, c.PlanVersion, c.ReplyTo)
 		if err != nil {
 			return Event{}, err
 		}
@@ -939,6 +982,77 @@ func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err err
 		return Event{Action: "commented on", TaskID: in.ID}, err
 	})
 	return
+}
+
+// cleanAnchor normalises a passage anchor: whitespace collapsed, quote at most 500 characters, context 64.
+func cleanAnchor(a Anchor) (Anchor, error) {
+	norm := func(s string, n int, tail bool) string {
+		r := []rune(strings.Join(strings.Fields(s), " "))
+		if len(r) <= n {
+			return string(r)
+		}
+		if tail {
+			return string(r[len(r)-n:])
+		}
+		return string(r[:n])
+	}
+	q := norm(a.Quote, 1<<30, false)
+	if q == "" {
+		return Anchor{}, errors.New("anchor needs the quoted text")
+	}
+	if len([]rune(q)) > 500 {
+		return Anchor{}, errors.New("the selected passage is too long (500 characters at most): select less")
+	}
+	return Anchor{Quote: q, Prefix: norm(a.Prefix, 64, true), Suffix: norm(a.Suffix, 64, false), Section: norm(a.Section, 200, false)}, nil
+}
+
+// ResolveComment marks a top-level comment handled, or open again. Only people on the board resolve: an agent
+// answers with a reply instead, so it can't close a reviewer's point it only partly fixed.
+func (s *Store) ResolveComment(who, via, taskID string, id int64, resolved bool) error {
+	if via != "ui" {
+		return errors.New("only people on the board resolve comments; reply instead (add_comment reply_to)")
+	}
+	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
+		res, err := tx.Exec(`UPDATE comments SET resolved=? WHERE project=? AND task_id=? AND id=? AND reply_to=0`, resolved, s.pid, taskID, id)
+		if err != nil {
+			return Event{}, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return Event{}, fmt.Errorf("comment %d not found on %s (replies can't be resolved)", id, taskID)
+		}
+		action := "resolved a comment on"
+		if !resolved {
+			action = "reopened a comment on"
+		}
+		_, err = tx.Exec(`UPDATE tasks SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, taskID)
+		return Event{Action: action, TaskID: taskID, Detail: fmt.Sprint("#", id)}, err
+	})
+}
+
+// DeleteComment removes a comment, and its replies when it starts a thread. People on the board only: agents
+// can't remove what a reviewer wrote.
+func (s *Store) DeleteComment(who, via, taskID string, id int64) error {
+	if via != "ui" {
+		return errors.New("only people on the board delete comments")
+	}
+	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
+		res, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id=? AND (id=? OR reply_to=?)`, s.pid, taskID, id, id)
+		if err != nil {
+			return Event{}, err
+		}
+		n, _ := res.RowsAffected()
+		if n == 0 {
+			return Event{}, fmt.Errorf("comment %d not found on %s", id, taskID)
+		}
+		detail := fmt.Sprint("#", id)
+		if replies := n - 1; replies == 1 {
+			detail += " and its reply"
+		} else if replies > 1 {
+			detail += fmt.Sprintf(" and %d replies", replies)
+		}
+		_, err = tx.Exec(`UPDATE tasks SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, taskID)
+		return Event{Action: "deleted a comment on", TaskID: taskID, Detail: detail}, err
+	})
 }
 
 // ---------- board configuration (UI only) ----------
@@ -1252,10 +1366,14 @@ func (s *Store) Import(who string, b Board) error {
 			if err := s.insertTask(tx, t); err != nil {
 				return Event{}, fmt.Errorf("task %s: %w", t.ID, err)
 			}
+			ids := map[int64]int64{} // exported comment id → new id, for replies
 			for _, c := range t.Comments {
-				if _, err := tx.Exec(`INSERT INTO comments(project,task_id,who,text,t) VALUES (?,?,?,?,?)`, s.pid, t.ID, c.Who, c.Text, c.T); err != nil {
+				res, err := tx.Exec(`INSERT INTO comments(project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+					s.pid, t.ID, c.Who, c.Text, c.T, c.Quote, c.Prefix, c.Suffix, c.Section, c.PlanVersion, ids[c.ReplyTo], c.Resolved)
+				if err != nil {
 					return Event{}, err
 				}
+				ids[c.ID], _ = res.LastInsertId()
 			}
 			var n int
 			if i := strings.LastIndex(t.ID, "-"); i >= 0 {

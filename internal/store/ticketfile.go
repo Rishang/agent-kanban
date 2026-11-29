@@ -59,10 +59,19 @@ type TicketCheck struct {
 	Done bool   `yaml:"done"`
 }
 
+// TicketComment is one comment. Replies point at their thread's first comment (reply_to); a comment on a
+// passage of the plan carries the quoted text, its ## section, the plan version it was made on and whether a
+// human resolved it.
 type TicketComment struct {
-	Who  string `yaml:"who"`
-	At   string `yaml:"at"`
-	Text string `yaml:"text"`
+	ID          int64  `yaml:"id"`
+	Who         string `yaml:"who"`
+	At          string `yaml:"at"`
+	ReplyTo     int64  `yaml:"reply_to,omitempty"`
+	Quote       string `yaml:"quote,omitempty"`
+	Section     string `yaml:"section,omitempty"`
+	PlanVersion int    `yaml:"plan_version,omitempty"`
+	Resolved    bool   `yaml:"resolved,omitempty"`
+	Text        string `yaml:"text"`
 }
 
 // Ticket statuses in a file: the role of the ticket's column.
@@ -120,7 +129,8 @@ func ticketFileOf(t Task, cols []Column, subs []Task) TicketFile {
 		f.Checklist = append(f.Checklist, TicketCheck{fileText(c.Text), c.Done})
 	}
 	for _, c := range t.Comments {
-		f.Comments = append(f.Comments, TicketComment{c.Who, fileTime(c.T), fileText(c.Text)})
+		f.Comments = append(f.Comments, TicketComment{ID: c.ID, Who: c.Who, At: fileTime(c.T), ReplyTo: c.ReplyTo, Quote: c.Quote,
+			Section: c.Section, PlanVersion: c.PlanVersion, Resolved: c.Resolved, Text: fileText(c.Text)})
 	}
 	return f
 }

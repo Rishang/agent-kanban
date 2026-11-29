@@ -17,7 +17,10 @@ func TestRenderTicketRoundTrip(t *testing.T) {
 		Subtasks:  []TicketSubtask{{"KB-2", "child", TicketDone}},
 		Plan:      &TicketPlan{"approved", 3},
 		Checklist: []TicketCheck{{"one: two", true}},
-		Comments:  []TicketComment{{"claude", "2026-11-28T10:05:00Z", "line one\nline two"}},
+		Comments: []TicketComment{
+			{ID: 7, Who: "noobi", At: "2026-11-28T10:04:00Z", Quote: "temp file, rename", Section: "Proposed approach", PlanVersion: 2, Resolved: true, Text: "Windows?"},
+			{ID: 8, Who: "claude", At: "2026-11-28T10:05:00Z", ReplyTo: 7, Text: "line one\nline two"},
+		},
 	}
 	b, err := RenderTicket(f)
 	if err != nil {
@@ -155,5 +158,37 @@ func TestTicketFiles(t *testing.T) {
 	s.AddComment("me", "ui", CommentInput{ID: a.ID, Text: "third"})
 	if f, ok = read(a.ID); !ok || len(f.Comments) != 2 {
 		t.Fatalf("off: file should stay as it was: %v %+v", ok, f)
+	}
+}
+
+// Passage comments and replies keep their thread and anchor in the ticket file.
+func TestTicketFileComments(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "k.db"), "me", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := t.TempDir()
+	p, _ := db.AddProject("T", repo)
+	s, _ := db.Project(p.ID)
+	st, _ := getSettings(s.db, s.pid)
+	st.TicketStorage = TicketStorageFiles
+	s.SaveSettings("me", st)
+	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "A"})
+	body := "# A\n\n## Approach\n\nwrite through a temp file"
+	s.SetPlan("bot", "mcp", PlanInput{ID: a.ID, Body: &body})
+	c, _ := s.AddComment("me", "ui", CommentInput{ID: a.ID, Text: "why?", Anchor: &Anchor{Quote: "temp file", Section: "Approach"}})
+	r, _ := s.AddComment("bot", "mcp", CommentInput{ID: a.ID, Text: "atomic", ReplyTo: c.ID})
+	s.ResolveComment("me", "ui", a.ID, c.ID, true)
+	b, _ := os.ReadFile(filepath.Join(repo, TicketDir, a.ID+".yml"))
+	f, err := ParseTicket(b)
+	if err != nil || len(f.Comments) != 2 {
+		t.Fatalf("%v\n%s", err, b)
+	}
+	if got := f.Comments[0]; got.ID != c.ID || got.Quote != "temp file" || got.Section != "Approach" || got.PlanVersion != 1 || !got.Resolved || got.ReplyTo != 0 {
+		t.Fatalf("passage comment: %+v", got)
+	}
+	if got := f.Comments[1]; got.ID != r.ID || got.ReplyTo != c.ID || got.Quote != "" {
+		t.Fatalf("reply: %+v", got)
 	}
 }

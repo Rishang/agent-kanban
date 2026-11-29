@@ -126,3 +126,30 @@ func TestPlanUpdated(t *testing.T) {
 		t.Fatalf("removed plan keeps a date: %d", stored.PlanUpdated)
 	}
 }
+
+// Deleting a plan keeps the numbering, so a later plan doesn't reuse versions old comments refer to;
+// a plan finished with deviations explains why it can't become implemented.
+func TestPlanRemoveKeepsVersion(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "k.db"), "me", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, _ := db.AddProject("V", "")
+	s, _ := db.Project(p.ID)
+	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "A"})
+	v1, v2, none := "# one", "# two", ""
+	s.SetPlan("bot", "mcp", PlanInput{ID: a.ID, Body: &v1})
+	s.SetPlan("me", "ui", PlanInput{ID: a.ID, Status: "approved", Version: 1})
+	s.SetPlan("bot", "mcp", PlanInput{ID: a.ID, Body: &v2, Status: "implemented-deviations"})
+	if _, err := s.SetPlan("bot", "mcp", PlanInput{ID: a.ID, Status: "implemented"}); err == nil || !strings.Contains(err.Error(), "deviations") {
+		t.Fatalf("implemented after deviations: %v", err)
+	}
+	if got, _ := s.SetPlan("me", "ui", PlanInput{ID: a.ID, Body: &none}); got.Plan != "" || got.PlanStatus != "" {
+		t.Fatalf("remove: %+v", got)
+	}
+	got, _ := s.SetPlan("bot", "mcp", PlanInput{ID: a.ID, Body: &v1})
+	if got.PlanVersion != 3 || got.PlanStatus != "awaiting" || got.PlanApproved != 0 {
+		t.Fatalf("re-added plan should continue at v3, unapproved: v%d %s approved=%d", got.PlanVersion, got.PlanStatus, got.PlanApproved)
+	}
+}

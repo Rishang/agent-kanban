@@ -75,7 +75,8 @@ var schema = []string{
 		plan TEXT NOT NULL DEFAULT '', plan_status TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, plan_path TEXT NOT NULL DEFAULT '', plan_approved INTEGER NOT NULL DEFAULT 0, plan_updated INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (project, id))`,
 	`CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, project TEXT NOT NULL, task_id TEXT NOT NULL, who TEXT NOT NULL,
-		text TEXT NOT NULL, t INTEGER NOT NULL)`,
+		text TEXT NOT NULL, t INTEGER NOT NULL, quote TEXT NOT NULL DEFAULT '', prefix TEXT NOT NULL DEFAULT '', suffix TEXT NOT NULL DEFAULT '',
+		section TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, reply_to INTEGER NOT NULL DEFAULT 0, resolved INTEGER NOT NULL DEFAULT 0)`,
 	`CREATE INDEX IF NOT EXISTS comments_task ON comments(project, task_id)`,
 	`CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, project TEXT NOT NULL, t INTEGER NOT NULL, who TEXT NOT NULL,
 		via TEXT NOT NULL, action TEXT NOT NULL, task_id TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '')`,
@@ -124,6 +125,7 @@ func Open(path, me string, sc *SyncConfig) (*DB, error) {
 // migrate upgrades databases created by older versions. Each step is idempotent.
 func (d *DB) migrate() error {
 	add := func(col, ddl string) string { return `ALTER TABLE tasks ADD COLUMN ` + col + ` ` + ddl }
+	cadd := func(col, ddl string) string { return `ALTER TABLE comments ADD COLUMN ` + col + ` ` + ddl }
 	steps := []struct {
 		probe  string
 		alters []string
@@ -140,6 +142,10 @@ func (d *DB) migrate() error {
 		{`SELECT plan_approved FROM tasks LIMIT 0`, []string{add("plan_approved", `INTEGER NOT NULL DEFAULT 0`)}},
 		// when the plan last changed (the task's own `updated` also moves on comments and column moves); existing plans start from it.
 		{`SELECT plan_updated FROM tasks LIMIT 0`, []string{add("plan_updated", `INTEGER NOT NULL DEFAULT 0`), `UPDATE tasks SET plan_updated=updated WHERE plan<>''`}},
+		// comments on a passage of a plan (quote anchor), replies and resolving; defaults leave old comments plain.
+		{`SELECT quote FROM comments LIMIT 0`, []string{cadd("quote", `TEXT NOT NULL DEFAULT ''`), cadd("prefix", `TEXT NOT NULL DEFAULT ''`),
+			cadd("suffix", `TEXT NOT NULL DEFAULT ''`), cadd("section", `TEXT NOT NULL DEFAULT ''`), cadd("plan_version", `INTEGER NOT NULL DEFAULT 0`),
+			cadd("reply_to", `INTEGER NOT NULL DEFAULT 0`), cadd("resolved", `INTEGER NOT NULL DEFAULT 0`)}},
 	}
 	for _, st := range steps {
 		if rows, err := d.db.Query(st.probe); err == nil {

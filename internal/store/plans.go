@@ -110,9 +110,11 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			if via != "ui" && fm != "draft" && fm != "awaiting" && fm != "superseded" {
 				fm = "" // a document can't move itself past review (approved, implemented); the board and set_plan status= decide
 			}
-			if body == "" { // remove; a linked file is left alone, only unlinked
-				_, err := tx.Exec(`UPDATE tasks SET plan='',plan_status='',plan_version=0,plan_path='',plan_approved=0,plan_updated=0,updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, t.ID)
-				t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", 0, "", 0, 0
+			// Remove; a linked file is left alone, only unlinked. plan_version is kept, so a later plan on the task
+			// continues the numbering: comments made on the old versions still say which version they were about.
+			if body == "" {
+				_, err := tx.Exec(`UPDATE tasks SET plan='',plan_status='',plan_path='',plan_approved=0,plan_updated=0,updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, t.ID)
+				t.Plan, t.PlanStatus, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", "", 0, 0
 				if err == nil {
 					mirror = st.PlanStorage
 				}
@@ -163,6 +165,9 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			// implemented: exactly the approved version was built. implemented-deviations: an approved plan, with its
 			// deviation log (a later, unreviewed version) shown as such on the board.
 			if status == "implemented" && t.PlanApproved != t.PlanVersion && (changed || status != t.PlanStatus) {
+				if t.PlanApproved > 0 && t.PlanStatus == "implemented-deviations" && !changed {
+					return Event{}, fmt.Errorf("v%d was approved and v%d records deviations from it, so the plan stays implemented-deviations; that is its final status (ask the user to approve v%d if it should count as implemented as planned)", t.PlanApproved, t.PlanVersion, t.PlanVersion)
+				}
 				return Event{}, errors.New("this version of the plan was never approved; ask the user to approve it on the board, or mark it implemented-deviations if the build departed from the approved one")
 			}
 			if status == "implemented-deviations" && t.PlanApproved == 0 && status != t.PlanStatus {

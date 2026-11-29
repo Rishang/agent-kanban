@@ -23,6 +23,7 @@
   --shadow: 0 1px 2px light-dark(rgba(16,24,40,.06), rgba(0,0,0,.6)), 0 1px 3px light-dark(rgba(16,24,40,.08), transparent);
   --p-urgent: light-dark(#e5484d, #e06c75); --p-high: light-dark(#f76b15, #d19a66); --p-med: light-dark(#ffb224, #e5c07b);
   --p-low: light-dark(#8b8d98, #5c6370); --ok: light-dark(#30a46c, #98c379);
+  --plan-dev: light-dark(#086358, #2e7f89); /* plan built with logged deviations: done, but read the log */
   --hk: light-dark(#a626a4, #c678dd); --hs: light-dark(#50a14f, #98c379); --hn: light-dark(#986801, #d19a66); --hc: light-dark(#a0a1a7, #7f848e);
   --ht: light-dark(#4078f2, #61afef); --hb: light-dark(#c18401, #e5c07b); --hl: light-dark(#0184bc, #56b6c2); --hv: light-dark(#e45649, #e06c75);
 }
@@ -336,7 +337,7 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .comment { display: flex; gap: 12px; margin-bottom: 14px; }
 .comment .avatar { margin: 2px 0 0; width: 28px; height: 28px; font-size: 11px; }
 .bubble { flex: 1; min-width: 0; background: var(--col); border-radius: 10px; padding: 10px 14px; }
-.bubble .who { font-size: 13px; margin-bottom: 4px; }
+.bubble .who { font-size: 13px; margin-bottom: 4px; display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
 .bubble .who small { color: var(--muted); font-size: 12px; margin-left: 6px; }
 .bubble .md { font-size: 14px; line-height: 1.6; }
 .compose { margin-top: 8px; }
@@ -507,6 +508,71 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 @container (max-width: 1200px) { .plan-body { grid-template-columns: minmax(0, 900px) 200px; gap: 40px; padding: 28px 32px 60px; } }
 @container (max-width: 900px) { .plan-body { grid-template-columns: minmax(0, 1fr); } .plan-toc { display: none; } }
 @media (max-width: 760px) { #plansView { flex-direction: column; } .plan-list { flex: none; max-height: 40vh; } .plan-body { padding: 20px 16px 48px; } }
+/* passage comments on plans */
+mark.pc { background: color-mix(in srgb, var(--p-med) 26%, transparent); color: inherit; border-bottom: 2px solid color-mix(in srgb, var(--p-med) 80%, transparent); border-radius: 2px; padding: 0; cursor: pointer; }
+mark.pc:hover, mark.pc.on { background: color-mix(in srgb, var(--p-med) 45%, transparent); }
+mark.pc.done { background: color-mix(in srgb, var(--muted) 14%, transparent); border-bottom-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+mark.pc.flash { animation: pcflash 1.4s; }
+@keyframes pcflash { 0%, 50% { background: color-mix(in srgb, var(--p-med) 75%, transparent); } }
+.pc-add { position: fixed; z-index: 60; transform: translate(-50%, calc(-100% - 8px)); display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; font-size: 12.5px;
+  background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px light-dark(rgba(16,24,40,.14), rgba(0,0,0,.5)); cursor: pointer; }
+.pc-add:hover { border-color: var(--accent); }
+.pc-pop { position: fixed; z-index: 61; width: min(380px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow-y: auto; background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 28px light-dark(rgba(16,24,40,.16), rgba(0,0,0,.55)); font-size: 13.5px; }
+.pc-pop blockquote { margin: 0 0 10px; padding: 4px 10px; border-left: 3px solid var(--p-med); color: var(--muted); font-size: 12.5px; max-height: 6.5em; overflow: hidden; }
+.pc-pop .pc-note { font-size: 12px; color: var(--p-high); margin: 0 0 8px; }
+.pc-pop .comment { margin-bottom: 10px; }
+.pc-pop .comment .avatar { width: 22px; height: 22px; font-size: 10px; }
+.pc-pop .bubble { padding: 7px 10px; }
+.pc-pop textarea { width: 100%; min-height: 64px; resize: vertical; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; box-sizing: border-box; }
+.pc-pop textarea:focus { outline: none; border-color: var(--accent); }
+.pc-pop .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.pc-pop .row .hint { margin-right: auto; font-size: 11.5px; color: var(--muted); }
+.pc-pop .btn { padding: 4px 10px; font-size: 12px; }
+.plan-toc { max-height: calc(100vh - 150px); overflow-y: auto; }
+.plan-main { min-width: 0; }
+.pc-badge { margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--p-med) 30%, transparent); color: var(--text); }
+.pc-sec { font-size: 15px; margin-top: 3em; }
+.pc-sec h2 { font-size: 23px; margin: 0 0 .5em; padding-bottom: 8px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 10px; }
+.pc-sec .pc-count { font-size: 13px; font-weight: 400; color: var(--muted); }
+.pc-help { color: var(--muted); font-size: 13.5px; margin: 0 0 18px; }
+.pc-card { border: 1px solid var(--border); border-left: 3px solid var(--p-med); border-radius: 10px; padding: 12px 14px 10px; margin: 0 0 14px; background: var(--card); }
+.pc-card.out { border-left-color: var(--p-high); }
+.pc-card.done { border-left-color: var(--ok); opacity: .8; }
+.pc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.pc-state { padding: 1px 8px; border-radius: 999px; font-weight: 500; }
+.pc-state.open { background: color-mix(in srgb, var(--p-med) 22%, transparent); color: var(--text); }
+.pc-state.out { background: color-mix(in srgb, var(--p-high) 18%, transparent); color: var(--p-high); }
+.pc-state.done { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.pc-where { color: var(--text); }
+.pc-rev { color: var(--accent); }
+.pc-card blockquote { margin: 0 0 10px; padding: 4px 10px; border-left: 3px solid var(--border); color: var(--muted); font-size: 13.5px; }
+.pc-card blockquote.jump { cursor: pointer; }
+.pc-card blockquote.jump:hover { color: var(--text); border-left-color: var(--p-med); }
+.pc-card.out blockquote { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); }
+.pc-card .comment { margin-bottom: 8px; }
+.pc-card .comment .avatar { width: 24px; height: 24px; font-size: 10px; }
+.pc-card .bubble { padding: 7px 11px; }
+.pc-acts { display: flex; gap: 8px; justify-content: flex-end; }
+.pc-acts .btn, .pc-reply .btn { padding: 4px 10px; font-size: 12px; }
+.pc-reply textarea { width: 100%; min-height: 60px; resize: vertical; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; box-sizing: border-box; }
+.pc-reply textarea:focus { outline: none; border-color: var(--accent); }
+.pc-reply .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.pc-reply .hint { margin-right: auto; font-size: 11.5px; color: var(--muted); }
+.pc-more { font-size: 13px; color: var(--accent); cursor: pointer; }
+.plan-del { position: relative; }
+.plan-del > summary { list-style: none; cursor: pointer; }
+.plan-del > summary::-webkit-details-marker { display: none; }
+.plan-del-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 280px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 6px;
+  box-shadow: 0 8px 24px light-dark(rgba(16,24,40,.14), rgba(0,0,0,.5)); }
+.plan-del-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 7px; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
+.plan-del-menu button:hover { background: var(--hover); }
+.plan-del-menu button.danger { color: var(--p-urgent); }
+.plan-del-menu small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.c-del { margin-left: auto; background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; border-radius: 5px; opacity: 0; display: inline-flex; }
+.bubble:hover .c-del, .c-del:focus-visible { opacity: .8; }
+.c-del:hover { opacity: 1; color: var(--p-urgent); background: var(--hover); }
+.c-quote { margin: 4px 0 6px; padding: 2px 9px; border-left: 3px solid var(--p-med); color: var(--muted); font-size: 12.5px; }
 .plink { color: var(--accent); cursor: pointer; }
 .plink:hover { text-decoration: underline; }
 .row-i .muted { color: var(--muted); font-size: 12px; white-space: nowrap; }
@@ -669,13 +735,70 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
         <option v-for="(c, st) in PLAN_COLOR" :key="st" :value="st">{{ st }}</option></select>
       <button v-if="cur.planStatus === 'awaiting'" class="btn" @click="setPlan('approved')">Approve</button>
       <button class="btn ghost" @click="openTask(cur.id)">Open task</button>
+      <details class="plan-del" ref="delEl"><summary class="icon-btn" title="Delete…" aria-label="Delete plan or task"><icon name="trash" :size="15" /></summary>
+        <div class="plan-del-menu">
+          <button @click="removePlan">Delete plan<small>Keeps {{ cur.id }}, its comments and history{{ cur.planPath ? '; ' + cur.planPath + ' stays in the repo' : '' }}</small></button>
+          <button class="danger" @click="deleteWithPlan">Delete task and plan<small>Removes {{ cur.id }}{{ subsOf(cur.id).length ? ' with its ' + subsOf(cur.id).length + ' sub-task(s)' : '' }} and all its comments{{ cur.planPath ? '; ' + cur.planPath + ' stays in the repo' : '' }}</small></button>
+        </div></details>
       <a v-if="cur.planFormat === 'html'" class="icon-btn" :href="pageURL" target="_blank" rel="noopener" title="Open the original HTML page in a new tab">↗</a></div>
     <div class="plan-body" ref="bodyEl" @scroll.passive="spy">
-      <article class="md pv" ref="artEl"></article>
+      <div class="plan-main">
+      <article class="md pv" ref="artEl" @mouseup="onSelect" @keyup="onSelect" @click="onMarkClick"></article>
+      <section class="pc-sec" ref="secEl" aria-label="Comments on this plan">
+        <h2>Comments <span class="pc-count">{{ openPcs.length }} open{{ resolvedPcs.length ? ' · ' + resolvedPcs.length + ' resolved' : '' }}</span></h2>
+        <p class="pc-help">Select any text in the plan to comment on it. The agent revises the plan for each open comment and replies;
+          once the plan reflects it, mark the comment resolved.</p>
+        <div v-for="c in sectionPcs" :key="c.id" class="pc-card" :class="{ out: isOut(c), done: c.resolved }" :data-pc="c.id">
+          <div class="pc-top">
+            <span class="pc-state" :class="c.resolved ? 'done' : isOut(c) ? 'out' : 'open'">{{ c.resolved ? 'resolved' : isOut(c) ? 'outdated' : 'open' }}</span>
+            <span v-if="c.section" class="pc-where">{{ c.section }}</span>
+            <span class="pc-ver">made on v{{ c.planVersion }}</span>
+            <span v-if="!c.resolved && c.planVersion < cur.planVersion" class="pc-rev" :title="'The plan is at v' + cur.planVersion + ' now: check the change, then resolve'">plan revised since · v{{ cur.planVersion }}</span>
+          </div>
+          <blockquote :class="{ jump: !isOut(c) && !c.resolved }" @click="!isOut(c) && !c.resolved && jumpTo(c)"
+            :title="isOut(c) ? 'This passage is no longer in the plan' : 'Show in the plan'">{{ c.quote }}</blockquote>
+          <div v-for="x in [c, ...repliesOf(c.id)]" :key="x.id" class="comment"><avatar :who="x.who" /><div class="bubble">
+            <div class="who"><b>{{ x.who }}</b> <span v-if="member(x.who)?.agent" class="tag">agent</span><small>{{ ago(x.t) }}</small>
+              <button class="c-del" title="Delete comment" aria-label="Delete comment" @click="deleteComment(cur.id, x, x.replyTo ? 0 : repliesOf(x.id).length)"><icon name="trash" :size="13" /></button></div>
+            <div class="md" v-md="x.text"></div></div></div>
+          <div v-if="replyFor === c.id" class="pc-reply">
+            <textarea v-model="replyDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendInline(c)" @keydown.enter.meta.prevent="sendInline(c)" @keydown.esc.stop="replyFor = null"></textarea>
+            <div class="row"><span class="hint">Ctrl+Enter to reply</span><button class="btn ghost" @click="replyFor = null">Cancel</button>
+              <button class="btn" :disabled="!replyDraft.trim()" @click="sendInline(c)">Reply</button></div></div>
+          <div v-else class="pc-acts">
+            <button class="btn ghost" @click="startReply(c)">Reply</button>
+            <button class="btn" :class="{ ghost: c.resolved }" @click="resolve(c)">{{ c.resolved ? 'Reopen' : 'Mark resolved' }}</button></div>
+        </div>
+        <a v-if="resolvedPcs.length" class="pc-more" @click="showResolved = !showResolved">{{ showResolved ? 'Hide' : 'Show' }} resolved comments ({{ resolvedPcs.length }})</a>
+        <p v-if="!pcs.length" class="ph">No comments yet.</p>
+      </section>
+      </div>
       <nav class="plan-toc" aria-label="On this page">
         <span class="plan-date" :title="new Date(cur.planUpdated || cur.updated).toLocaleString()">Updated {{ new Date(cur.planUpdated || cur.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }} · {{ ago(cur.planUpdated || cur.updated) }}</span>
         <h5>On this page</h5>
-        <a v-for="(h, i) in toc" :key="i" :class="{ on: i === active }" @click="jump(i)">{{ h }}</a></nav></div>
+        <a v-for="(h, i) in toc" :key="i" :class="{ on: i === active }" @click="jump(i)">{{ h }}</a>
+        <a :class="{ on: active === toc.length }" @click="jumpComments">Comments<span v-if="openPcs.length" class="pc-badge">{{ openPcs.length }}</span></a></nav></div>
+    <button v-if="sel" class="pc-add" :style="{ left: sel.x + 'px', top: sel.y + 'px' }" @mousedown.prevent @click="startNew" title="Comment on the selected text">
+      <icon name="comment" :size="14" />Comment</button>
+    <div v-if="pop" class="pc-pop" :style="{ left: pop.x + 'px', top: pop.y + 'px' }" ref="popEl" @keydown.esc.stop="pop = null">
+      <template v-if="pop.mode === 'new'">
+        <blockquote>{{ pop.anchor.quote }}</blockquote>
+        <textarea ref="popText" v-model="popDraft" placeholder="Comment on this passage… (markdown)" @keydown.enter.ctrl.prevent="sendNew" @keydown.enter.meta.prevent="sendNew"></textarea>
+        <div class="row"><span class="hint">Ctrl+Enter to send</span><button class="btn ghost" @click="pop = null">Cancel</button><button class="btn" :disabled="!popDraft.trim()" @click="sendNew">Comment</button></div>
+      </template>
+      <template v-else-if="popC">
+        <blockquote>{{ popC.quote }}</blockquote>
+        <p v-if="!popC.resolved && !placed.includes(popC.id)" class="pc-note">Outdated: the plan changed since v{{ popC.planVersion }} and this passage is gone.</p>
+        <div v-for="c in [popC, ...repliesOf(popC.id)]" :key="c.id" class="comment"><avatar :who="c.who" /><div class="bubble">
+          <div class="who"><b>{{ c.who }}</b> <span v-if="member(c.who)?.agent" class="tag">agent</span><small>{{ ago(c.t) }}</small>
+            <button class="c-del" title="Delete comment" aria-label="Delete comment" @click="deleteComment(cur.id, c, c.replyTo ? 0 : repliesOf(c.id).length).then(ok => ok && !c.replyTo && (pop = null))"><icon name="trash" :size="13" /></button></div>
+          <div class="md" v-md="c.text"></div></div></div>
+        <textarea ref="popText" v-model="popDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendReply" @keydown.enter.meta.prevent="sendReply"></textarea>
+        <div class="row"><span class="hint">Ctrl+Enter to reply</span>
+          <button class="btn ghost" @click="resolve(popC)">{{ popC.resolved ? 'Reopen' : 'Mark resolved' }}</button>
+          <button class="btn" :disabled="!popDraft.trim()" @click="sendReply">Reply</button></div>
+      </template>
+    </div>
   </div>
 </script>
 <!-- Board (Vue): columns, cards, drag and drop, quick add. -->
@@ -811,7 +934,10 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 
       <div class="d-sec"><h4>Comments · {{ t.comments.length }}</h4>
         <div v-for="c in t.comments" :key="c.id" class="comment"><avatar :who="c.who" /><div class="bubble">
-          <div class="who"><b>{{ c.who }}</b> <span v-if="member(c.who)?.agent" class="tag">agent</span><small>{{ ago(c.t) }}</small></div>
+          <div class="who"><b>{{ c.who }}</b> <span v-if="member(c.who)?.agent" class="tag">agent</span><small>{{ ago(c.t) }}</small>
+            <small v-if="c.replyTo">· reply</small><small v-if="c.resolved">· resolved</small>
+            <button class="c-del" title="Delete comment" aria-label="Delete comment" @click="deleteComment(t.id, c, t.comments.filter(x => x.replyTo === c.id).length)"><icon name="trash" :size="13" /></button></div>
+          <blockquote v-if="c.quote" class="c-quote" :title="c.section ? 'On the plan, ' + c.section : 'On the plan'">“{{ c.quote }}”</blockquote>
           <div class="md" v-md="c.text"></div></div></div>
         <p v-if="!t.comments.length" class="ph" style="margin:0 0 8px">No comments yet.</p>
         <div class="compose"><textarea v-model="cmText" placeholder="Write a comment… (markdown supported)"
@@ -960,7 +1086,7 @@ const labels = Vue.computed(() => Object.fromEntries(S.B.labels.map(l => [l.name
 const member = name => members.value[name], labelColor = name => labels.value[name];
 const PRIO = { urgent: 0, high: 1, medium: 2, low: 3 };
 // Plan lifecycle, as the store's PlanStatuses; agents can't set approved.
-const PLAN_COLOR = { draft: 'var(--muted)', awaiting: 'var(--p-high)', approved: 'var(--ok)', implemented: 'var(--ok)', 'implemented-deviations': 'var(--p-high)', superseded: 'var(--muted)' };
+const PLAN_COLOR = { draft: 'var(--muted)', awaiting: 'var(--p-high)', approved: 'var(--ok)', implemented: 'var(--ok)', 'implemented-deviations': 'var(--plan-dev)', superseded: 'var(--muted)' };
 const PRIO_COLOR = { urgent: 'var(--p-urgent)', high: 'var(--p-high)', medium: 'var(--p-med)', low: 'var(--p-low)' };
 // One family (Tailwind 500s): equal weight, readable as text on dark and as button fill with white text.
 const ACCENTS = [['Blue', '#3b82f6'], ['Indigo', '#6366f1'], ['Violet', '#8b5cf6'], ['Pink', '#ec4899'], ['Rose', '#f43f5e'],
@@ -1102,6 +1228,8 @@ const ICONS = {
   collapse: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>',
+  comment: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
   subtasks: '<path d="M4 4v12a2 2 0 0 0 2 2h4M4 10h6"/><rect x="12" y="7" width="8" height="6" rx="1.5"/><rect x="12" y="15" width="8" height="6" rx="1.5"/>',
 };
 const Icon = {
@@ -1122,7 +1250,7 @@ const vMd = {
   updated(el, b) { if (el._md !== b.value) { el._md = b.value; renderMd(el, b.value); } },
 };
 const shared = { install(app) {
-  Object.assign(app.config.globalProperties, { S, member, labelColor, PRIO_COLOR, PLAN_COLOR, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
+  Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
   app.config.compilerOptions.isCustomElement = tag => tag === 'selectedcontent'; // native element of the customizable select
   app.component('avatar', Avatar).component('icon', Icon).directive('md', vMd);
 } };
@@ -1471,11 +1599,11 @@ function svgify(root) {
 let hljsP = null;
 function highlightCode(root) { // after mermaidify: mermaid blocks are already gone
   const blocks = [...root.querySelectorAll('pre code')];
-  if (!blocks.length) return;
+  if (!blocks.length) return Promise.resolve();
   // ponytail: ~130 KB, loaded only when a code block is on screen
   hljsP ??= loadScript('https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js', 'sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24MBix')
     .then(() => hljs.configure({ ignoreUnescapedHTML: true }));
-  hljsP.then(() => blocks.forEach(b => {
+  return hljsP.then(() => blocks.forEach(b => {
     if (!b.dataset.highlighted && (!/language-/.test(b.className) || hljs.getLanguage(b.className.match(/language-([\w+-]+)/)?.[1] || ''))) hljs.highlightElement(b);
   })).catch(() => {});
 }
@@ -1546,13 +1674,22 @@ const grow = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight
 // Typed-text draft: while a field is focused it shows the draft, so a live reload can't overwrite it.
 const draft = () => Vue.reactive({ draft: null, orig: '', start(v) { this.draft = v; this.orig = v; }, end() { this.draft = null; } });
 
+// A "rendered" event fires once the text is final (code highlighting replaces code text), for passage highlights.
 function renderMd(el, text) {
   el.innerHTML = text ? md(text) : `<span class="ph">${esc(el.dataset.ph || '')}</span>`;
-  mermaidify(el); svgify(el); highlightCode(el);
+  mermaidify(el); svgify(el);
+  highlightCode(el).then(() => el.dispatchEvent(new Event('rendered')));
 }
 const rethemeMd = () => document.querySelectorAll('.md').forEach(el => el._md != null && renderMd(el, el._md)); // re-theme mermaid
 
 const patch = fields => save('update_task', { id: S.openId, ...fields });
+// Delete a comment (with its replies, when it starts a thread). People only; asks first.
+async function deleteComment(task, c, replies = 0) {
+  const what = replies ? `this comment and its ${replies} repl${replies > 1 ? 'ies' : 'y'}` : 'this comment';
+  if (!confirm(`Delete ${what}? This cannot be undone.`)) return false;
+  try { await api('delete_comment', { task, id: c.id }); } catch { return false; }
+  load(); return true;
+}
 
 const Drawer = {
   template: '#tpl-drawer',
@@ -1779,6 +1916,82 @@ const Settings = {
   },
 };
 
+// ---------- Passage comments on plans ----------
+// A comment anchors to the text it was made on: the quote with ~32 characters each side, taken from the plan's
+// rendered text with whitespace collapsed (a web-annotation "text quote" anchor). The same index builds the anchor
+// and finds it again after a re-render or a new version, so passages in tables and code blocks match too.
+const PC_SKIP = '.mermaid, .dg-expand, .copy, script, style';
+const PC_BLOCK = /^(P|LI|TD|TH|H[1-6]|PRE|BLOCKQUOTE|DT|DD|DIV|TR|SECTION|ARTICLE|FIGCAPTION|SUMMARY|DETAILS|TABLE)$/;
+function passageIndex(root) {
+  const text = [], pos = [];
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT,
+    { acceptNode: n => n.parentElement?.closest(PC_SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const blockOf = n => { let e = n.parentElement; while (e && e !== root && !PC_BLOCK.test(e.tagName)) e = e.parentElement; return e; };
+  let last = null;
+  for (let n; (n = w.nextNode());) {
+    const b = blockOf(n), v = n.nodeValue;
+    if (b !== last && text.length && text[text.length - 1] !== ' ') { text.push(' '); pos.push({ n, o: 0, v: true }); } // cells and paragraphs read apart
+    last = b;
+    for (let i = 0; i < v.length; i++) {
+      if (/\s/.test(v[i])) { if (!text.length || text[text.length - 1] === ' ') continue; text.push(' '); } else text.push(v[i]);
+      pos.push({ n, o: i });
+    }
+  }
+  return { s: text.join(''), pos };
+}
+// The anchor of a selection inside root, or null.
+function passageAnchor(root, range) {
+  const { s, pos } = passageIndex(root);
+  let a = -1, b = -1;
+  pos.forEach((p, i) => {
+    if (!p.v && range.comparePoint(p.n, p.o) === 0 && range.comparePoint(p.n, p.o + 1) === 0) { if (a < 0) a = i; b = i; }
+  });
+  if (a < 0) return null;
+  while (a < b && s[a] === ' ') a++;
+  while (b > a && s[b] === ' ') b--;
+  const quote = s.slice(a, b + 1).trim();
+  if (!quote) return null;
+  if (quote.length > 500) return { tooLong: true };
+  const start = range.startContainer;
+  // the nearest ## heading at or before the selection (none before the first one: the lede has no section)
+  const sec = [...root.querySelectorAll('h2')].filter(h => h.contains(start) || (h.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING)).pop();
+  return { quote, prefix: s.slice(Math.max(0, a - 32), a), suffix: s.slice(b + 1, b + 33), section: sec?.textContent.trim() || '' };
+}
+// Where the comment's quote is in s: the occurrence whose surroundings best match its prefix and suffix, or -1.
+function findPassage(s, c) {
+  let best = -1, score = -1;
+  const p = (c.prefix || '').trimEnd(), q = (c.suffix || '').trimStart();
+  for (let i = s.indexOf(c.quote); i >= 0; i = s.indexOf(c.quote, i + 1)) {
+    const before = s.slice(Math.max(0, i - 80), i).trimEnd(), after = s.slice(i + c.quote.length).trimStart().slice(0, 80);
+    let k = 0, j = 0;
+    while (k < p.length && k < before.length && p[p.length - 1 - k] === before[before.length - 1 - k]) k++;
+    while (j < q.length && j < after.length && q[j] === after[j]) j++;
+    if (k + j > score) { score = k + j; best = i; }
+  }
+  return best;
+}
+// Wraps the comment's passage in <mark class="pc">, one per text node it spans. False when the passage is gone.
+function markPassage(root, c, cls) {
+  const { s, pos } = passageIndex(root), i = findPassage(s, c);
+  if (i < 0) return false;
+  const runs = new Map();
+  for (let k = i; k < i + c.quote.length; k++) {
+    const p = pos[k];
+    if (p.v) continue;
+    const g = runs.get(p.n);
+    if (g) g.b = p.o; else runs.set(p.n, { a: p.o, b: p.o });
+  }
+  runs.forEach((g, n) => {
+    if (!n.nodeValue.slice(g.a, g.b + 1).trim()) return; // whitespace between table cells: not markable
+    const r = document.createRange(); r.setStart(n, g.a); r.setEnd(n, g.b + 1);
+    const m = document.createElement('mark'); m.className = cls; m.dataset.c = c.id; r.surroundContents(m);
+  });
+  return true;
+}
+function unmarkPassages(root) {
+  root.querySelectorAll('mark.pc').forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); });
+}
+
 const Plans = {
   template: '#tpl-plans',
   setup() {
@@ -1806,7 +2019,8 @@ const Plans = {
         el._md = null;
         const page = await fetch(pageURL.value).then(r => r.ok ? r.text() : '').catch(() => '');
         if (el._key !== key) return; // another plan opened meanwhile
-        el.innerHTML = htmlPlan(page); mermaidify(el); svgify(el); highlightCode(el);
+        el.innerHTML = htmlPlan(page); mermaidify(el); svgify(el);
+        highlightCode(el).then(() => el.dispatchEvent(new Event('rendered')));
       } else { el._md = planMdx(x.plan); renderMd(el, el._md); }
       bodyEl.value && (bodyEl.value.scrollTop = 0);
       toc.value = heads().map(h => h.textContent); active.value = 0;
@@ -1818,14 +2032,123 @@ const Plans = {
       const top = bodyEl.value?.getBoundingClientRect().top ?? 0;
       let at = 0;
       heads().forEach((h, i) => { if (h.getBoundingClientRect().top - top < 80) at = i; });
+      if (secEl.value && secEl.value.getBoundingClientRect().top - top < 80) at = toc.value.length; // the Comments section
       active.value = at;
     }
     const setPlan = status => save('set_plan', { id: cur.value.id, version: cur.value.planVersion, status });
+    // Delete menu: the plan only (the task stays), or the whole task.
+    const delEl = Vue.ref(null);
+    async function removePlan() {
+      const x = cur.value; delEl.value && (delEl.value.open = false);
+      if (!confirm(`Delete the plan of ${x.id} (v${x.planVersion})? The task, its comments and history stay.` + (x.planPath ? `\n\n${x.planPath} is left in the repo, unlinked.` : '') + '\n\nThis cannot be undone.')) return;
+      await save('set_plan', { id: x.id, version: x.planVersion, body: '' });
+      S.planId = null; setHash(S.proj, 'plans');
+    }
+    async function deleteWithPlan() {
+      const x = cur.value, n = subsOf(x.id).length; delEl.value && (delEl.value.open = false);
+      if (!confirm(`Delete ${x.id} “${x.title}”${n ? ` and its ${n} sub-task${n === 1 ? '' : 's'}` : ''}, with its plan and comments? This cannot be undone.` + (x.planPath ? `\n\n${x.planPath} is left in the repo.` : ''))) return;
+      await save('delete_task', { id: x.id });
+      S.planId = null; setHash(S.proj, 'plans');
+    }
+
+    // Passage comments: highlights in the plan, a thread popover, and a list in the right rail.
+    const pcs = Vue.computed(() => (cur.value?.comments || []).filter(c => c.quote && !c.replyTo));
+    const openPcs = Vue.computed(() => pcs.value.filter(c => !c.resolved));
+    const resolvedPcs = Vue.computed(() => pcs.value.filter(c => c.resolved));
+    const repliesOf = id => (cur.value?.comments || []).filter(c => c.replyTo === id);
+    const placed = Vue.ref([]), showResolved = Vue.ref(false); // placed: open comments found in the plan, in reading order
+    // The Comments section: open ones in reading order, then outdated ones, then (on request) resolved ones.
+    const sectionPcs = Vue.computed(() => [
+      ...placed.value.map(id => openPcs.value.find(c => c.id === id)).filter(Boolean),
+      ...openPcs.value.filter(c => !placed.value.includes(c.id)),
+      ...(showResolved.value ? resolvedPcs.value : [])]);
+    const isOut = c => !c.resolved && !placed.value.includes(c.id); // its passage is no longer in the plan
+    function applyMarks() {
+      const el = artEl.value;
+      if (!el) return;
+      unmarkPassages(el);
+      for (const c of pcs.value) if (!c.resolved || showResolved.value) markPassage(el, c, 'pc' + (c.resolved ? ' done' : ''));
+      const open = new Set(openPcs.value.map(c => c.id));
+      placed.value = [...new Set([...el.querySelectorAll('mark.pc')].map(m => +m.dataset.c))].filter(id => open.has(id));
+    }
+    Vue.watch(artEl, (el, old) => { old?.removeEventListener('rendered', applyMarks); el?.addEventListener('rendered', applyMarks); }, { immediate: true });
+    Vue.watch(() => pcs.value.map(c => c.id + (c.resolved ? 'r' : '')).join() + showResolved.value, () => Vue.nextTick(applyMarks));
+
+    const sel = Vue.ref(null), pop = Vue.ref(null), popDraft = Vue.ref(''), popEl = Vue.ref(null), popText = Vue.ref(null);
+    const popC = Vue.computed(() => pop.value?.mode === 'thread' ? pcs.value.find(c => c.id === pop.value.id) : null);
+    const place = (x, y) => ({ x: Math.max(16, Math.min(x, innerWidth - 396)), y: Math.max(16, Math.min(y, innerHeight - 260)) });
+    function onSelect() {
+      setTimeout(() => { // after the browser settles the selection
+        const s = getSelection(), el = artEl.value;
+        if (!s || s.isCollapsed || !s.rangeCount || !el || !el.contains(s.anchorNode) || !el.contains(s.focusNode)) return (sel.value = null);
+        const range = s.getRangeAt(0), anchor = passageAnchor(el, range);
+        if (!anchor) return (sel.value = null);
+        const b = range.getBoundingClientRect();
+        sel.value = { x: Math.max(60, Math.min(b.left + b.width / 2, innerWidth - 60)), y: Math.max(48, b.top), bottom: b.bottom, anchor };
+      });
+    }
+    async function openPop(p) { pop.value = p; popDraft.value = ''; await Vue.nextTick(); popText.value?.focus(); }
+    function startNew() {
+      const s = sel.value;
+      if (!s) return;
+      if (s.anchor.tooLong) return toast('Select less: a passage comment quotes at most 500 characters');
+      sel.value = null;
+      openPop({ mode: 'new', anchor: s.anchor, ...place(s.x - 190, s.bottom + 10) });
+    }
+    function openThread(id, rect) { openPop({ mode: 'thread', id, ...place(rect.left, rect.bottom + 8) }); }
+    function onMarkClick(e) {
+      const m = e.target.closest('mark.pc');
+      if (m && getSelection().isCollapsed) openThread(+m.dataset.c, m.getBoundingClientRect());
+    }
+    // From the Comments section to the passage: scroll it into view and flash it.
+    function jumpTo(c) {
+      const all = artEl.value?.querySelectorAll(`mark.pc[data-c="${c.id}"]`);
+      if (!all?.length) return;
+      all[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      all.forEach(x => { x.classList.remove('flash'); void x.offsetWidth; x.classList.add('flash'); });
+    }
+    const secEl = Vue.ref(null);
+    const jumpComments = () => secEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const replyFor = Vue.ref(null), replyDraft = Vue.ref('');
+    const startReply = c => { replyFor.value = c.id; replyDraft.value = ''; Vue.nextTick(() => document.querySelector(`.pc-card[data-pc="${c.id}"] textarea`)?.focus()); };
+    async function sendInline(c) {
+      const text = replyDraft.value.trim();
+      if (!text) return;
+      try { await api('add_comment', { id: cur.value.id, text, reply_to: c.id }); } catch { return; }
+      replyFor.value = null; load();
+    }
+    async function sendNew() {
+      const text = popDraft.value.trim(), p = pop.value;
+      if (!text || !p) return;
+      try { await api('add_comment', { id: cur.value.id, text, anchor: p.anchor }); } catch { return; }
+      pop.value = null; getSelection().removeAllRanges(); load();
+    }
+    async function sendReply() {
+      const text = popDraft.value.trim(), c = popC.value;
+      if (!text || !c) return;
+      try { await api('add_comment', { id: cur.value.id, text, reply_to: c.id }); } catch { return; }
+      popDraft.value = ''; load();
+    }
+    async function resolve(c) {
+      try { await api('resolve_comment', { task: cur.value.id, id: c.id, resolved: !c.resolved }); } catch { return; }
+      pop.value = null; load();
+    }
+    // Clicking elsewhere closes the popover; scrolling the plan hides the Comment button.
+    const outside = e => {
+      if (pop.value && !e.target.closest('.pc-pop, mark.pc, .pc-add')) pop.value = null;
+      if (delEl.value?.open && !e.target.closest('.plan-del')) delEl.value.open = false;
+    };
+    Vue.onMounted(() => document.addEventListener('mousedown', outside));
+    Vue.onUnmounted(() => document.removeEventListener('mousedown', outside));
+    Vue.watch(() => cur.value?.id, () => { pop.value = null; sel.value = null; });
+    const spyAndHide = () => { sel.value = null; spy(); };
     // Per-card dropdown: the plan task's sub-tasks and checklist.
     const openWork = Vue.reactive(new Set());
     const toggleWork = id => openWork.has(id) ? openWork.delete(id) : openWork.add(id);
     const hasWork = x => subsOf(x.id).length + x.checklist.length > 0;
-    return { openWork, toggleWork, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy, setPlan, openTask };
+    return { delEl, removePlan, deleteWithPlan, openWork, toggleWork, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy: spyAndHide, setPlan, openTask,
+      pcs, openPcs, resolvedPcs, sectionPcs, isOut, repliesOf, placed, showResolved, sel, pop, popC, popDraft, popEl, popText,
+      onSelect, startNew, onMarkClick, jumpTo, secEl, jumpComments, replyFor, replyDraft, startReply, sendInline, sendNew, sendReply, resolve };
   },
 };
 

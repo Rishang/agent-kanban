@@ -160,3 +160,24 @@ func TestPlanText(t *testing.T) {
 		t.Errorf("planText = %q", got)
 	}
 }
+
+func TestPlanCommentsText(t *testing.T) {
+	task := store.Task{PlanVersion: 2, Comments: []store.Comment{
+		{ID: 1, Who: "me", Text: "plain"},
+		{ID: 2, Who: "noobi", Text: "what about\nWindows?", Anchor: store.Anchor{Quote: "temp file, rename", Section: "Proposed approach", PlanVersion: 1}},
+		{ID: 3, Who: "claude", Text: "changed", ReplyTo: 2},
+		{ID: 4, Who: "noobi", Text: "done", Resolved: true, Anchor: store.Anchor{Quote: "old"}},
+	}}
+	out := planComments(task)
+	for _, want := range []string{"(1)", `#2 [Proposed approach] "temp file, rename" (made on v1), noobi: what about Windows?`, "  - claude: changed", "reply_to"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "plain") || strings.Contains(out, `"old"`) {
+		t.Fatalf("plain or resolved comment listed:\n%s", out)
+	}
+	if planComments(store.Task{}) != "" {
+		t.Fatal("no comments should add nothing")
+	}
+}

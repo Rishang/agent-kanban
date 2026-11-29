@@ -40,6 +40,19 @@ var ops = map[string]opFunc{
 	"add_comment": op(func(s *store.Store, who string, in store.CommentInput) (any, error) {
 		return s.AddComment(who, "ui", in)
 	}),
+	"resolve_comment": op(func(s *store.Store, who string, in struct {
+		Task     string `json:"task"`
+		ID       int64  `json:"id"`
+		Resolved bool   `json:"resolved"`
+	}) (any, error) {
+		return nil, s.ResolveComment(who, "ui", in.Task, in.ID, in.Resolved)
+	}),
+	"delete_comment": op(func(s *store.Store, who string, in struct {
+		Task string `json:"task"`
+		ID   int64  `json:"id"`
+	}) (any, error) {
+		return nil, s.DeleteComment(who, "ui", in.Task, in.ID)
+	}),
 	"set_plan": op(func(s *store.Store, who string, in store.PlanInput) (any, error) { return s.SetPlan(who, "ui", in) }),
 	"set_human": op(func(s *store.Store, who string, in struct {
 		ID    string `json:"id"`

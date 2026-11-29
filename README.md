@@ -128,7 +128,7 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 | `get_task` | Full description, checklist and comments |
 | `list_labels` | Labels with task counts |
 | `list_plans` | Every plan with its title and one-line description; search with `q` (BM25-ranked), `regex` or `status` |
-| `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task, from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds |
+| `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task, from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to` |
 | `create_task` / `create_tasks` | Create one task, or up to 50 with per-item errors; `parent` makes a sub-task |
 | `update_task` / `move_task` / `check_item` / `add_comment` | Lower-level edits |
 | `delete_task` | Off by default; enable in Settings → MCP & skill |
@@ -213,7 +213,8 @@ Plan storage is one choice per project, so it replaces the repo-files option whi
 
 Off by default. Settings → **Ticket storage → Board + repo files** writes every open ticket of the project to
 `.agent-kanban/tasks/<id>.yml`: its fields, status (`open`, `done` or `closed`, from the column's role), column,
-sub-tasks, plan status, description, checklist and comments, so agents can read and grep tickets without the MCP
+sub-tasks, plan status, description, checklist and comments (with their id, the comment they reply to, and for a
+comment on a plan passage the quoted text, section, plan version and whether it is resolved), so agents can read and grep tickets without the MCP
 server and git shows how a ticket changed. The files are rewritten after every change, existing tickets are written
 when you switch it on, and done, closed or deleted tickets lose their file.
 
