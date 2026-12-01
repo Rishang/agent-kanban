@@ -24,6 +24,8 @@ Anything else (phases, trade-offs, numbers) is usually clearer as a table.
 - Leave styling to the board: no `%%{init}%%` themes or colours. The board colours nodes and entities itself, in light and dark.
 - Quote labels that contain punctuation: `A["write id.yml"]`, `B{"still open?"}`.
 
+Before `set_plan`, run `validate_diagram source=<mermaid>` (or `id=<task>` once the plan is attached) and fix what it flags. It is a lint, not a full mermaid parse.
+
 ## Examples
 
 Short, working starting points. Copy the one you need and change the content.

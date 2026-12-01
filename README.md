@@ -129,6 +129,7 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 | `list_labels` | Labels with task counts |
 | `list_plans` | Every plan with its title and one-line description; search with `q` (BM25-ranked), `regex` or `status` |
 | `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task, from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to` |
+| `validate_diagram` | Lint mermaid (`source=` or a task `id=` for its plan): type, flowchart direction, quoting, balanced quotes/braces, ER relations, size. Heuristic, not a full parse |
 | `create_task` / `create_tasks` | Create one task, or up to 50 with per-item errors; `parent` makes a sub-task |
 | `update_task` / `move_task` / `check_item` / `add_comment` | Lower-level edits |
 | `delete_task` | Off by default; enable in Settings → MCP & skill |

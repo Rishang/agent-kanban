@@ -1172,6 +1172,24 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return text(out), nil, nil
 		})
 
+	mcp.AddTool(srv, &mcp.Tool{Name: "validate_diagram", Annotations: ro,
+		Description: "Check mermaid diagrams before putting them in a plan or comment: source=<mermaid>, or id=<task> for every mermaid block in its plan. " +
+			"Flags unknown types, missing flowchart direction, unquoted labels, unbalanced quotes/braces, bad ER relations, %%{init}%% themes and over-large flowcharts (rules in the kanban-plan skill's diagrams.md). Heuristic, not a full parse."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in DiagramInput) (*mcp.CallToolResult, any, error) {
+			if in.Source != "" {
+				return text(validateDiagrams(in.Source, true)), nil, nil
+			}
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			t, err := s.Task(id(b, in.ID))
+			if err != nil {
+				return nil, nil, err
+			}
+			return text(validateDiagrams(t.Plan, false)), nil, nil
+		})
+
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete_task", Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true)},
 		Description: "Permanently delete a task and its comments. Only when the user explicitly asks."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, any, error) {
