@@ -53,6 +53,9 @@ func TestSupabaseMirror(t *testing.T) {
 	if json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != task.ID || rows[0].Plan != "# Plan" || rows[0].ProjectName != "Mirror" {
 		t.Fatalf("backfill rows: %s", r.body)
 	}
+	if r = next(); r.method != "DELETE" || r.path != `/rest/v1/kanban_plans?project=eq.`+s.pid+`&task_id=not.in.%28%22`+task.ID+`%22%29` {
+		t.Fatalf("backfill prune: %+v", r) // rows of tasks without a plan go
+	}
 
 	s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# Plan v2")})
 	if r = next(); json.Unmarshal([]byte(r.body), &rows) != nil || rows[0].PlanVersion != 2 || rows[0].PlanStatus != "awaiting" {
@@ -61,5 +64,14 @@ func TestSupabaseMirror(t *testing.T) {
 	s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("")})
 	if r = next(); r.method != "DELETE" {
 		t.Fatalf("removing the plan: %+v", r)
+	}
+
+	s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# Plan v3")})
+	next()
+	if err := s.DeleteTask("me", "ui", task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r = next(); r.method != "DELETE" || r.path != "/rest/v1/kanban_plans?project=eq."+s.pid {
+		t.Fatalf("deleting the task: %+v", r) // no plans left: every row of the project goes
 	}
 }

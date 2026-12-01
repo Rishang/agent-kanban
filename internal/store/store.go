@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var Priorities = []string{"urgent", "high", "medium", "low"}
@@ -921,6 +922,7 @@ func (s *Store) MoveTask(who, via string, in MoveInput) (t Task, err error) {
 }
 
 func (s *Store) DeleteTask(who, via, id string) error {
+	defer s.mirrorAll() // drops the mirrored plans of the deleted tasks
 	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		t, err := getTask(tx, s.pid, id)
 		if err != nil {
@@ -956,11 +958,11 @@ func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err err
 		}
 		c = Comment{Who: who, Text: in.Text, T: time.Now().UnixMilli()}
 		if in.ReplyTo != 0 {
-			var task string
-			if err := tx.QueryRow(`SELECT reply_to,task_id FROM comments WHERE project=? AND id=?`, s.pid, in.ReplyTo).Scan(&c.ReplyTo, &task); err != nil || task != in.ID {
+			i := slices.IndexFunc(t.Comments, func(x Comment) bool { return x.ID == in.ReplyTo })
+			if i < 0 {
 				return Event{}, fmt.Errorf("comment %d not found on %s", in.ReplyTo, in.ID)
 			}
-			if c.ReplyTo == 0 { // one level: a reply to a reply joins the same thread
+			if c.ReplyTo = t.Comments[i].ReplyTo; c.ReplyTo == 0 { // one level: a reply to a reply joins the same thread
 				c.ReplyTo = in.ReplyTo
 			}
 		} else if in.Anchor != nil {
@@ -972,16 +974,27 @@ func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err err
 			}
 			c.PlanVersion = t.PlanVersion // the version on screen when it was made
 		}
-		res, err := tx.Exec(`INSERT INTO comments(project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-			s.pid, in.ID, c.Who, c.Text, c.T, c.Quote, c.Prefix, c.Suffix, c.Section, c.PlanVersion, c.ReplyTo)
-		if err != nil {
+		if c.ID, err = s.insertComment(tx, in.ID, c); err != nil {
 			return Event{}, err
 		}
-		c.ID, _ = res.LastInsertId()
-		_, err = tx.Exec(`UPDATE tasks SET updated=? WHERE project=? AND id=?`, c.T, s.pid, in.ID)
-		return Event{Action: "commented on", TaskID: in.ID}, err
+		return Event{Action: "commented on", TaskID: in.ID}, s.touchTask(tx, in.ID)
 	})
 	return
+}
+
+func (s *Store) insertComment(tx *sql.Tx, taskID string, c Comment) (int64, error) {
+	res, err := tx.Exec(`INSERT INTO comments(project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+		s.pid, taskID, c.Who, c.Text, c.T, c.Quote, c.Prefix, c.Suffix, c.Section, c.PlanVersion, c.ReplyTo, c.Resolved)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// touchTask bumps a task's updated time after a change to its comments.
+func (s *Store) touchTask(tx *sql.Tx, id string) error {
+	_, err := tx.Exec(`UPDATE tasks SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, id)
+	return err
 }
 
 // cleanAnchor normalises a passage anchor: whitespace collapsed, quote at most 500 characters, context 64.
@@ -996,11 +1009,11 @@ func cleanAnchor(a Anchor) (Anchor, error) {
 		}
 		return string(r[:n])
 	}
-	q := norm(a.Quote, 1<<30, false)
+	q := strings.Join(strings.Fields(a.Quote), " ")
 	if q == "" {
 		return Anchor{}, errors.New("anchor needs the quoted text")
 	}
-	if len([]rune(q)) > 500 {
+	if utf8.RuneCountInString(q) > 500 {
 		return Anchor{}, errors.New("the selected passage is too long (500 characters at most): select less")
 	}
 	return Anchor{Quote: q, Prefix: norm(a.Prefix, 64, true), Suffix: norm(a.Suffix, 64, false), Section: norm(a.Section, 200, false)}, nil
@@ -1024,8 +1037,7 @@ func (s *Store) ResolveComment(who, via, taskID string, id int64, resolved bool)
 		if !resolved {
 			action = "reopened a comment on"
 		}
-		_, err = tx.Exec(`UPDATE tasks SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, taskID)
-		return Event{Action: action, TaskID: taskID, Detail: fmt.Sprint("#", id)}, err
+		return Event{Action: action, TaskID: taskID, Detail: fmt.Sprint("#", id)}, s.touchTask(tx, taskID)
 	})
 }
 
@@ -1050,15 +1062,14 @@ func (s *Store) DeleteComment(who, via, taskID string, id int64) error {
 		} else if replies > 1 {
 			detail += fmt.Sprintf(" and %d replies", replies)
 		}
-		_, err = tx.Exec(`UPDATE tasks SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, taskID)
-		return Event{Action: "deleted a comment on", TaskID: taskID, Detail: detail}, err
+		return Event{Action: "deleted a comment on", TaskID: taskID, Detail: detail}, s.touchTask(tx, taskID)
 	})
 }
 
 // ---------- board configuration (UI only) ----------
 
 func (s *Store) SaveSettings(who string, st Settings) error {
-	newMode := "" // set when plan storage changed to a mode that has a mirror
+	switched := false // plan storage changed: a mirror, if the new mode has one, gets the existing plans
 	err := s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
 		st.Prefix = strings.ToUpper(regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(st.Prefix, ""))
 		if st.Prefix == "" {
@@ -1075,7 +1086,7 @@ func (s *Store) SaveSettings(who string, st Settings) error {
 		}
 		if old, err := getSettings(tx, s.pid); err == nil {
 			if st.PlanStorage != old.PlanStorage {
-				newMode = st.PlanStorage
+				switched = true
 			}
 		}
 		if name := strings.TrimSpace(st.Board); name != "" {
@@ -1086,8 +1097,8 @@ func (s *Store) SaveSettings(who string, st Settings) error {
 		st.Me, st.Board = "", "" // per process / lives in projects
 		return Event{Action: "updated settings"}, putMeta(tx, "settings:"+s.pid, st)
 	})
-	if err == nil && newMode != "" {
-		s.MirrorAllPlans(newMode) // plans written before the mirror was switched on
+	if err == nil && switched {
+		s.mirrorAll() // plans written before the mirror was switched on
 	}
 	return err
 }
@@ -1330,6 +1341,7 @@ func (s *Store) Import(who string, b Board) error {
 	if err := checkImportParents(b.Tasks); err != nil {
 		return err
 	}
+	defer s.mirrorAll() // the imported plans replace the mirrored ones
 	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
 		for _, t := range []string{"comments", "tasks", "columns", "labels"} {
 			if _, err := tx.Exec(`DELETE FROM `+t+` WHERE project=?`, s.pid); err != nil {
@@ -1368,12 +1380,13 @@ func (s *Store) Import(who string, b Board) error {
 			}
 			ids := map[int64]int64{} // exported comment id → new id, for replies
 			for _, c := range t.Comments {
-				res, err := tx.Exec(`INSERT INTO comments(project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-					s.pid, t.ID, c.Who, c.Text, c.T, c.Quote, c.Prefix, c.Suffix, c.Section, c.PlanVersion, ids[c.ReplyTo], c.Resolved)
+				old := c.ID
+				c.ReplyTo = ids[c.ReplyTo]
+				id, err := s.insertComment(tx, t.ID, c)
 				if err != nil {
 					return Event{}, err
 				}
-				ids[c.ID], _ = res.LastInsertId()
+				ids[old] = id
 			}
 			var n int
 			if i := strings.LastIndex(t.ID, "-"); i >= 0 {

@@ -66,7 +66,7 @@ func ParsePlan(src string) (body, status string) {
 // asks for review again (awaiting). Only the UI may approve: an agent can't sign off its own plan.
 // With planStorage = files the plan is also a file in the repo (see planfile.go), written in the same transaction.
 func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
-	mirror := "" // the planStorage mode, once the stored plan changed (a PlanSink copies it)
+	mirror := "" // the planStorage mode, once the stored plan changed (mirrorPlan copies it)
 	err = s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		if t, err = getTask(tx, s.pid, in.ID); err != nil {
 			return Event{}, err
@@ -75,8 +75,8 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 		if err != nil {
 			return Event{}, err
 		}
-		var dir string
-		if err := tx.QueryRow(`SELECT dir FROM projects WHERE id=?`, s.pid).Scan(&dir); err != nil {
+		dir, err := projectDir(tx, s.pid)
+		if err != nil {
 			return Event{}, err
 		}
 		files := st.PlanStorage == PlanStorageFiles
@@ -115,9 +115,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			if body == "" {
 				_, err := tx.Exec(`UPDATE tasks SET plan='',plan_status='',plan_path='',plan_approved=0,plan_updated=0,updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, t.ID)
 				t.Plan, t.PlanStatus, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", "", 0, 0
-				if err == nil {
-					mirror = st.PlanStorage
-				}
+				mirror = st.PlanStorage // only used once the write succeeded
 				return Event{Action: "removed the plan of", TaskID: t.ID}, err
 			}
 			old := t.Plan
@@ -213,10 +211,9 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 
 // RefreshPlans reads every linked plan file of this project and records the ones edited in the repo as a
 // new version (needing approval again). Files that are missing or unreadable keep the stored copy.
-// ponytail: reads each linked file on every call; a board has a handful, add an mtime check if it has hundreds.
 func (s *Store) RefreshPlans() {
-	var dir string
-	if s.db.QueryRow(`SELECT dir FROM projects WHERE id=?`, s.pid).Scan(&dir) != nil || dir == "" {
+	dir, _ := projectDir(s.db, s.pid)
+	if dir == "" {
 		return
 	}
 	if st, err := getSettings(s.db, s.pid); err != nil || st.PlanStorage != PlanStorageFiles {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -76,13 +77,13 @@ func planFile(dir, path string) (abs, rel string, err error) {
 	return real, filepath.ToSlash(rel), nil
 }
 
-func planExt(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".md", ".mdx", ".markdown", ".html":
-		return true
-	}
-	return false
+func planExt(path string) bool { return mdPlan(path) || isHTMLFile(path) }
+
+func mdPlan(path string) bool {
+	return slices.Contains([]string{".md", ".mdx", ".markdown"}, strings.ToLower(filepath.Ext(path)))
 }
+
+func isHTMLFile(path string) bool { return strings.EqualFold(filepath.Ext(path), ".html") }
 
 // ReadPlanFile reads a plan file inside dir. An html-plan-report page gets its _assets inlined (bundle_plan.py).
 func ReadPlanFile(dir, path string) (content, rel string, err error) {
@@ -99,7 +100,7 @@ func ReadPlanFile(dir, path string) (content, rel string, err error) {
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, MaxPlan+1))
-	if err != nil || !strings.EqualFold(filepath.Ext(abs), ".html") {
+	if err != nil || !isHTMLFile(abs) {
 		return string(b), rel, err
 	}
 	page, err := bundlePlan(string(b), dir, filepath.Dir(abs))
@@ -174,7 +175,7 @@ func writePlanFile(dir, rel, body, status string, statusOnly bool) error {
 	if IsHTMLPlan(body) {
 		return nil
 	}
-	if filepath.IsAbs(rel) || !planExt(rel) || strings.EqualFold(filepath.Ext(rel), ".html") { // plan_path can arrive by sync: only ever write markdown plan files
+	if filepath.IsAbs(rel) || !mdPlan(rel) { // plan_path can arrive by sync: only ever write markdown plan files
 		return fmt.Errorf("%s is not a markdown plan file", rel)
 	}
 	abs, _, err := planFile(dir, rel)
@@ -182,7 +183,7 @@ func writePlanFile(dir, rel, body, status string, statusOnly bool) error {
 		return err
 	}
 	// planFile resolves symlinks: refuse a linked plan path that is a symlink, or resolves to a non-markdown file.
-	if fi, err := os.Lstat(filepath.Join(dir, rel)); (err == nil && fi.Mode()&os.ModeSymlink != 0) || !planExt(abs) || strings.EqualFold(filepath.Ext(abs), ".html") {
+	if fi, err := os.Lstat(filepath.Join(dir, rel)); (err == nil && fi.Mode()&os.ModeSymlink != 0) || !mdPlan(abs) {
 		return fmt.Errorf("%s is a symlink or not a markdown plan file; plan files must be regular files", rel)
 	}
 	old, err := os.ReadFile(abs)
@@ -199,23 +200,7 @@ func writePlanFile(dir, rel, body, status string, statusOnly bool) error {
 	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
 		return err
 	}
-	// A fresh, exclusively created temp file (never a fixed name a symlink could sit on), then an atomic
-	// rename: an editor never sees half a file.
-	f, err := os.CreateTemp(filepath.Dir(abs), ".plan-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	defer os.Remove(tmp) // a no-op once renamed
-	if _, err := f.WriteString(next); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	os.Chmod(tmp, 0o644)
-	return os.Rename(tmp, abs)
+	return writeFileAtomic(abs, []byte(next))
 }
 
 // newPlanPath is where a plan created on the board goes in files mode: PlanDir/<id>-<title>.mdx.

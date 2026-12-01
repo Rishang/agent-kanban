@@ -191,7 +191,8 @@ Notes:
 ### Mirror plans to Supabase
 
 Settings → **Plan storage → Board + Supabase mirror** pushes every plan (latest version, status, approval) to a
-Supabase table each time it changes, and all existing plans when you switch it on. The board stays the source of
+Supabase table each time it changes, and all existing plans when you switch it on. After an import, a task delete or
+a sync pull it re-sends the project's plans and removes rows of tasks that no longer have one. The board stays the source of
 truth; the mirror is one-way, so edits in Supabase don't come back. It is per project, and credentials are per machine.
 
 1. Create the table in the Supabase SQL editor:

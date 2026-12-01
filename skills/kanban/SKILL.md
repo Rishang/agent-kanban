@@ -20,7 +20,7 @@ A task that should not be done at all (duplicate, obsolete, out of scope, won't 
 
 **Sub-tasks** (if `create_task` accepts `parent`): break a larger task into sub-tasks one level deep with `parent: KB-20`; a sub-task can't have its own. `list_tasks` marks sub-tasks `↳KB-20` and parents `{sub-tasks 1/4}`, and `get_task` lists them. Work on the sub-tasks, not the parent: `next_task` skips a parent while any sub-task is open, and you can't finish it until they are all done or closed.
 
-**Plans** (if your tools include `set_plan`): use the `kanban-plan` skill, if installed, for any planning; it has the full workflow and outline. For work the user wants to review before code is written, attach an implementation plan with `set_plan` (a `.md`/`.mdx` file in the project, or `body`). It waits as `awaiting` until a human approves it on the board; build only when `get_plan` says `approved`. You can't approve your own plan. `list_plans` lists and searches them (`q` ranked by BM25, `regex`, `status`). When `get_board` says plans are repo files, edit the `.mdx` directly and change status only with `set_plan`.
+**Plans:** use the `kanban-plan` skill for any planning. Build only once `get_plan` says `approved`: a human approves plans on the board, never you.
 
 **Ticket files:** when `get_board` shows a `tickets:` line, every open ticket is also `.agent-kanban/tasks/<id>.yml`. Read or grep them for context; never edit them, since the board overwrites them on the ticket's next change. Change tickets only through these tools.
 

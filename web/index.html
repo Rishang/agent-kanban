@@ -286,13 +286,12 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .md a { color: var(--accent); }
 .md hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
 .md img { max-width: 100%; border-radius: 8px; }
-.md .svgview, .md .mermaid { background: var(--col); border: 1px solid var(--border); border-radius: 8px; padding: 14px 14px 40px; margin: 0 0 .9em; overflow-x: auto; text-align: center; }
+.md .svgview, .md .mermaid { background: var(--col); border: 1px solid var(--border); border-radius: 8px; padding: 14px 14px 40px; margin: 0 0 .9em; overflow-x: auto; text-align: center; position: relative; }
 .md .svgview img { max-height: 480px; border-radius: 0; }
 .md > svg, .md p > svg { max-width: 100%; height: auto; }
 .md .mermaid svg { max-width: 100%; height: auto; }
 .md .mermaid.mermaid-err { text-align: left; white-space: pre-wrap; font: 13px/1.6 var(--mono); color: var(--muted); border-color: var(--p-urgent); }
 /* expand a diagram: a ⤢ button on each mermaid/svg block opens it full screen with zoom and pan */
-.md .mermaid, .md .svgview { position: relative; }
 .dg-expand { position: absolute; bottom: 8px; right: 8px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px;
   border: 1px solid var(--border); background: var(--bg); color: var(--muted); cursor: pointer; opacity: .75; transition: opacity .15s, color .15s; }
 .md .mermaid:hover .dg-expand, .md .svgview:hover .dg-expand, .dg-expand:focus-visible { opacity: 1; }
@@ -300,7 +299,6 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .md .mermaid svg, .md .svgview img { cursor: zoom-in; }
 /* flatter, calmer diagrams: no drop shadows, rounded boxes, labels sit on the diagram background */
 .mermaid svg * { filter: none !important; }
-.dg-stage { --col: var(--bg); } /* edge labels sit on the viewer's background */
 .mermaid svg .node rect, .mermaid svg rect.actor, .mermaid svg .cluster rect { rx: 6px; ry: 6px; }
 .mermaid svg .edgeLabel, .mermaid svg .edgeLabel p, .mermaid svg .labelBkg { background-color: var(--col) !important; }
 .mermaid svg .edgeLabel rect { fill: var(--col) !important; opacity: 1; }
@@ -320,7 +318,7 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .dg-bar button { min-width: 32px; height: 30px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--col); cursor: pointer; }
 .dg-bar button:hover { border-color: var(--accent); }
 .dg-bar .pct { font: 12px var(--mono); min-width: 48px; text-align: center; }
-.dg-stage { flex: 1; overflow: auto; cursor: grab; display: grid; place-items: center; padding: 24px; }
+.dg-stage { --col: var(--bg); /* edge labels sit on the viewer's background */ flex: 1; overflow: auto; cursor: grab; display: grid; place-items: center; padding: 24px; }
 .dg-stage.drag { cursor: grabbing; user-select: none; }
 .dg-stage > *, .dg-stage svg { flex: none; max-width: none !important; }
 
@@ -498,7 +496,7 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .plan-toc .plan-date { display: block; margin: 0 0 14px; font-size: 12.5px; color: var(--muted); }
 .plan-head .btn { padding: 4px 10px; font-size: 12px; }
 .plan-body { flex: 1; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 900px) 260px; justify-content: center; gap: 108px; padding: 28px 56px 60px; align-items: start; }
-.plan-toc { position: sticky; top: 0; font-size: 14.4px; line-height: 1.45; }
+.plan-toc { position: sticky; top: 0; font-size: 14.4px; line-height: 1.45; max-height: calc(100vh - 150px); overflow-y: auto; }
 .plan-toc h5 { margin: 0 0 10px; font-size: 11.7px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .plan-toc a { display: block; padding: 6px 12px; color: var(--muted); border-left: 2px solid var(--border); cursor: pointer; }
 .plan-toc a:hover { color: var(--text); }
@@ -524,12 +522,11 @@ mark.pc.flash { animation: pcflash 1.4s; }
 .pc-pop .comment { margin-bottom: 10px; }
 .pc-pop .comment .avatar { width: 22px; height: 22px; font-size: 10px; }
 .pc-pop .bubble { padding: 7px 10px; }
-.pc-pop textarea { width: 100%; min-height: 64px; resize: vertical; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; box-sizing: border-box; }
-.pc-pop textarea:focus { outline: none; border-color: var(--accent); }
-.pc-pop .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.pc-pop .row .hint { margin-right: auto; font-size: 11.5px; color: var(--muted); }
-.pc-pop .btn { padding: 4px 10px; font-size: 12px; }
-.plan-toc { max-height: calc(100vh - 150px); overflow-y: auto; }
+.pc-pop textarea, .pc-reply textarea { width: 100%; min-height: 64px; resize: vertical; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; box-sizing: border-box; }
+.pc-pop textarea:focus, .pc-reply textarea:focus { outline: none; border-color: var(--accent); }
+.pc-pop .row, .pc-reply .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.pc-pop .hint, .pc-reply .hint { margin-right: auto; font-size: 11.5px; color: var(--muted); }
+.pc-pop .btn, .pc-acts .btn, .pc-reply .btn { padding: 4px 10px; font-size: 12px; }
 .plan-main { min-width: 0; }
 .pc-badge { margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--p-med) 30%, transparent); color: var(--text); }
 .pc-sec { font-size: 15px; margin-top: 3em; }
@@ -554,11 +551,6 @@ mark.pc.flash { animation: pcflash 1.4s; }
 .pc-card .comment .avatar { width: 24px; height: 24px; font-size: 10px; }
 .pc-card .bubble { padding: 7px 11px; }
 .pc-acts { display: flex; gap: 8px; justify-content: flex-end; }
-.pc-acts .btn, .pc-reply .btn { padding: 4px 10px; font-size: 12px; }
-.pc-reply textarea { width: 100%; min-height: 60px; resize: vertical; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; box-sizing: border-box; }
-.pc-reply textarea:focus { outline: none; border-color: var(--accent); }
-.pc-reply .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
-.pc-reply .hint { margin-right: auto; font-size: 11.5px; color: var(--muted); }
 .pc-more { font-size: 13px; color: var(--accent); cursor: pointer; }
 .plan-del { position: relative; }
 .plan-del > summary { list-style: none; cursor: pointer; }
@@ -743,7 +735,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <a v-if="cur.planFormat === 'html'" class="icon-btn" :href="pageURL" target="_blank" rel="noopener" title="Open the original HTML page in a new tab">↗</a></div>
     <div class="plan-body" ref="bodyEl" @scroll.passive="spy">
       <div class="plan-main">
-      <article class="md pv" ref="artEl" @mouseup="onSelect" @keyup="onSelect" @click="onMarkClick"></article>
+      <article class="md pv" ref="artEl" @rendered="applyMarks" @mouseup="onSelect" @keyup="onSelect" @click="onMarkClick"></article>
       <section class="pc-sec" ref="secEl" aria-label="Comments on this plan">
         <h2>Comments <span class="pc-count">{{ openPcs.length }} open{{ resolvedPcs.length ? ' · ' + resolvedPcs.length + ' resolved' : '' }}</span></h2>
         <p class="pc-help">Select any text in the plan to comment on it. The agent revises the plan for each open comment and replies;
@@ -757,12 +749,9 @@ mark.pc.flash { animation: pcflash 1.4s; }
           </div>
           <blockquote :class="{ jump: !isOut(c) && !c.resolved }" @click="!isOut(c) && !c.resolved && jumpTo(c)"
             :title="isOut(c) ? 'This passage is no longer in the plan' : 'Show in the plan'">{{ c.quote }}</blockquote>
-          <div v-for="x in [c, ...repliesOf(c.id)]" :key="x.id" class="comment"><avatar :who="x.who" /><div class="bubble">
-            <div class="who"><b>{{ x.who }}</b> <span v-if="member(x.who)?.agent" class="tag">agent</span><small>{{ ago(x.t) }}</small>
-              <button class="c-del" title="Delete comment" aria-label="Delete comment" @click="deleteComment(cur.id, x, x.replyTo ? 0 : repliesOf(x.id).length)"><icon name="trash" :size="13" /></button></div>
-            <div class="md" v-md="x.text"></div></div></div>
+          <comment v-for="x in [c, ...repliesOf(c.id)]" :key="x.id" :c="x" :task="cur.id" :replies="x.replyTo ? 0 : repliesOf(x.id).length" />
           <div v-if="replyFor === c.id" class="pc-reply">
-            <textarea v-model="replyDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendInline(c)" @keydown.enter.meta.prevent="sendInline(c)" @keydown.esc.stop="replyFor = null"></textarea>
+            <textarea ref="replyText" v-model="replyDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendInline(c)" @keydown.enter.meta.prevent="sendInline(c)" @keydown.esc.stop="replyFor = null"></textarea>
             <div class="row"><span class="hint">Ctrl+Enter to reply</span><button class="btn ghost" @click="replyFor = null">Cancel</button>
               <button class="btn" :disabled="!replyDraft.trim()" @click="sendInline(c)">Reply</button></div></div>
           <div v-else class="pc-acts">
@@ -774,13 +763,13 @@ mark.pc.flash { animation: pcflash 1.4s; }
       </section>
       </div>
       <nav class="plan-toc" aria-label="On this page">
-        <span class="plan-date" :title="new Date(cur.planUpdated || cur.updated).toLocaleString()">Updated {{ new Date(cur.planUpdated || cur.updated).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }} · {{ ago(cur.planUpdated || cur.updated) }}</span>
+        <span class="plan-date" :title="planAt.toLocaleString()">Updated {{ planAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }} · {{ ago(+planAt) }}</span>
         <h5>On this page</h5>
         <a v-for="(h, i) in toc" :key="i" :class="{ on: i === active }" @click="jump(i)">{{ h }}</a>
         <a :class="{ on: active === toc.length }" @click="jumpComments">Comments<span v-if="openPcs.length" class="pc-badge">{{ openPcs.length }}</span></a></nav></div>
     <button v-if="sel" class="pc-add" :style="{ left: sel.x + 'px', top: sel.y + 'px' }" @mousedown.prevent @click="startNew" title="Comment on the selected text">
       <icon name="comment" :size="14" />Comment</button>
-    <div v-if="pop" class="pc-pop" :style="{ left: pop.x + 'px', top: pop.y + 'px' }" ref="popEl" @keydown.esc.stop="pop = null">
+    <div v-if="pop" class="pc-pop" :style="{ left: pop.x + 'px', top: pop.y + 'px' }" @keydown.esc.stop="pop = null">
       <template v-if="pop.mode === 'new'">
         <blockquote>{{ pop.anchor.quote }}</blockquote>
         <textarea ref="popText" v-model="popDraft" placeholder="Comment on this passage… (markdown)" @keydown.enter.ctrl.prevent="sendNew" @keydown.enter.meta.prevent="sendNew"></textarea>
@@ -788,11 +777,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
       </template>
       <template v-else-if="popC">
         <blockquote>{{ popC.quote }}</blockquote>
-        <p v-if="!popC.resolved && !placed.includes(popC.id)" class="pc-note">Outdated: the plan changed since v{{ popC.planVersion }} and this passage is gone.</p>
-        <div v-for="c in [popC, ...repliesOf(popC.id)]" :key="c.id" class="comment"><avatar :who="c.who" /><div class="bubble">
-          <div class="who"><b>{{ c.who }}</b> <span v-if="member(c.who)?.agent" class="tag">agent</span><small>{{ ago(c.t) }}</small>
-            <button class="c-del" title="Delete comment" aria-label="Delete comment" @click="deleteComment(cur.id, c, c.replyTo ? 0 : repliesOf(c.id).length).then(ok => ok && !c.replyTo && (pop = null))"><icon name="trash" :size="13" /></button></div>
-          <div class="md" v-md="c.text"></div></div></div>
+        <p v-if="isOut(popC)" class="pc-note">Outdated: the plan changed since v{{ popC.planVersion }} and this passage is gone.</p>
+        <comment v-for="c in [popC, ...repliesOf(popC.id)]" :key="c.id" :c="c" :task="cur.id" :replies="c.replyTo ? 0 : repliesOf(c.id).length" @deleted="!c.replyTo && (pop = null)" />
         <textarea ref="popText" v-model="popDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendReply" @keydown.enter.meta.prevent="sendReply"></textarea>
         <div class="row"><span class="hint">Ctrl+Enter to reply</span>
           <button class="btn ghost" @click="resolve(popC)">{{ popC.resolved ? 'Reopen' : 'Mark resolved' }}</button>
@@ -933,12 +919,9 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <input class="add-line" v-model="subText" placeholder="+ Add sub-task" @keydown.enter="addSub" @keydown.esc.stop="subText = ''; $event.target.blur()"></div>
 
       <div class="d-sec"><h4>Comments · {{ t.comments.length }}</h4>
-        <div v-for="c in t.comments" :key="c.id" class="comment"><avatar :who="c.who" /><div class="bubble">
-          <div class="who"><b>{{ c.who }}</b> <span v-if="member(c.who)?.agent" class="tag">agent</span><small>{{ ago(c.t) }}</small>
-            <small v-if="c.replyTo">· reply</small><small v-if="c.resolved">· resolved</small>
-            <button class="c-del" title="Delete comment" aria-label="Delete comment" @click="deleteComment(t.id, c, t.comments.filter(x => x.replyTo === c.id).length)"><icon name="trash" :size="13" /></button></div>
-          <blockquote v-if="c.quote" class="c-quote" :title="c.section ? 'On the plan, ' + c.section : 'On the plan'">“{{ c.quote }}”</blockquote>
-          <div class="md" v-md="c.text"></div></div></div>
+        <comment v-for="c in t.comments" :key="c.id" :c="c" :task="t.id" :replies="t.comments.filter(x => x.replyTo === c.id).length">
+          <template #tags><small v-if="c.replyTo">· reply</small><small v-if="c.resolved">· resolved</small></template>
+          <blockquote v-if="c.quote" class="c-quote" :title="c.section ? 'On the plan, ' + c.section : 'On the plan'">“{{ c.quote }}”</blockquote></comment>
         <p v-if="!t.comments.length" class="ph" style="margin:0 0 8px">No comments yet.</p>
         <div class="compose"><textarea v-model="cmText" placeholder="Write a comment… (markdown supported)"
             @keydown.enter.ctrl.prevent.stop="sendComment" @keydown.enter.meta.prevent.stop="sendComment" @keydown.esc.stop="$event.target.blur()"></textarea>
@@ -1050,13 +1033,13 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <label class="field"><span>Plan storage<small>Board keeps plans in the kanban database. Repo files also keeps each plan as an .mdx in
             <code>.agent-kanban/plans/</code> of the project folder, synced both ways: edit the spec in git, review and approve here (the status goes into its front matter).
             Supabase mirror also pushes every plan (latest version) to a Supabase table, one way; set <code>AGENT_KANBAN_SUPABASE_URL</code> and <code>AGENT_KANBAN_SUPABASE_KEY</code> in <code>~/.config/kanban/.env</code>.</small></span>
-          <select class="inp" :value="f.settings.planStorage || ''" @change="setPlanStorage($event)">
+          <select class="inp" :value="f.settings.planStorage || ''" @change="setStorage($event, 'planStorage')">
             <option value="">Board (database)</option><option value="files">Repo files (.agent-kanban/plans)</option>
             <option value="supabase">Board + Supabase mirror</option></select></label>
         <label class="field"><span>Ticket storage<small>Board only keeps tickets in the kanban database. Board + repo files also writes every open ticket as
             <code>.agent-kanban/tasks/&lt;id&gt;.yml</code> in the project folder (fields, description, checklist, comments), so agents and git can read them.
             One way: the board stays the source of truth and overwrites edits made in the files.</small></span>
-          <select class="inp" :value="f.settings.ticketStorage || ''" @change="setTicketStorage($event)">
+          <select class="inp" :value="f.settings.ticketStorage || ''" @change="setStorage($event, 'ticketStorage')">
             <option value="">Board only</option><option value="files">Board + repo files (.agent-kanban/tasks)</option></select></label>
         <div class="field"><span>Backup</span><span style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn ghost" :href="'api/p/' + encodeURIComponent(S.proj) + '/export'" download style="text-decoration:none">Export JSON</a>
@@ -1244,6 +1227,15 @@ const Avatar = {
   template: `<span class="avatar" :style="{ background: m?.color || '#7f848e' }" :title="who"><svg viewBox="0 0 24 24" fill="none" stroke="#fff"
     stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="glyph"></svg></span>`,
 };
+// One comment bubble; the default slot goes above the text (a quote), #tags after the time.
+const CommentBubble = {
+  props: { c: Object, task: String, replies: Number },
+  emits: ['deleted'],
+  template: `<div class="comment"><avatar :who="c.who" /><div class="bubble">
+    <div class="who"><b>{{ c.who }}</b> <span v-if="member(c.who)?.agent" class="tag">agent</span><small>{{ ago(c.t) }}</small><slot name="tags" />
+      <button class="c-del" title="Delete comment" aria-label="Delete comment" @click="deleteComment(task, c, replies).then(ok => ok && $emit('deleted'))"><icon name="trash" :size="13" /></button></div>
+    <slot /><div class="md" v-md="c.text"></div></div></div>`,
+};
 // v-md: sanitized markdown + mermaid/svg/highlight, re-rendered only when the text changes (rethemeMd: theme).
 const vMd = {
   mounted(el, b) { el._md = b.value; renderMd(el, b.value); },
@@ -1252,7 +1244,7 @@ const vMd = {
 const shared = { install(app) {
   Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
   app.config.compilerOptions.isCustomElement = tag => tag === 'selectedcontent'; // native element of the customizable select
-  app.component('avatar', Avatar).component('icon', Icon).directive('md', vMd);
+  app.component('avatar', Avatar).component('icon', Icon).component('comment', CommentBubble).directive('md', vMd);
 } };
 
 // ---------- Header: project name (click to rename), live status, board filters ----------
@@ -1675,11 +1667,12 @@ const grow = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight
 const draft = () => Vue.reactive({ draft: null, orig: '', start(v) { this.draft = v; this.orig = v; }, end() { this.draft = null; } });
 
 // A "rendered" event fires once the text is final (code highlighting replaces code text), for passage highlights.
-function renderMd(el, text) {
-  el.innerHTML = text ? md(text) : `<span class="ph">${esc(el.dataset.ph || '')}</span>`;
+function renderHtml(el, html) {
+  el.innerHTML = html;
   mermaidify(el); svgify(el);
   highlightCode(el).then(() => el.dispatchEvent(new Event('rendered')));
 }
+const renderMd = (el, text) => renderHtml(el, text ? md(text) : `<span class="ph">${esc(el.dataset.ph || '')}</span>`);
 const rethemeMd = () => document.querySelectorAll('.md').forEach(el => el._md != null && renderMd(el, el._md)); // re-theme mermaid
 
 const patch = fields => save('update_task', { id: S.openId, ...fields });
@@ -1844,26 +1837,22 @@ const Settings = {
       ['Sync the kanban skill (teaches agents the workflow)', 'agent-kanban skill sync'],
     ]);
     const saveSettings = () => later('settings', () => save('save_settings', clone(f.settings)));
-    // Plan storage changes where plans live and what the board writes into the repo: confirm, or put the select back.
-    function setPlanStorage(e) {
-      const v = e.target.value, dir = S.B.project?.dir;
-      const msg = v === 'files'
-        ? `Keep plans as repo files?\n\nEach plan becomes an .mdx in ${dir ? dir + '/' : ''}.agent-kanban/plans/, synced both ways: edits in the repo come back as new versions, and board edits and status changes (Approve, …) are written into the files.`
-          + (dir ? '' : '\n\nThis project has no folder on disk, so plans will stay on the board until it has one.')
-        : v === 'supabase'
-        ? 'Mirror plans to Supabase?\n\nThe board stays the source of truth. Every plan (latest version, status and approval) is pushed to your Supabase table on each change, starting with the existing plans now. Edits made in Supabase do not come back. Needs AGENT_KANBAN_SUPABASE_URL and AGENT_KANBAN_SUPABASE_KEY on this machine.'
-        : 'Keep plans on the board only?\n\nPlans stop syncing with their repo files or Supabase. Repo files stay where they are; the board keeps its own copies.';
-      if (!confirm(msg)) { e.target.value = f.settings.planStorage || ''; return; }
-      f.settings.planStorage = v; saveSettings();
-    }
-    function setTicketStorage(e) {
-      const v = e.target.value, dir = S.B.project?.dir;
-      const msg = v === 'files'
-        ? `Also keep tickets as repo files?\n\nEvery open ticket is written to ${dir ? dir + '/' : ''}.agent-kanban/tasks/<id>.yml now and on every change; done and closed tickets lose their file. The board stays the source of truth: edits made in the files are overwritten.`
-          + (dir ? '' : '\n\nThis project has no folder on disk, so nothing is written until it has one.')
-        : 'Keep tickets on the board only?\n\nThe export stops. Files already in .agent-kanban/tasks/ stay where they are; delete them yourself if you no longer want them.';
-      if (!confirm(msg)) { e.target.value = f.settings.ticketStorage || ''; return; }
-      f.settings.ticketStorage = v; saveSettings();
+    // Plan and ticket storage change what the board writes into the repo: confirm, or put the select back.
+    function setStorage(e, key) {
+      const v = e.target.value, dir = S.B.project?.dir, at = dir ? dir + '/' : '', noDir = dir ? '' : '\n\nThis project has no folder on disk, so nothing is written until it has one.';
+      const msg = {
+        planStorage: {
+          files: `Keep plans as repo files?\n\nEach plan becomes an .mdx in ${at}.agent-kanban/plans/, synced both ways: edits in the repo come back as new versions, and board edits and status changes (Approve, …) are written into the files.` + noDir,
+          supabase: 'Mirror plans to Supabase?\n\nThe board stays the source of truth. Every plan (latest version, status and approval) is pushed to your Supabase table on each change, starting with the existing plans now. Edits made in Supabase do not come back. Needs AGENT_KANBAN_SUPABASE_URL and AGENT_KANBAN_SUPABASE_KEY on this machine.',
+          '': 'Keep plans on the board only?\n\nPlans stop syncing with their repo files or Supabase. Repo files stay where they are; the board keeps its own copies.',
+        },
+        ticketStorage: {
+          files: `Also keep tickets as repo files?\n\nEvery open ticket is written to ${at}.agent-kanban/tasks/<id>.yml now and on every change; done and closed tickets lose their file. The board stays the source of truth: edits made in the files are overwritten.` + noDir,
+          '': 'Keep tickets on the board only?\n\nThe export stops. Files already in .agent-kanban/tasks/ stay where they are; delete them yourself if you no longer want them.',
+        },
+      }[key][v];
+      if (!confirm(msg)) { e.target.value = f.settings[key] || ''; return; }
+      f.settings[key] = v; saveSettings();
     }
     const saveCols = () => later('cols', () => save('save_columns', clone(f.columns)));
     const saveMembers = () => later('members', () => save('save_members', clone(f.members)));
@@ -1907,7 +1896,7 @@ const Settings = {
       } catch (err) { toast('Import failed: ' + err.message); }
     }
     function deleteAll() { if (confirm(`Delete all ${S.B.tasks.length} tasks? This cannot be undone.`)) act(() => api('delete_all_tasks')); }
-    return { f, NAV, navOn, mainEl, copied, newLabel, newMember, theme, accent, nextId, snippets, setPlanStorage, setTicketStorage,
+    return { f, NAV, navOn, mainEl, copied, newLabel, newMember, theme, accent, nextId, snippets, setStorage,
       ARCHIVE: [[0, 'Never'], [7, 'After 7 days'], [14, 'After 14 days'], [30, 'After 30 days']],
       THEMES: [['system', '◐ System'], ['light', '☀ Light'], ['dark', '☾ Dark']], ACCENTS, PERMS, GLYPH,
       iconOf, count, go, closeSettings, setTheme, setAccent, deleteProject, setHeader,
@@ -2005,6 +1994,7 @@ const Plans = {
       { name: 'Plans', items: all.value.filter(x => x.planStatus !== 'awaiting') }]);
     const cur = Vue.computed(() => S.B.tasks.find(x => x.id === S.planId && x.planStatus) || groups.value[0].items[0] || groups.value[1].items[0] || null);
     const pageURL = Vue.computed(() => cur.value && `/api/p/${encodeURIComponent(S.proj)}/plan/${encodeURIComponent(cur.value.id)}?v=${cur.value.planVersion}`);
+    const planAt = Vue.computed(() => new Date(cur.value?.planUpdated || cur.value?.updated));
     const artEl = Vue.ref(null), bodyEl = Vue.ref(null), toc = Vue.ref([]), active = Vue.ref(0);
     // Render on open and when a new version lands, then build "On this page" from the h1/h2s.
     Vue.watch([() => cur.value?.id, () => cur.value?.plan, () => cur.value?.planVersion, artEl], async () => {
@@ -2019,8 +2009,7 @@ const Plans = {
         el._md = null;
         const page = await fetch(pageURL.value).then(r => r.ok ? r.text() : '').catch(() => '');
         if (el._key !== key) return; // another plan opened meanwhile
-        el.innerHTML = htmlPlan(page); mermaidify(el); svgify(el);
-        highlightCode(el).then(() => el.dispatchEvent(new Event('rendered')));
+        renderHtml(el, htmlPlan(page));
       } else { el._md = planMdx(x.plan); renderMd(el, el._md); }
       bodyEl.value && (bodyEl.value.scrollTop = 0);
       toc.value = heads().map(h => h.textContent); active.value = 0;
@@ -2071,10 +2060,9 @@ const Plans = {
       const open = new Set(openPcs.value.map(c => c.id));
       placed.value = [...new Set([...el.querySelectorAll('mark.pc')].map(m => +m.dataset.c))].filter(id => open.has(id));
     }
-    Vue.watch(artEl, (el, old) => { old?.removeEventListener('rendered', applyMarks); el?.addEventListener('rendered', applyMarks); }, { immediate: true });
     Vue.watch(() => pcs.value.map(c => c.id + (c.resolved ? 'r' : '')).join() + showResolved.value, () => Vue.nextTick(applyMarks));
 
-    const sel = Vue.ref(null), pop = Vue.ref(null), popDraft = Vue.ref(''), popEl = Vue.ref(null), popText = Vue.ref(null);
+    const sel = Vue.ref(null), pop = Vue.ref(null), popDraft = Vue.ref(''), popText = Vue.ref(null);
     const popC = Vue.computed(() => pop.value?.mode === 'thread' ? pcs.value.find(c => c.id === pop.value.id) : null);
     const place = (x, y) => ({ x: Math.max(16, Math.min(x, innerWidth - 396)), y: Math.max(16, Math.min(y, innerHeight - 260)) });
     function onSelect() {
@@ -2109,8 +2097,8 @@ const Plans = {
     }
     const secEl = Vue.ref(null);
     const jumpComments = () => secEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const replyFor = Vue.ref(null), replyDraft = Vue.ref('');
-    const startReply = c => { replyFor.value = c.id; replyDraft.value = ''; Vue.nextTick(() => document.querySelector(`.pc-card[data-pc="${c.id}"] textarea`)?.focus()); };
+    const replyFor = Vue.ref(null), replyDraft = Vue.ref(''), replyText = Vue.ref([]); // replyText: v-for ref, the one open box
+    const startReply = c => { replyFor.value = c.id; replyDraft.value = ''; Vue.nextTick(() => replyText.value[0]?.focus()); };
     async function sendInline(c) {
       const text = replyDraft.value.trim();
       if (!text) return;
@@ -2147,8 +2135,8 @@ const Plans = {
     const toggleWork = id => openWork.has(id) ? openWork.delete(id) : openWork.add(id);
     const hasWork = x => subsOf(x.id).length + x.checklist.length > 0;
     return { delEl, removePlan, deleteWithPlan, openWork, toggleWork, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy: spyAndHide, setPlan, openTask,
-      pcs, openPcs, resolvedPcs, sectionPcs, isOut, repliesOf, placed, showResolved, sel, pop, popC, popDraft, popEl, popText,
-      onSelect, startNew, onMarkClick, jumpTo, secEl, jumpComments, replyFor, replyDraft, startReply, sendInline, sendNew, sendReply, resolve };
+      pcs, openPcs, resolvedPcs, sectionPcs, isOut, repliesOf, placed, showResolved, sel, pop, popC, popDraft, popText,
+      onSelect, startNew, onMarkClick, jumpTo, secEl, jumpComments, replyFor, replyDraft, startReply, sendInline, sendNew, sendReply, resolve, applyMarks, planAt, replyText };
   },
 };
 

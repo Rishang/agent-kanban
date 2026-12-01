@@ -12,9 +12,9 @@ import (
 func TestRenderTicketRoundTrip(t *testing.T) {
 	desc := "Intro: with colons, # not a comment\n\n---\n\n```go\nfunc x() {}\n```\n\ttabbed line   \nlast line  "
 	f := TicketFile{
-		ID: "KB-1", Title: "Fix: the \"thing\" #1", Status: TicketOpen, Column: "QA", Priority: "high",
+		ID: "KB-1", Title: "Fix: the \"thing\" #1", Status: "open", Column: "QA", Priority: "high",
 		Labels: []string{"a", "b"}, Created: "2026-11-28T10:00:00Z", Description: fileText(desc),
-		Subtasks:  []TicketSubtask{{"KB-2", "child", TicketDone}},
+		Subtasks:  []TicketSubtask{{"KB-2", "child", RoleDone}},
 		Plan:      &TicketPlan{"approved", 3},
 		Checklist: []TicketCheck{{"one: two", true}},
 		Comments: []TicketComment{
@@ -90,7 +90,7 @@ func TestTicketFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	f, ok := read(a.ID)
-	if !ok || f.Title != "Parent" || f.Status != TicketOpen || len(f.Comments) != 1 || len(f.Checklist) != 1 {
+	if !ok || f.Title != "Parent" || f.Status != "open" || len(f.Comments) != 1 || len(f.Checklist) != 1 {
 		t.Fatalf("backfill: %v %+v", ok, f)
 	}
 
@@ -112,7 +112,7 @@ func TestTicketFiles(t *testing.T) {
 	if _, ok := read(c.ID); ok {
 		t.Fatal("done sub-task still has a file")
 	}
-	if f, _ = read(a.ID); len(f.Subtasks) != 1 || f.Subtasks[0].Status != TicketDone {
+	if f, _ = read(a.ID); len(f.Subtasks) != 1 || f.Subtasks[0].Status != RoleDone {
 		t.Fatalf("parent list after done: %+v", f.Subtasks)
 	}
 

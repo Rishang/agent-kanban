@@ -74,21 +74,23 @@ type TicketComment struct {
 	Text        string `yaml:"text"`
 }
 
-// Ticket statuses in a file: the role of the ticket's column.
-const (
-	TicketOpen   = "open"
-	TicketDone   = RoleDone
-	TicketClosed = RoleClosed
-)
+// ticketCol is a column as ticket files show it: its name, and the status of its tickets: open, or the column's
+// role (done, closed).
+type ticketCol struct{ name, status string }
 
-func ticketStatus(col string, cols []Column) string {
-	if c, ok := ClosedColumn(cols); ok && c.ID == col {
-		return TicketClosed
+// ticketCols maps column ids to ticketCols, built once per export.
+func ticketCols(cols []Column) map[string]ticketCol {
+	m := map[string]ticketCol{}
+	for _, c := range cols {
+		m[c.ID] = ticketCol{c.Name, "open"}
 	}
-	if Finished(cols)[col] {
-		return TicketDone
+	if c, ok := DoneColumn(cols); ok {
+		m[c.ID] = ticketCol{c.Name, RoleDone}
 	}
-	return TicketOpen
+	if c, ok := ClosedColumn(cols); ok {
+		m[c.ID] = ticketCol{c.Name, RoleClosed}
+	}
+	return m
 }
 
 func fileTime(ms int64) string { return time.UnixMilli(ms).UTC().Format(time.RFC3339) }
@@ -104,23 +106,24 @@ func fileText(s string) string {
 	return strings.TrimRight(trailingWS.ReplaceAllString(s, "\n"), " \t")
 }
 
-// ticketFileOf builds the file content of t; subs are its sub-tasks (any column), cols the board's columns.
-func ticketFileOf(t Task, cols []Column, subs []Task) TicketFile {
+// ticketFileOf builds the file content of t; subs are its sub-tasks (any column), cols the board's ticketCols.
+func ticketFileOf(t Task, cols map[string]ticketCol, subs []Task) TicketFile {
+	col := func(id string) ticketCol {
+		if c, ok := cols[id]; ok {
+			return c
+		}
+		return ticketCol{id, "open"}
+	}
 	f := TicketFile{
-		ID: t.ID, Title: t.Title, Status: ticketStatus(t.Column, cols), Column: t.Column, Priority: t.Priority,
+		ID: t.ID, Title: t.Title, Status: col(t.Column).status, Column: col(t.Column).name, Priority: t.Priority,
 		Assignee: t.Assignee, Labels: slices.Sorted(slices.Values(t.Labels)), Parent: t.Parent, Due: t.Due,
 		Human: t.Human, Created: fileTime(t.Created), Description: fileText(t.Description),
 	}
 	if f.Labels == nil {
 		f.Labels = []string{}
 	}
-	for _, c := range cols {
-		if c.ID == t.Column {
-			f.Column = c.Name
-		}
-	}
 	for _, s := range subs {
-		f.Subtasks = append(f.Subtasks, TicketSubtask{s.ID, s.Title, ticketStatus(s.Column, cols)})
+		f.Subtasks = append(f.Subtasks, TicketSubtask{s.ID, s.Title, col(s.Column).status})
 	}
 	if t.PlanStatus != "" {
 		f.Plan = &TicketPlan{t.PlanStatus, t.PlanVersion}

@@ -33,7 +33,7 @@ type planDoc struct {
 }
 
 func plainLine(s string) string {
-	return strings.Join(strings.Fields(planText(s)), " ")
+	return oneLine(planText(s))
 }
 
 func newPlanDoc(t store.Task) planDoc {

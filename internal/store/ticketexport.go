@@ -37,8 +37,8 @@ func (d *DB) exportAllTickets() {
 }
 
 func (d *DB) syncTicketFiles(pid string) error {
-	var dir string
-	if d.db.QueryRow(`SELECT dir FROM projects WHERE id=?`, pid).Scan(&dir) != nil || dir == "" {
+	dir, _ := projectDir(d.db, pid)
+	if dir == "" {
 		return nil // no folder on disk: nothing to export, as with plan files
 	}
 	st, err := getSettings(d.db, pid)
@@ -53,7 +53,7 @@ func (d *DB) syncTicketFiles(pid string) error {
 	if err != nil {
 		return err
 	}
-	finished := Finished(cols)
+	finished, tcols := Finished(cols), ticketCols(cols)
 	subs := map[string][]Task{}
 	for _, t := range tasks {
 		if t.Parent != "" {
@@ -65,7 +65,7 @@ func (d *DB) syncTicketFiles(pid string) error {
 		if finished[t.Column] {
 			continue
 		}
-		b, err := RenderTicket(ticketFileOf(t, cols, subs[t.ID]))
+		b, err := RenderTicket(ticketFileOf(t, tcols, subs[t.ID]))
 		if err != nil {
 			return fmt.Errorf("%s: %w", t.ID, err)
 		}
@@ -82,7 +82,7 @@ func (d *DB) syncTicketFiles(pid string) error {
 	}
 	var errs []error
 	for name, b := range want {
-		errs = append(errs, writeTicketFile(filepath.Join(tdir, name), b))
+		errs = append(errs, writeFileAtomic(filepath.Join(tdir, name), b))
 	}
 	entries, err := os.ReadDir(tdir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -113,9 +113,15 @@ func generatedTicket(path string) bool {
 	return string(head[:n]) == ticketHeader
 }
 
-// writeTicketFile writes b to path through a temp file and a rename, unless the file already holds b.
-// A symlink at path is refused, like plan files.
-func writeTicketFile(path string, b []byte) error {
+// projectDir is the project's folder on disk, "" when it has none.
+func projectDir(q querier, pid string) (dir string, err error) {
+	err = q.QueryRow(`SELECT dir FROM projects WHERE id=?`, pid).Scan(&dir)
+	return
+}
+
+// writeFileAtomic writes b to path through a fresh temp file and a rename (an editor never sees half a file,
+// and no fixed temp name a symlink could sit on), unless the file already holds b. A symlink at path is refused.
+func writeFileAtomic(path string, b []byte) error {
 	if fi, err := os.Lstat(path); err == nil {
 		if !fi.Mode().IsRegular() {
 			return fmt.Errorf("%s is not a regular file", path)
@@ -124,7 +130,7 @@ func writeTicketFile(path string, b []byte) error {
 			return nil
 		}
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".ticket-*.tmp")
+	f, err := os.CreateTemp(filepath.Dir(path), ".kanban-*.tmp")
 	if err != nil {
 		return err
 	}
