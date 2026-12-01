@@ -36,6 +36,9 @@ type DB struct {
 	stMu    sync.Mutex // guards seen and syncSt
 	seen    map[string]int64
 	planMod map[string]string // linked plan file → mtime+size RefreshPlans last read (guarded by stMu)
+
+	mirrorMu sync.Mutex                    // serialises mirror runs; guards mirrored
+	mirrored map[string]map[string]planRow // project → task → row last sent to the plan mirror
 }
 
 type Project struct {

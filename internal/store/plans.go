@@ -66,7 +66,7 @@ func ParsePlan(src string) (body, status string) {
 // asks for review again (awaiting). Only the UI may approve: an agent can't sign off its own plan.
 // With planStorage = files the plan is also a file in the repo (see planfile.go), written in the same transaction.
 func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
-	mirror := "" // the planStorage mode, once the stored plan changed (mirrorPlan copies it)
+	mirror := false // the stored plan changed: the mirror (if any) gets it
 	err = s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		if t, err = getTask(tx, s.pid, in.ID); err != nil {
 			return Event{}, err
@@ -115,7 +115,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			if body == "" {
 				_, err := tx.Exec(`UPDATE tasks SET plan='',plan_status='',plan_path='',plan_approved=0,plan_updated=0,updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, t.ID)
 				t.Plan, t.PlanStatus, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", "", 0, 0
-				mirror = st.PlanStorage // only used once the write succeeded
+				mirror = true // only used once the write succeeded
 				return Event{Action: "removed the plan of", TaskID: t.ID}, err
 			}
 			old := t.Plan
@@ -188,7 +188,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Updated, s.pid, t.ID); err != nil {
 			return Event{}, err
 		}
-		mirror = st.PlanStorage
+		mirror = true
 		if files && t.PlanPath != "" {
 			if err := writePlanFile(dir, t.PlanPath, t.Plan, t.PlanStatus, !changed || via == "file" || in.Path != ""); err != nil {
 				return Event{}, fmt.Errorf("write %s: %w", t.PlanPath, err)
@@ -203,8 +203,8 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 		}
 		return Event{Action: "marked the plan of", TaskID: t.ID, Detail: detail}, nil
 	})
-	if err == nil && mirror != "" {
-		s.mirrorPlan(mirror, t)
+	if err == nil && mirror {
+		s.mirror(false)
 	}
 	return
 }

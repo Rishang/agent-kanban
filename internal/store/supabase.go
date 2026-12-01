@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -60,65 +62,62 @@ func (s *Store) planRow(name string, t Task) planRow {
 	return planRow{s.pid, t.ID, name, t.Title, t.Plan, t.PlanFormat, t.PlanStatus, t.PlanVersion, t.PlanApproved, time.UnixMilli(cmp.Or(t.PlanUpdated, t.Updated)).UTC()}
 }
 
-// mirrorPlan copies one task's plan to the sink of mode (or removes it once the plan is gone), in the background.
-// Failures are logged, never returned: the board is the source of truth and the next change retries.
-func (s *Store) mirrorPlan(mode string, t Task) {
-	sink := mirrorSink(mode)
-	if sink == nil {
-		return
-	}
-	row := s.planRow(s.projectName(), t)
+// mirror brings the Supabase mirror in line with this project's plans, in the background. It sends only what
+// changed since its last send: changed plans, and a delete for tasks that lost theirs (a plan removed, a task
+// deleted, an import, a sync pull). Its first run in a process, or one with full (the mirror was just switched on),
+// sends every plan and removes the project's other rows. Runs are serialised and read the board when they start,
+// so the last run sends the latest state. Failures are logged and the next run sends everything again.
+func (s *Store) mirror(full bool) {
 	go func() {
-		var err error
-		if t.Plan == "" {
-			err = sink.Remove(row)
-		} else {
-			err = sink.Save([]planRow{row})
+		s.mirrorMu.Lock()
+		defer s.mirrorMu.Unlock()
+		if s.mirrored == nil {
+			s.mirrored = map[string]map[string]planRow{}
 		}
+		if full {
+			delete(s.mirrored, s.pid)
+		}
+		st, err := getSettings(s.db, s.pid)
 		if err != nil {
-			log.Printf("mirror plan %s (%s): %v", t.ID, mode, err)
+			return
 		}
-	}()
-}
-
-// mirrorAll brings the mirror in line with every plan of this project, in the background: upserts them all and
-// removes rows of tasks that no longer have one. For changes SetPlan doesn't see: switching the mirror on, an
-// import, a task delete, a sync pull.
-// ponytail: re-sends every plan; fine for hundreds, send only changed rows if boards get huge.
-func (s *Store) mirrorAll() {
-	st, err := getSettings(s.db, s.pid)
-	if err != nil {
-		return
-	}
-	sink := mirrorSink(st.PlanStorage)
-	if sink == nil {
-		return
-	}
-	tasks, err := s.Tasks()
-	if err != nil {
-		return
-	}
-	var rows []planRow
-	var keep []string
-	name := s.projectName()
-	for _, t := range tasks {
-		if t.Plan != "" {
-			rows = append(rows, s.planRow(name, t))
-			keep = append(keep, t.ID)
+		sink := mirrorSink(st.PlanStorage)
+		if sink == nil {
+			return
 		}
-	}
-	go func() {
-		err := sink.Save(rows)
-		if err == nil {
-			err = sink.Prune(s.pid, keep)
+		tasks, err := s.Tasks()
+		if err != nil {
+			return
+		}
+		sent, known := s.mirrored[s.pid]
+		now, name := map[string]planRow{}, s.projectName()
+		var changed []planRow
+		for _, t := range tasks {
+			if t.Plan != "" {
+				r := s.planRow(name, t)
+				now[t.ID] = r
+				if sent[t.ID] != r {
+					changed = append(changed, r)
+				}
+			}
+		}
+		if err = sink.Save(changed); err == nil {
+			if !known {
+				err = sink.Delete(s.pid, "not.in", slices.Sorted(maps.Keys(now)))
+			} else if gone := slices.DeleteFunc(slices.Sorted(maps.Keys(sent)), func(id string) bool { _, ok := now[id]; return ok }); len(gone) > 0 {
+				err = sink.Delete(s.pid, "in", gone)
+			}
 		}
 		if err != nil {
 			log.Printf("mirror plans (%s): %v", s.pid, err)
+			delete(s.mirrored, s.pid)
+			return
 		}
+		s.mirrored[s.pid] = now
 	}()
 }
 
-// mirrorPulled runs mirrorAll for every project after a sync pull: pulled rows changed plans without a local write.
+// mirrorPulled runs mirror for every project after a sync pull: pulled rows changed plans without a local write.
 func (d *DB) mirrorPulled() {
 	ps, err := d.Projects()
 	if err != nil {
@@ -126,7 +125,7 @@ func (d *DB) mirrorPulled() {
 	}
 	for _, p := range ps {
 		if s, err := d.Project(p.ID); err == nil {
-			s.mirrorAll()
+			s.mirror(false)
 		}
 	}
 }
@@ -146,23 +145,15 @@ func (c *supabaseSink) Save(rows []planRow) error {
 	return c.do(req)
 }
 
-func (c *supabaseSink) Remove(r planRow) error {
-	req, err := http.NewRequest("DELETE", fmt.Sprintf("%s/rest/v1/%s?project=eq.%s&task_id=eq.%s", c.url, c.table, url.QueryEscape(r.Project), url.QueryEscape(r.TaskID)), nil)
-	if err != nil {
-		return err
-	}
-	return c.do(req)
-}
-
-// Prune removes the project's rows whose task isn't in keep.
-func (c *supabaseSink) Prune(project string, keep []string) error {
+// Delete removes the project's rows whose task_id is "in" ids, or "not.in" them (no ids: every row).
+func (c *supabaseSink) Delete(project, op string, ids []string) error {
 	q := "project=eq." + url.QueryEscape(project)
-	if len(keep) > 0 {
-		ids := make([]string, len(keep))
-		for i, id := range keep {
-			ids[i] = strconv.Quote(id)
+	if len(ids) > 0 {
+		quoted := make([]string, len(ids))
+		for i, id := range ids {
+			quoted[i] = strconv.Quote(id)
 		}
-		q += "&task_id=not.in." + url.QueryEscape("("+strings.Join(ids, ",")+")")
+		q += "&task_id=" + op + "." + url.QueryEscape("("+strings.Join(quoted, ",")+")")
 	}
 	req, err := http.NewRequest("DELETE", fmt.Sprintf("%s/rest/v1/%s?%s", c.url, c.table, q), nil)
 	if err != nil {

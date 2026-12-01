@@ -66,12 +66,24 @@ func TestSupabaseMirror(t *testing.T) {
 		t.Fatalf("removing the plan: %+v", r)
 	}
 
+	other, _ := s.CreateTask("me", "ui", TaskInput{Title: "other"})
+	s.SetPlan("bot", "mcp", PlanInput{ID: other.ID, Body: ptr("# Other")})
+	if r = next(); json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != other.ID {
+		t.Fatalf("a new plan sends only its row: %s", r.body)
+	}
 	s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# Plan v3")})
-	next()
+	if r = next(); json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != task.ID {
+		t.Fatalf("a revision sends only its row: %s", r.body)
+	}
 	if err := s.DeleteTask("me", "ui", task.ID); err != nil {
 		t.Fatal(err)
 	}
-	if r = next(); r.method != "DELETE" || r.path != "/rest/v1/kanban_plans?project=eq."+s.pid {
-		t.Fatalf("deleting the task: %+v", r) // no plans left: every row of the project goes
+	if r = next(); r.method != "DELETE" || r.path != `/rest/v1/kanban_plans?project=eq.`+s.pid+`&task_id=in.%28%22`+task.ID+`%22%29` {
+		t.Fatalf("deleting a task removes only its row: %+v", r)
+	}
+	select {
+	case r := <-got:
+		t.Fatalf("deleting a task re-sent other plans: %+v", r)
+	case <-time.After(200 * time.Millisecond):
 	}
 }

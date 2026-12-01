@@ -922,7 +922,7 @@ func (s *Store) MoveTask(who, via string, in MoveInput) (t Task, err error) {
 }
 
 func (s *Store) DeleteTask(who, via, id string) error {
-	defer s.mirrorAll() // drops the mirrored plans of the deleted tasks
+	defer s.mirror(false) // drops the mirrored plans of the deleted tasks
 	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		t, err := getTask(tx, s.pid, id)
 		if err != nil {
@@ -1098,7 +1098,7 @@ func (s *Store) SaveSettings(who string, st Settings) error {
 		return Event{Action: "updated settings"}, putMeta(tx, "settings:"+s.pid, st)
 	})
 	if err == nil && switched {
-		s.mirrorAll() // plans written before the mirror was switched on
+		s.mirror(true) // plans written before the mirror was switched on
 	}
 	return err
 }
@@ -1341,7 +1341,7 @@ func (s *Store) Import(who string, b Board) error {
 	if err := checkImportParents(b.Tasks); err != nil {
 		return err
 	}
-	defer s.mirrorAll() // the imported plans replace the mirrored ones
+	defer s.mirror(false) // the imported plans replace the mirrored ones
 	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
 		for _, t := range []string{"comments", "tasks", "columns", "labels"} {
 			if _, err := tx.Exec(`DELETE FROM `+t+` WHERE project=?`, s.pid); err != nil {
