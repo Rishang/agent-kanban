@@ -859,6 +859,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
   <div class="d-top">
     <span>{{ t?.id }}</span><span class="live" :class="{ show: S.live }">● updated by agent</span>
     <span class="spacer"></span>
+    <button class="icon-btn danger" title="Delete task" aria-label="Delete task" @click="deleteTask"><icon name="trash" /></button>
     <button class="icon-btn" :title="copied ? 'Copied' : 'Copy link to this task'" aria-label="Copy link" @click="copyLink"><icon :name="copied ? 'check' : 'link'" /></button>
     <button class="icon-btn" :title="wide ? 'Collapse' : 'Expand'" :aria-label="wide ? 'Collapse' : 'Expand'" @click="toggleWide"><icon :name="wide ? 'collapse' : 'expand'" /></button>
     <button class="icon-btn" title="Close (Esc)" aria-label="Close" @click="closeTask"><icon name="close" /></button>
@@ -949,8 +950,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <datalist id="labelOpts"><option v-for="l in freeLabels" :key="l" :value="l"></option></datalist></div></div>
     </div></div>
   </div>
-  <div class="d-foot"><span>{{ S.saved || '' }}<template v-if="!S.saved">Saves automatically · <span class="kbd">⌘↵</span> save &amp; close · <span class="kbd">Esc</span> cancel field</template></span>
-    <button class="icon-btn danger" @click="deleteTask">Delete task</button></div>
+  <div class="d-foot"><span>{{ S.saved || '' }}<template v-if="!S.saved">Saves automatically · <span class="kbd">⌘↵</span> save &amp; close · <span class="kbd">Esc</span> cancel field</template></span></div>
 </script>
 <!-- Settings (Vue). Edits go to a local copy that only refreshes while you're not typing and nothing is pending. -->
 <script type="text/x-template" id="tpl-settings">
@@ -1030,15 +1030,12 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <span v-if="S.B.sync">Remote <code>{{ S.B.sync.remote }}</code> ·
             <span v-if="S.B.sync.error" class="danger">failing: {{ S.B.sync.error }}</span><template v-else>{{ S.B.sync.lastPull ? 'synced ' + ago(S.B.sync.lastPull) : 'starting…' }}</template></span>
           <span v-else>Off (local only). Set <code>AGENT_KANBAN_TURSO_URL</code> (and a token for Turso Cloud) to enable.</span></div>
-        <label class="field"><span>Plan storage<small>Board keeps plans in the kanban database. Repo files also keeps each plan as an .mdx in
-            <code>.agent-kanban/plans/</code> of the project folder, synced both ways: edit the spec in git, review and approve here (the status goes into its front matter).
-            Supabase mirror also pushes every plan (latest version) to a Supabase table, one way; set <code>AGENT_KANBAN_SUPABASE_URL</code> and <code>AGENT_KANBAN_SUPABASE_KEY</code> in <code>~/.config/kanban/.env</code>.</small></span>
+        <label class="field"><span>Plan storage<small>Repo files keep each plan in <code>.agent-kanban/plans</code>, synced both ways.
+            Supabase copies plans one way (set <code>AGENT_KANBAN_SUPABASE_URL</code> and <code>_KEY</code> in <code>.env</code>).</small></span>
           <select class="inp" :value="f.settings.planStorage || ''" @change="setStorage($event, 'planStorage')">
             <option value="">Board (database)</option><option value="files">Repo files (.agent-kanban/plans)</option>
             <option value="supabase">Board + Supabase mirror</option></select></label>
-        <label class="field"><span>Ticket storage<small>Board only keeps tickets in the kanban database. Board + repo files also writes every open ticket as
-            <code>.agent-kanban/tasks/&lt;id&gt;.yml</code> in the project folder (fields, description, checklist, comments), so agents and git can read them.
-            One way: the board stays the source of truth and overwrites edits made in the files.</small></span>
+        <label class="field"><span>Ticket storage<small>Repo files write each open ticket to <code>.agent-kanban/tasks</code>, one way: the board overwrites edits in the files.</small></span>
           <select class="inp" :value="f.settings.ticketStorage || ''" @change="setStorage($event, 'ticketStorage')">
             <option value="">Board only</option><option value="files">Board + repo files (.agent-kanban/tasks)</option></select></label>
         <div class="field"><span>Backup</span><span style="display:flex;gap:8px;flex-wrap:wrap">
