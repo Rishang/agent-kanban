@@ -1845,7 +1845,7 @@ const Settings = {
         },
         ticketStorage: {
           files: `Also keep tickets as repo files?\n\nEvery open ticket is written to ${at}.agent-kanban/tasks/<id>.yml now and on every change; done and closed tickets lose their file. The board stays the source of truth: edits made in the files are overwritten.` + noDir,
-          '': 'Keep tickets on the board only?\n\nThe export stops. Files already in .agent-kanban/tasks/ stay where they are; delete them yourself if you no longer want them.',
+          '': 'Keep tickets on the board only?\n\nThe export stops and its generated files in .agent-kanban/tasks/ are removed; other files there are left alone.',
         },
       }[key][v];
       if (!confirm(msg)) { e.target.value = f.settings[key] || ''; return; }

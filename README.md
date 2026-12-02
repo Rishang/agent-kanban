@@ -241,7 +241,7 @@ checklist:
 ```
 
 It is a one-way export: the board stays the source of truth, and edits made in a file are overwritten on the
-ticket's next change. Switching it off stops the export and leaves the files. Ticket text can hold internal details:
+ticket's next change. Switching it off stops the export and removes the generated files (files without its header are left alone). Ticket text can hold internal details:
 commit the folder if you want ticket history in git, or add `.agent-kanban/tasks/` to `.gitignore`.
 
 ## Keyboard

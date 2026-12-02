@@ -922,7 +922,6 @@ func (s *Store) MoveTask(who, via string, in MoveInput) (t Task, err error) {
 }
 
 func (s *Store) DeleteTask(who, via, id string) error {
-	defer s.mirror(false) // drops the mirrored plans of the deleted tasks
 	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		t, err := getTask(tx, s.pid, id)
 		if err != nil {
@@ -1069,8 +1068,7 @@ func (s *Store) DeleteComment(who, via, taskID string, id int64) error {
 // ---------- board configuration (UI only) ----------
 
 func (s *Store) SaveSettings(who string, st Settings) error {
-	switched := false // plan storage changed: a mirror, if the new mode has one, gets the existing plans
-	err := s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
+	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
 		st.Prefix = strings.ToUpper(regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(st.Prefix, ""))
 		if st.Prefix == "" {
 			st.Prefix = "KB"
@@ -1084,11 +1082,6 @@ func (s *Store) SaveSettings(who string, st Settings) error {
 		if st.TicketStorage != TicketStorageFiles {
 			st.TicketStorage = ""
 		}
-		if old, err := getSettings(tx, s.pid); err == nil {
-			if st.PlanStorage != old.PlanStorage {
-				switched = true
-			}
-		}
 		if name := strings.TrimSpace(st.Board); name != "" {
 			if _, err := tx.Exec(`UPDATE projects SET name=? WHERE id=?`, name, s.pid); err != nil {
 				return Event{}, err
@@ -1097,10 +1090,6 @@ func (s *Store) SaveSettings(who string, st Settings) error {
 		st.Me, st.Board = "", "" // per process / lives in projects
 		return Event{Action: "updated settings"}, putMeta(tx, "settings:"+s.pid, st)
 	})
-	if err == nil && switched {
-		s.mirror(true) // plans written before the mirror was switched on
-	}
-	return err
 }
 
 // NameRe matches ids: columns, members (and MCP agent names), icons.
@@ -1341,7 +1330,6 @@ func (s *Store) Import(who string, b Board) error {
 	if err := checkImportParents(b.Tasks); err != nil {
 		return err
 	}
-	defer s.mirror(false) // the imported plans replace the mirrored ones
 	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
 		for _, t := range []string{"comments", "tasks", "columns", "labels"} {
 			if _, err := tx.Exec(`DELETE FROM `+t+` WHERE project=?`, s.pid); err != nil {

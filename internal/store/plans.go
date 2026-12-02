@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -66,7 +67,6 @@ func ParsePlan(src string) (body, status string) {
 // asks for review again (awaiting). Only the UI may approve: an agent can't sign off its own plan.
 // With planStorage = files the plan is also a file in the repo (see planfile.go), written in the same transaction.
 func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
-	mirror := false // the stored plan changed: the mirror (if any) gets it
 	err = s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		if t, err = getTask(tx, s.pid, in.ID); err != nil {
 			return Event{}, err
@@ -115,7 +115,6 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			if body == "" {
 				_, err := tx.Exec(`UPDATE tasks SET plan='',plan_status='',plan_path='',plan_approved=0,plan_updated=0,updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, t.ID)
 				t.Plan, t.PlanStatus, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", "", 0, 0
-				mirror = true // only used once the write succeeded
 				return Event{Action: "removed the plan of", TaskID: t.ID}, err
 			}
 			old := t.Plan
@@ -188,7 +187,6 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Updated, s.pid, t.ID); err != nil {
 			return Event{}, err
 		}
-		mirror = true
 		if files && t.PlanPath != "" {
 			if err := writePlanFile(dir, t.PlanPath, t.Plan, t.PlanStatus, !changed || via == "file" || in.Path != ""); err != nil {
 				return Event{}, fmt.Errorf("write %s: %w", t.PlanPath, err)
@@ -203,9 +201,6 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 		}
 		return Event{Action: "marked the plan of", TaskID: t.ID, Detail: detail}, nil
 	})
-	if err == nil && mirror {
-		s.mirror(false)
-	}
 	return
 }
 
@@ -255,6 +250,38 @@ func (s *Store) RefreshPlans() {
 		s.stMu.Unlock()
 		if body, _ := ParsePlan(content); body != l.plan && body != "" {
 			s.SetPlan(s.me, "file", PlanInput{ID: l.id, Body: &content})
+		}
+	}
+}
+
+// linkPlanFiles gives every markdown plan without a file one (PlanDir/<id>-<title>.mdx) when the project keeps
+// plans as files: plans written before files mode was switched on, imported or pulled by sync. It only creates:
+// a file already at that path is left alone and its plan stays unlinked. Part of reconcile, under d.mu.
+func (d *DB) linkPlanFiles(pid string) {
+	dir, _ := projectDir(d.db, pid)
+	if st, err := getSettings(d.db, pid); dir == "" || err != nil || st.PlanStorage != PlanStorageFiles {
+		return
+	}
+	tasks, err := getTasks(d.db, pid, true)
+	if err != nil {
+		return
+	}
+	for _, t := range tasks {
+		if t.Plan == "" || t.PlanPath != "" || IsHTMLPlan(t.Plan) {
+			continue
+		}
+		rel := newPlanPath(t)
+		if abs, _, err := planFile(dir, rel); err != nil {
+			continue
+		} else if _, err := os.Lstat(abs); err == nil {
+			continue
+		}
+		if err := writePlanFile(dir, rel, t.Plan, t.PlanStatus, false); err != nil {
+			log.Printf("plan file %s: %v", rel, err)
+			continue
+		}
+		if _, err := d.db.Exec(`UPDATE tasks SET plan_path=? WHERE project=? AND id=?`, rel, pid, t.ID); err != nil {
+			log.Printf("link %s to %s: %v", t.ID, rel, err)
 		}
 	}
 }

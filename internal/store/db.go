@@ -323,8 +323,7 @@ func (d *DB) syncOnce(ctx context.Context) {
 	}
 	d.stMu.Unlock()
 	if pulled {
-		d.exportAllTickets() // pulled rows changed tickets without a local write
-		d.mirrorPulled()
+		d.reconcileAll() // pulled rows changed the boards without a local write
 		d.publish("", Event{T: now, Who: "sync", Via: "sync", Action: "pulled remote changes"})
 	}
 }
@@ -518,6 +517,30 @@ func (d *DB) RemoveProject(id string) error {
 	return err
 }
 
+// reconcile brings what project pid keeps outside its database in line with its board: ticket files, a file
+// for every plan without one, and the plan mirror. It runs after every write and sync pull, so no write path has
+// to remember it; each part reads the project's settings and does nothing when its mode is off. Failures are
+// logged, never returned: the write already succeeded. A plan's own edits are written to its file by SetPlan,
+// inside the transaction, where it can check the file didn't move on first.
+func (d *DB) reconcile(pid string) {
+	d.exportTickets(pid)
+	d.linkPlanFiles(pid)
+	d.mirror(pid)
+}
+
+// reconcileAll runs reconcile for every project.
+func (d *DB) reconcileAll() {
+	ps, err := d.Projects()
+	if err != nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, p := range ps {
+		d.reconcile(p.ID)
+	}
+}
+
 // write runs fn in a transaction; when fn returns a project and an event with an Action,
 // the event is recorded for that project and broadcast after commit.
 func (d *DB) write(fn func(tx *sql.Tx) (string, Event, error)) error {
@@ -544,7 +567,7 @@ func (d *DB) write(fn func(tx *sql.Tx) (string, Event, error)) error {
 		return err
 	}
 	if pid != "" {
-		d.exportTickets(pid) // still under d.mu, so files are written in commit order
+		d.reconcile(pid) // still under d.mu, so files are written in commit order
 	}
 	if e.Action != "" {
 		d.publish(pid, e)

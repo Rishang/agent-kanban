@@ -23,35 +23,15 @@ func (d *DB) exportTickets(pid string) {
 	}
 }
 
-// exportAllTickets runs exportTickets for every project.
-func (d *DB) exportAllTickets() {
-	ps, err := d.Projects()
+// renderTickets is the file content of every open ticket of the project, by file name.
+func renderTickets(q querier, pid string) (map[string][]byte, error) {
+	cols, err := getColumns(q, pid)
 	if err != nil {
-		return
+		return nil, err
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for _, p := range ps {
-		d.exportTickets(p.ID)
-	}
-}
-
-func (d *DB) syncTicketFiles(pid string) error {
-	dir, _ := projectDir(d.db, pid)
-	if dir == "" {
-		return nil // no folder on disk: nothing to export, as with plan files
-	}
-	st, err := getSettings(d.db, pid)
-	if err != nil || st.TicketStorage != TicketStorageFiles {
-		return nil
-	}
-	cols, err := getColumns(d.db, pid)
+	tasks, err := getTasks(q, pid, true)
 	if err != nil {
-		return err
-	}
-	tasks, err := getTasks(d.db, pid, true)
-	if err != nil {
-		return err
+		return nil, err
 	}
 	finished, tcols := Finished(cols), ticketCols(cols)
 	subs := map[string][]Task{}
@@ -67,9 +47,27 @@ func (d *DB) syncTicketFiles(pid string) error {
 		}
 		b, err := RenderTicket(ticketFileOf(t, tcols, subs[t.ID]))
 		if err != nil {
-			return fmt.Errorf("%s: %w", t.ID, err)
+			return nil, fmt.Errorf("%s: %w", t.ID, err)
 		}
 		want[t.ID+".yml"] = b
+	}
+	return want, nil
+}
+
+func (d *DB) syncTicketFiles(pid string) error {
+	dir, _ := projectDir(d.db, pid)
+	if dir == "" {
+		return nil // no folder on disk: nothing to export, as with plan files
+	}
+	st, err := getSettings(d.db, pid)
+	if err != nil {
+		return nil
+	}
+	want := map[string][]byte{} // empty when the setting is off: generated files left over from when it was on are removed
+	if st.TicketStorage == TicketStorageFiles {
+		if want, err = renderTickets(d.db, pid); err != nil {
+			return err
+		}
 	}
 	tdir, _, err := planFile(dir, TicketDir) // resolved inside the project folder, symlinks included
 	if err != nil {

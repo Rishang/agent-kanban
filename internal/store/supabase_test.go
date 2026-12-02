@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -85,5 +86,18 @@ func TestSupabaseMirror(t *testing.T) {
 	case r := <-got:
 		t.Fatalf("deleting a task re-sent other plans: %+v", r)
 	case <-time.After(200 * time.Millisecond):
+	}
+
+	// off, then on again: the mirror may have missed changes meanwhile, so it resends every plan
+	st.PlanStorage = ""
+	s.SaveSettings("me", st)
+	time.Sleep(100 * time.Millisecond) // let the off run forget what it sent
+	st.PlanStorage = PlanStorageSupabase
+	s.SaveSettings("me", st)
+	if r = next(); r.method != "POST" || json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != other.ID {
+		t.Fatalf("re-enable resend: %+v", r)
+	}
+	if r = next(); r.method != "DELETE" || !strings.Contains(r.path, "not.in") {
+		t.Fatalf("re-enable prune: %+v", r)
 	}
 }

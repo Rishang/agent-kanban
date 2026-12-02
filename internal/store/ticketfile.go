@@ -34,6 +34,7 @@ type TicketFile struct {
 	Labels      []string        `yaml:"labels"`
 	Parent      string          `yaml:"parent"`
 	Due         string          `yaml:"due"`
+	Link        string          `yaml:"link,omitempty"`
 	Human       bool            `yaml:"human"`
 	Created     string          `yaml:"created"`
 	Subtasks    []TicketSubtask `yaml:"subtasks,omitempty"`
@@ -50,8 +51,9 @@ type TicketSubtask struct {
 }
 
 type TicketPlan struct {
-	Status  string `yaml:"status"`
-	Version int    `yaml:"version"`
+	Status   string `yaml:"status"`
+	Version  int    `yaml:"version"`
+	Approved int    `yaml:"approved_version,omitempty"` // the version a human approved
 }
 
 type TicketCheck struct {
@@ -116,7 +118,7 @@ func ticketFileOf(t Task, cols map[string]ticketCol, subs []Task) TicketFile {
 	}
 	f := TicketFile{
 		ID: t.ID, Title: t.Title, Status: col(t.Column).status, Column: col(t.Column).name, Priority: t.Priority,
-		Assignee: t.Assignee, Labels: slices.Sorted(slices.Values(t.Labels)), Parent: t.Parent, Due: t.Due,
+		Assignee: t.Assignee, Link: t.Link, Labels: slices.Sorted(slices.Values(t.Labels)), Parent: t.Parent, Due: t.Due,
 		Human: t.Human, Created: fileTime(t.Created), Description: fileText(t.Description),
 	}
 	if f.Labels == nil {
@@ -126,7 +128,7 @@ func ticketFileOf(t Task, cols map[string]ticketCol, subs []Task) TicketFile {
 		f.Subtasks = append(f.Subtasks, TicketSubtask{s.ID, s.Title, col(s.Column).status})
 	}
 	if t.PlanStatus != "" {
-		f.Plan = &TicketPlan{t.PlanStatus, t.PlanVersion}
+		f.Plan = &TicketPlan{t.PlanStatus, t.PlanVersion, t.PlanApproved}
 	}
 	for _, c := range t.Checklist {
 		f.Checklist = append(f.Checklist, TicketCheck{fileText(c.Text), c.Done})

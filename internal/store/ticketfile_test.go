@@ -15,7 +15,7 @@ func TestRenderTicketRoundTrip(t *testing.T) {
 		ID: "KB-1", Title: "Fix: the \"thing\" #1", Status: "open", Column: "QA", Priority: "high",
 		Labels: []string{"a", "b"}, Created: "2026-11-28T10:00:00Z", Description: fileText(desc),
 		Subtasks:  []TicketSubtask{{"KB-2", "child", RoleDone}},
-		Plan:      &TicketPlan{"approved", 3},
+		Plan:      &TicketPlan{"approved", 3, 3},
 		Checklist: []TicketCheck{{"one: two", true}},
 		Comments: []TicketComment{
 			{ID: 7, Who: "noobi", At: "2026-11-28T10:04:00Z", Quote: "temp file, rename", Section: "Proposed approach", PlanVersion: 2, Resolved: true, Text: "Windows?"},
@@ -152,12 +152,22 @@ func TestTicketFiles(t *testing.T) {
 		t.Fatalf("not re-exported: %+v", f)
 	}
 
-	// switching off stops the export and leaves the files
+	// link is exported
+	s.UpdateTask("me", "ui", TaskPatch{ID: a.ID, Link: new("https://x.test/1")})
+	if f, _ = read(a.ID); f.Link != "https://x.test/1" {
+		t.Fatalf("link: %+v", f)
+	}
+
+	// switching off removes the generated files, and leaves hand-written ones
+	own := filepath.Join(tdir, "notes.yml")
+	os.WriteFile(own, []byte("mine: true\n"), 0o644)
 	st.TicketStorage = ""
 	s.SaveSettings("me", st)
-	s.AddComment("me", "ui", CommentInput{ID: a.ID, Text: "third"})
-	if f, ok = read(a.ID); !ok || len(f.Comments) != 2 {
-		t.Fatalf("off: file should stay as it was: %v %+v", ok, f)
+	if _, ok = read(a.ID); ok {
+		t.Fatal("off: generated file should be removed")
+	}
+	if _, err := os.Stat(own); err != nil {
+		t.Fatalf("off: hand-written file removed: %v", err)
 	}
 }
 
