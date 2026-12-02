@@ -139,6 +139,39 @@ with the list of valid ones. Every change lands in **Activity** with who did it 
 Plans: the separate [`kanban-plan`](skills/kanban-plan/SKILL.md) skill teaches agents to write a plan, attach it with `set_plan` and wait for your **Approve** on the board.
 Prompts: **`plan`** breaks a goal into tasks, **`standup`** summarizes the board.
 
+## Plans
+
+An agent writes the plan, you approve it on the board, then the agent builds. The
+[`kanban-plan`](skills/kanban-plan/SKILL.md) skill teaches agents this loop.
+
+- **Formats:** markdown or MDX (front matter and leading `import`/`export` lines are stripped; mermaid, code and
+  SVG render), or a whole html-plan-report page, shown as a page with its `_assets` inlined. Up to 1 MB.
+- **Versions:** every content change is a new numbered version and goes back to **awaiting**. Removing a plan keeps
+  the numbering, so comments still say which version they were about.
+- **Lifecycle:** `draft` → `awaiting` → `approved` → `implemented` (or `implemented-deviations`), and `superseded`
+  when re-planned. Only a human approves, on the board, and only the exact version they were shown. A plan can be
+  marked `implemented` only if that version was approved; when the build departs from it, the agent logs the
+  deviation and marks it `implemented-deviations`, which keeps the approval.
+- **Review:** read and edit the plan in the task drawer, expand diagrams full screen with zoom and pan, and
+  select any passage to comment on it. `get_plan` shows the agent the open comments, it answers with
+  `add_comment reply_to`, and you resolve the thread. An edit based on an older version is refused instead of
+  overwriting a newer one.
+- **Find:** the **Plans** rail on the board, and `list_plans` for agents (BM25 over title, description and body,
+  `regex`, `status`).
+- **Diagrams:** `validate_diagram` lints mermaid before a plan is attached; [diagrams.md](skills/kanban-plan/diagrams.md)
+  says which diagram fits what.
+
+**Where plans live** (Settings → Data → Plan storage, per project):
+
+| Mode | What happens |
+|---|---|
+| Board (default) | In the board's database, like the rest of the task |
+| Board + repo files | Each markdown plan is also `.agent-kanban/plans/<id>-<title>.mdx`, synced both ways: an edit in the repo comes back as a new version (awaiting approval), and board edits and status changes are written into the file's front matter. A document can't approve itself: only `draft`, `awaiting` and `superseded` in front matter count. Existing plans get a file when you switch it on; a file already at that path is left alone. HTML pages are read from the repo, never rewritten |
+| Board + Supabase mirror | Every plan's latest version, status and approval is also pushed to a Supabase table (one-way); see [Mirror plans to Supabase](#mirror-plans-to-supabase) |
+
+The database keeps every plan in all three modes, so sync, export and the board always work. With ticket files on,
+each ticket file also carries its plan's status, version and approved version.
+
 ## Configuration
 
 Everything lives in `~/.config/kanban/` (override with `AGENT_KANBAN_CONFIG_PATH`):
@@ -208,14 +241,14 @@ truth; the mirror is one-way, so edits in Supabase don't come back. It is per pr
 2. Add to `~/.config/kanban/.env`: `AGENT_KANBAN_SUPABASE_URL=https://<ref>.supabase.co` and
    `AGENT_KANBAN_SUPABASE_KEY=<service_role or secret key>` (optionally `AGENT_KANBAN_SUPABASE_TABLE`, default `kanban_plans`).
 
-Failures (wrong key, missing table, offline) are logged by the server and retried on the next plan change.
+Failures (wrong key, missing table, offline) are logged by the server and retried in full on the next change to the board.
 Plan storage is one choice per project, so it replaces the repo-files option while it is on.
 
 ### Tickets as YAML files (optional)
 
 Off by default. Settings → **Ticket storage → Board + repo files** writes every open ticket of the project to
 `.agent-kanban/tasks/<id>.yml`: its fields, status (`open`, `done` or `closed`, from the column's role), column,
-sub-tasks, plan status, description, checklist and comments (with their id, the comment they reply to, and for a
+sub-tasks, link, plan status, version and approved version, description, checklist and comments (with their id, the comment they reply to, and for a
 comment on a plan passage the quoted text, section, plan version and whether it is resolved), so agents can read and grep tickets without the MCP
 server and git shows how a ticket changed. The files are rewritten after every change, existing tickets are written
 when you switch it on, and done, closed or deleted tickets lose their file.
