@@ -31,6 +31,13 @@ type IDInput struct {
 	ID string `json:"id" jsonschema:"task id, e.g. KB-12 (or just 12)"`
 }
 
+// CommentToolInput is add_comment's input: agents reply to passage comments but don't anchor new ones.
+type CommentToolInput struct {
+	ID      string `json:"id" jsonschema:"task id"`
+	Text    string `json:"text" jsonschema:"markdown comment"`
+	ReplyTo int64  `json:"reply_to,omitempty" jsonschema:"comment id to answer, e.g. #41 from get_plan's open comments: say what you changed (or why not)"`
+}
+
 type CheckInput struct {
 	ID    string `json:"id" jsonschema:"task id"`
 	Item  string `json:"item,omitempty" jsonschema:"checklist item: 0-based index, or (part of) its text"`
@@ -529,8 +536,13 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			}
 			if b.Settings.PlanStorage == store.PlanStorageFiles {
 				o.WriteString("\nplans: repo files in " + store.PlanDir + "/ (edit the .mdx with your own tools; set_plan path= once to link a new one; status only via set_plan)")
+			} else if b.Settings.PlanStorage == store.PlanStorageSupabase {
+				o.WriteString("\nplans: on the board, mirrored to Supabase (set_plan path= or body=)")
 			} else {
 				o.WriteString("\nplans: on the board (set_plan path= or body=)")
+			}
+			if b.Settings.TicketStorage == store.TicketStorageFiles {
+				o.WriteString("\ntickets: also exported to " + store.TicketDir + "/<id>.yml for open tickets (read them for context; read-only: change tickets through these tools, file edits are overwritten)")
 			}
 			o.WriteString("\npriorities: " + strings.Join(b.Priorities, ">") + "\npermissions:")
 			for _, k := range slices.Sorted(maps.Keys(store.PermNames)) {
@@ -707,7 +719,17 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				o.WriteString("\n\n" + t.Description)
 			}
 			for _, c := range t.Comments {
-				fmt.Fprintf(&o, "\n\n-- %s:\n%s", c.Who, c.Text)
+				fmt.Fprintf(&o, "\n\n-- #%d %s", c.ID, c.Who)
+				switch {
+				case c.ReplyTo != 0:
+					fmt.Fprintf(&o, " (reply to #%d)", c.ReplyTo)
+				case c.Quote != "":
+					fmt.Fprintf(&o, " on the plan [%s] %q", c.Section, c.Quote)
+					if c.Resolved {
+						o.WriteString(" (resolved)")
+					}
+				}
+				o.WriteString(":\n" + c.Text)
 			}
 			return text(o.String()), nil, nil
 		})
@@ -1057,8 +1079,10 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return text(taskStatus("Closed", t, b)), nil, nil
 		})
 
-	mcp.AddTool(srv, &mcp.Tool{Name: "add_comment", Description: "Add a markdown comment to a task: progress notes, questions for the user, findings. Code blocks, mermaid and svg render in the UI."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in store.CommentInput) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "add_comment", Description: "Add a markdown comment to a task: progress notes, questions for the user, findings. Code blocks, mermaid and svg render in the UI. " +
+		"reply_to answers a comment (one level of threads), e.g. a reviewer's comment on a passage of the plan."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, tin CommentToolInput) (*mcp.CallToolResult, any, error) {
+			in := store.CommentInput{ID: tin.ID, Text: tin.Text, ReplyTo: tin.ReplyTo}
 			b, err := meta()
 			if err != nil {
 				return nil, nil, err
@@ -1067,11 +1091,11 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if err := guard(b, in.ID, "comment"); err != nil {
 				return nil, nil, err
 			}
-			_, err = s.AddComment(agent, "mcp", in)
+			c, err := s.AddComment(agent, "mcp", in)
 			if err != nil {
 				return nil, nil, err
 			}
-			return text("Commented on " + in.ID + " · " + link + in.ID), nil, nil
+			return text(fmt.Sprintf("Commented on %s (#%d) · %s%s", in.ID, c.ID, link, in.ID)), nil, nil
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_plans", Annotations: ro,
@@ -1118,7 +1142,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.PlanPath != "" {
 				file = " · file " + t.PlanPath
 			}
-			return text(fmt.Sprintf("plan of %s %q: v%d %s%s · %s\n\n%s", t.ID, t.Title, t.PlanVersion, t.PlanStatus, file, link+t.ID, body)), nil, nil
+			return text(fmt.Sprintf("plan of %s %q: v%d %s%s · %s\n\n%s%s", t.ID, t.Title, t.PlanVersion, t.PlanStatus, file, link+t.ID, body, planComments(t))), nil, nil
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_plan",
@@ -1146,6 +1170,24 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				out += " · file " + t.PlanPath + " (kept in sync: edit it and the board gets a new version)"
 			}
 			return text(out), nil, nil
+		})
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "validate_diagram", Annotations: ro,
+		Description: "Check mermaid diagrams before putting them in a plan or comment: source=<mermaid>, or id=<task> for every mermaid block in its plan. " +
+			"Flags unknown types, missing flowchart direction, unquoted labels, unbalanced quotes/braces, bad ER relations, %%{init}%% themes and over-large flowcharts (rules in the kanban-plan skill's diagrams.md). Heuristic, not a full parse."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in DiagramInput) (*mcp.CallToolResult, any, error) {
+			if in.Source != "" {
+				return text(validateDiagrams(in.Source, true)), nil, nil
+			}
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			t, err := s.Task(id(b, in.ID))
+			if err != nil {
+				return nil, nil, err
+			}
+			return text(validateDiagrams(t.Plan, false)), nil, nil
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete_task", Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true)},
@@ -1183,3 +1225,40 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		})
 	return srv
 }
+
+// planComments lists a plan's open passage comments with their replies, for get_plan: what the reviewer
+// wants changed, and where.
+func planComments(t store.Task) string {
+	replies := map[int64][]store.Comment{}
+	for _, c := range t.Comments {
+		if c.ReplyTo != 0 {
+			replies[c.ReplyTo] = append(replies[c.ReplyTo], c)
+		}
+	}
+	var o strings.Builder
+	n := 0
+	for _, c := range t.Comments {
+		if c.Quote == "" || c.ReplyTo != 0 || c.Resolved {
+			continue
+		}
+		n++
+		sec := ""
+		if c.Section != "" {
+			sec = "[" + c.Section + "] "
+		}
+		ver := ""
+		if c.PlanVersion != t.PlanVersion {
+			ver = fmt.Sprintf(" (made on v%d)", c.PlanVersion)
+		}
+		fmt.Fprintf(&o, "\n- #%d %s%q%s, %s: %s", c.ID, sec, c.Quote, ver, c.Who, oneLine(c.Text))
+		for _, r := range replies[c.ID] {
+			fmt.Fprintf(&o, "\n  - %s: %s", r.Who, oneLine(r.Text))
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf("\n\n---\nOpen comments on passages of this plan (%d). Revise the plan for each, then answer with add_comment reply_to=<#id>; a human resolves them on the board:%s", n, o.String())
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

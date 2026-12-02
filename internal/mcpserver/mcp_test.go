@@ -160,3 +160,52 @@ func TestPlanText(t *testing.T) {
 		t.Errorf("planText = %q", got)
 	}
 }
+
+func TestPlanCommentsText(t *testing.T) {
+	task := store.Task{PlanVersion: 2, Comments: []store.Comment{
+		{ID: 1, Who: "me", Text: "plain"},
+		{ID: 2, Who: "noobi", Text: "what about\nWindows?", Anchor: store.Anchor{Quote: "temp file, rename", Section: "Proposed approach", PlanVersion: 1}},
+		{ID: 3, Who: "claude", Text: "changed", ReplyTo: 2},
+		{ID: 4, Who: "noobi", Text: "done", Resolved: true, Anchor: store.Anchor{Quote: "old"}},
+	}}
+	out := planComments(task)
+	for _, want := range []string{"(1)", `#2 [Proposed approach] "temp file, rename" (made on v1), noobi: what about Windows?`, "  - claude: changed", "reply_to"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "plain") || strings.Contains(out, `"old"`) {
+		t.Fatalf("plain or resolved comment listed:\n%s", out)
+	}
+	if planComments(store.Task{}) != "" {
+		t.Fatal("no comments should add nothing")
+	}
+}
+
+func TestCheckDiagram(t *testing.T) {
+	good := []string{
+		"flowchart LR\n  A[ticket] --> B{files on?}\n  B -->|yes| D[\"write id.yml\"]:::new\n  classDef new stroke-dasharray: 4 3",
+		"sequenceDiagram\n  U->>B: approve\n  Note over B: ok",
+		"stateDiagram-v2\n  [*] --> a\n  a --> [*]",
+		"erDiagram\n  TASKS ||--o{ COMMENTS : has\n  TASKS {\n    text id PK\n  }",
+		"classDiagram\n  class A {\n    +Save() error\n  }",
+	}
+	for _, g := range good {
+		if p := checkDiagram(g); len(p) > 0 {
+			t.Errorf("%q flagged: %v", g, p)
+		}
+	}
+	for src, want := range map[string]string{
+		"pie\n  a: 1":                             "not a diagram type",
+		"flowchart\n  A --> B":                    "direction",
+		"flowchart LR\n  A[write (id)] --> B":     "quote labels",
+		"flowchart LR\n  A[\"x] --> B":            "unbalanced quote",
+		"%%{init: {}}%%\nflowchart LR\n  A --> B": "init",
+		"erDiagram\n  A ||--o{ B has":             "relation",
+		"erDiagram\n  A {\n    text id PK":        "unbalanced",
+	} {
+		if p := strings.Join(checkDiagram(src), "|"); !strings.Contains(p, want) {
+			t.Errorf("%q: want %q in %q", src, want, p)
+		}
+	}
+}

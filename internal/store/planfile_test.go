@@ -168,3 +168,40 @@ func TestPlanFiles(t *testing.T) {
 		t.Fatalf("board mode linked a file: %+v", got)
 	}
 }
+
+// Switching to files mode gives existing markdown plans a file; an existing file at that path is not overwritten.
+func TestPlanFilesBackfill(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "k.db"), "me", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	repo := t.TempDir()
+	p, _ := db.AddProject("Spec", repo)
+	s, _ := db.Project(p.ID)
+	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "Search"})
+	b, _ := s.CreateTask("me", "ui", TaskInput{Title: "Taken"})
+	body := "# Search\n\nv1"
+	s.SetPlan("me", "mcp", PlanInput{ID: a.ID, Body: &body})
+	s.SetPlan("me", "mcp", PlanInput{ID: b.ID, Body: &body})
+	taken, _ := s.Task(b.ID)
+	os.MkdirAll(filepath.Join(repo, PlanDir), 0o755)
+	os.WriteFile(filepath.Join(repo, newPlanPath(taken)), []byte("mine"), 0o644)
+
+	st, _ := getSettings(s.db, s.pid)
+	st.PlanStorage = PlanStorageFiles
+	if err := s.SaveSettings("me", st); err != nil {
+		t.Fatal(err)
+	}
+	ta, _ := s.Task(a.ID)
+	got, _ := os.ReadFile(filepath.Join(repo, ta.PlanPath))
+	if ta.PlanPath == "" || !strings.Contains(string(got), "status: awaiting") || !strings.Contains(string(got), "v1") {
+		t.Fatalf("backfill: %q %q", ta.PlanPath, got)
+	}
+	if tb, _ := s.Task(b.ID); tb.PlanPath != "" {
+		t.Fatalf("existing file should stay unlinked: %q", tb.PlanPath)
+	}
+	if got, _ := os.ReadFile(filepath.Join(repo, newPlanPath(taken))); string(got) != "mine" {
+		t.Fatalf("existing file overwritten: %q", got)
+	}
+}

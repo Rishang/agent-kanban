@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -74,8 +75,8 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 		if err != nil {
 			return Event{}, err
 		}
-		var dir string
-		if err := tx.QueryRow(`SELECT dir FROM projects WHERE id=?`, s.pid).Scan(&dir); err != nil {
+		dir, err := projectDir(tx, s.pid)
+		if err != nil {
 			return Event{}, err
 		}
 		files := st.PlanStorage == PlanStorageFiles
@@ -109,9 +110,11 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			if via != "ui" && fm != "draft" && fm != "awaiting" && fm != "superseded" {
 				fm = "" // a document can't move itself past review (approved, implemented); the board and set_plan status= decide
 			}
-			if body == "" { // remove; a linked file is left alone, only unlinked
-				_, err := tx.Exec(`UPDATE tasks SET plan='',plan_status='',plan_version=0,plan_path='',plan_approved=0,updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, t.ID)
-				t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved = "", "", 0, "", 0
+			// Remove; a linked file is left alone, only unlinked. plan_version is kept, so a later plan on the task
+			// continues the numbering: comments made on the old versions still say which version they were about.
+			if body == "" {
+				_, err := tx.Exec(`UPDATE tasks SET plan='',plan_status='',plan_path='',plan_approved=0,plan_updated=0,updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, t.ID)
+				t.Plan, t.PlanStatus, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", "", 0, 0
 				return Event{Action: "removed the plan of", TaskID: t.ID}, err
 			}
 			old := t.Plan
@@ -159,6 +162,9 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			// implemented: exactly the approved version was built. implemented-deviations: an approved plan, with its
 			// deviation log (a later, unreviewed version) shown as such on the board.
 			if status == "implemented" && t.PlanApproved != t.PlanVersion && (changed || status != t.PlanStatus) {
+				if t.PlanApproved > 0 && t.PlanStatus == "implemented-deviations" && !changed {
+					return Event{}, fmt.Errorf("v%d was approved and v%d records deviations from it, so the plan stays implemented-deviations; that is its final status (ask the user to approve v%d if it should count as implemented as planned)", t.PlanApproved, t.PlanVersion, t.PlanVersion)
+				}
 				return Event{}, errors.New("this version of the plan was never approved; ask the user to approve it on the board, or mark it implemented-deviations if the build departed from the approved one")
 			}
 			if status == "implemented-deviations" && t.PlanApproved == 0 && status != t.PlanStatus {
@@ -176,8 +182,9 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			return Event{}, nil // nothing to do: no event
 		}
 		t.PlanStatus, t.Updated = status, time.Now().UnixMilli()
-		if _, err := tx.Exec(`UPDATE tasks SET plan=?,plan_status=?,plan_version=?,plan_path=?,plan_approved=?,updated=? WHERE project=? AND id=?`,
-			t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.Updated, s.pid, t.ID); err != nil {
+		t.PlanUpdated = t.Updated
+		if _, err := tx.Exec(`UPDATE tasks SET plan=?,plan_status=?,plan_version=?,plan_path=?,plan_approved=?,plan_updated=?,updated=? WHERE project=? AND id=?`,
+			t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Updated, s.pid, t.ID); err != nil {
 			return Event{}, err
 		}
 		if files && t.PlanPath != "" {
@@ -199,10 +206,9 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 
 // RefreshPlans reads every linked plan file of this project and records the ones edited in the repo as a
 // new version (needing approval again). Files that are missing or unreadable keep the stored copy.
-// ponytail: reads each linked file on every call; a board has a handful, add an mtime check if it has hundreds.
 func (s *Store) RefreshPlans() {
-	var dir string
-	if s.db.QueryRow(`SELECT dir FROM projects WHERE id=?`, s.pid).Scan(&dir) != nil || dir == "" {
+	dir, _ := projectDir(s.db, s.pid)
+	if dir == "" {
 		return
 	}
 	if st, err := getSettings(s.db, s.pid); err != nil || st.PlanStorage != PlanStorageFiles {
@@ -244,6 +250,38 @@ func (s *Store) RefreshPlans() {
 		s.stMu.Unlock()
 		if body, _ := ParsePlan(content); body != l.plan && body != "" {
 			s.SetPlan(s.me, "file", PlanInput{ID: l.id, Body: &content})
+		}
+	}
+}
+
+// linkPlanFiles gives every markdown plan without a file one (PlanDir/<id>-<title>.mdx) when the project keeps
+// plans as files: plans written before files mode was switched on, imported or pulled by sync. It only creates:
+// a file already at that path is left alone and its plan stays unlinked. Part of reconcile, under d.mu.
+func (d *DB) linkPlanFiles(pid string) {
+	dir, _ := projectDir(d.db, pid)
+	if st, err := getSettings(d.db, pid); dir == "" || err != nil || st.PlanStorage != PlanStorageFiles {
+		return
+	}
+	tasks, err := getTasks(d.db, pid, true)
+	if err != nil {
+		return
+	}
+	for _, t := range tasks {
+		if t.Plan == "" || t.PlanPath != "" || IsHTMLPlan(t.Plan) {
+			continue
+		}
+		rel := newPlanPath(t)
+		if abs, _, err := planFile(dir, rel); err != nil {
+			continue
+		} else if _, err := os.Lstat(abs); err == nil {
+			continue
+		}
+		if err := writePlanFile(dir, rel, t.Plan, t.PlanStatus, false); err != nil {
+			log.Printf("plan file %s: %v", rel, err)
+			continue
+		}
+		if _, err := d.db.Exec(`UPDATE tasks SET plan_path=? WHERE project=? AND id=?`, rel, pid, t.ID); err != nil {
+			log.Printf("link %s to %s: %v", t.ID, rel, err)
 		}
 	}
 }

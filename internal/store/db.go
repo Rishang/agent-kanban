@@ -36,6 +36,9 @@ type DB struct {
 	stMu    sync.Mutex // guards seen and syncSt
 	seen    map[string]int64
 	planMod map[string]string // linked plan file → mtime+size RefreshPlans last read (guarded by stMu)
+
+	mirrorMu sync.Mutex                    // serialises mirror runs; guards mirrored
+	mirrored map[string]map[string]planRow // project → task → row last sent to the plan mirror
 }
 
 type Project struct {
@@ -72,10 +75,11 @@ var schema = []string{
 		col TEXT NOT NULL, priority TEXT NOT NULL, assignee TEXT NOT NULL DEFAULT '', due TEXT NOT NULL DEFAULT '',
 		labels TEXT NOT NULL DEFAULT '[]', checklist TEXT NOT NULL DEFAULT '[]', pos REAL NOT NULL, created INTEGER NOT NULL,
 		updated INTEGER NOT NULL, link TEXT NOT NULL DEFAULT '', human INTEGER NOT NULL DEFAULT 0, parent TEXT NOT NULL DEFAULT '',
-		plan TEXT NOT NULL DEFAULT '', plan_status TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, plan_path TEXT NOT NULL DEFAULT '', plan_approved INTEGER NOT NULL DEFAULT 0,
+		plan TEXT NOT NULL DEFAULT '', plan_status TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, plan_path TEXT NOT NULL DEFAULT '', plan_approved INTEGER NOT NULL DEFAULT 0, plan_updated INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (project, id))`,
 	`CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, project TEXT NOT NULL, task_id TEXT NOT NULL, who TEXT NOT NULL,
-		text TEXT NOT NULL, t INTEGER NOT NULL)`,
+		text TEXT NOT NULL, t INTEGER NOT NULL, quote TEXT NOT NULL DEFAULT '', prefix TEXT NOT NULL DEFAULT '', suffix TEXT NOT NULL DEFAULT '',
+		section TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, reply_to INTEGER NOT NULL DEFAULT 0, resolved INTEGER NOT NULL DEFAULT 0)`,
 	`CREATE INDEX IF NOT EXISTS comments_task ON comments(project, task_id)`,
 	`CREATE TABLE IF NOT EXISTS events (id INTEGER PRIMARY KEY, project TEXT NOT NULL, t INTEGER NOT NULL, who TEXT NOT NULL,
 		via TEXT NOT NULL, action TEXT NOT NULL, task_id TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '')`,
@@ -124,6 +128,7 @@ func Open(path, me string, sc *SyncConfig) (*DB, error) {
 // migrate upgrades databases created by older versions. Each step is idempotent.
 func (d *DB) migrate() error {
 	add := func(col, ddl string) string { return `ALTER TABLE tasks ADD COLUMN ` + col + ` ` + ddl }
+	cadd := func(col, ddl string) string { return `ALTER TABLE comments ADD COLUMN ` + col + ` ` + ddl }
 	steps := []struct {
 		probe  string
 		alters []string
@@ -138,6 +143,12 @@ func (d *DB) migrate() error {
 		{`SELECT plan_path FROM tasks LIMIT 0`, []string{add("plan_path", `TEXT NOT NULL DEFAULT ''`)}},
 		// the plan version a human last approved (0 = never).
 		{`SELECT plan_approved FROM tasks LIMIT 0`, []string{add("plan_approved", `INTEGER NOT NULL DEFAULT 0`)}},
+		// when the plan last changed (the task's own `updated` also moves on comments and column moves); existing plans start from it.
+		{`SELECT plan_updated FROM tasks LIMIT 0`, []string{add("plan_updated", `INTEGER NOT NULL DEFAULT 0`), `UPDATE tasks SET plan_updated=updated WHERE plan<>''`}},
+		// comments on a passage of a plan (quote anchor), replies and resolving; defaults leave old comments plain.
+		{`SELECT quote FROM comments LIMIT 0`, []string{cadd("quote", `TEXT NOT NULL DEFAULT ''`), cadd("prefix", `TEXT NOT NULL DEFAULT ''`),
+			cadd("suffix", `TEXT NOT NULL DEFAULT ''`), cadd("section", `TEXT NOT NULL DEFAULT ''`), cadd("plan_version", `INTEGER NOT NULL DEFAULT 0`),
+			cadd("reply_to", `INTEGER NOT NULL DEFAULT 0`), cadd("resolved", `INTEGER NOT NULL DEFAULT 0`)}},
 	}
 	for _, st := range steps {
 		if rows, err := d.db.Query(st.probe); err == nil {
@@ -312,6 +323,7 @@ func (d *DB) syncOnce(ctx context.Context) {
 	}
 	d.stMu.Unlock()
 	if pulled {
+		d.reconcileAll() // pulled rows changed the boards without a local write
 		d.publish("", Event{T: now, Who: "sync", Via: "sync", Action: "pulled remote changes"})
 	}
 }
@@ -505,6 +517,30 @@ func (d *DB) RemoveProject(id string) error {
 	return err
 }
 
+// reconcile brings what project pid keeps outside its database in line with its board: ticket files, a file
+// for every plan without one, and the plan mirror. It runs after every write and sync pull, so no write path has
+// to remember it; each part reads the project's settings and does nothing when its mode is off. Failures are
+// logged, never returned: the write already succeeded. A plan's own edits are written to its file by SetPlan,
+// inside the transaction, where it can check the file didn't move on first.
+func (d *DB) reconcile(pid string) {
+	d.exportTickets(pid)
+	d.linkPlanFiles(pid)
+	d.mirror(pid)
+}
+
+// reconcileAll runs reconcile for every project.
+func (d *DB) reconcileAll() {
+	ps, err := d.Projects()
+	if err != nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, p := range ps {
+		d.reconcile(p.ID)
+	}
+}
+
 // write runs fn in a transaction; when fn returns a project and an event with an Action,
 // the event is recorded for that project and broadcast after commit.
 func (d *DB) write(fn func(tx *sql.Tx) (string, Event, error)) error {
@@ -529,6 +565,9 @@ func (d *DB) write(fn func(tx *sql.Tx) (string, Event, error)) error {
 	}
 	if err := tx.Commit(); err != nil {
 		return err
+	}
+	if pid != "" {
+		d.reconcile(pid) // still under d.mu, so files are written in commit order
 	}
 	if e.Action != "" {
 		d.publish(pid, e)
