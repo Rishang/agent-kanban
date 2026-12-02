@@ -17,6 +17,13 @@ func TestSupabaseMirror(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		got <- req{r.Method, r.URL.RequestURI(), r.Header.Get("apikey"), r.Header.Get("Prefer"), string(b)}
+		if r.Method == "GET" { // the table holds one row the board doesn't know, on the first page
+			if r.URL.Query().Get("offset") == "0" {
+				w.Write([]byte(`[{"task_id":"KB-OLD"}]`))
+			} else {
+				w.Write([]byte(`[]`))
+			}
+		}
 	}))
 	defer srv.Close()
 	t.Setenv("AGENT_KANBAN_SUPABASE_URL", srv.URL+"/")
@@ -54,9 +61,16 @@ func TestSupabaseMirror(t *testing.T) {
 	if json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != task.ID || rows[0].Plan != "# Plan" || rows[0].ProjectName != "Mirror" {
 		t.Fatalf("backfill rows: %s", r.body)
 	}
-	if r = next(); r.method != "DELETE" || r.path != `/rest/v1/kanban_plans?project=eq.`+s.pid+`&task_id=not.in.%28%22`+task.ID+`%22%29` {
-		t.Fatalf("backfill prune: %+v", r) // rows of tasks without a plan go
+	prune := func(what string) { // a full send reads the table's ids page by page, then deletes the rows without a plan
+		t.Helper()
+		for _, want := range []string{"GET ?select=task_id&project=eq." + s.pid + "&order=task_id&offset=0", "GET ?select=task_id&project=eq." + s.pid + "&order=task_id&offset=1",
+			"DELETE ?project=eq." + s.pid + "&task_id=in.%28%22KB-OLD%22%29"} {
+			if r := next(); r.method+" "+strings.TrimPrefix(r.path, "/rest/v1/kanban_plans") != want {
+				t.Fatalf("%s: got %s %s, want %s", what, r.method, r.path, want)
+			}
+		}
 	}
+	prune("backfill prune")
 
 	s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# Plan v2")})
 	if r = next(); json.Unmarshal([]byte(r.body), &rows) != nil || rows[0].PlanVersion != 2 || rows[0].PlanStatus != "awaiting" {
@@ -97,7 +111,5 @@ func TestSupabaseMirror(t *testing.T) {
 	if r = next(); r.method != "POST" || json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != other.ID {
 		t.Fatalf("re-enable resend: %+v", r)
 	}
-	if r = next(); r.method != "DELETE" || !strings.Contains(r.path, "not.in") {
-		t.Fatalf("re-enable prune: %+v", r)
-	}
+	prune("re-enable prune")
 }

@@ -208,7 +208,7 @@ truth; the mirror is one-way, so edits in Supabase don't come back. It is per pr
 2. Add to `~/.config/kanban/.env`: `AGENT_KANBAN_SUPABASE_URL=https://<ref>.supabase.co` and
    `AGENT_KANBAN_SUPABASE_KEY=<service_role or secret key>` (optionally `AGENT_KANBAN_SUPABASE_TABLE`, default `kanban_plans`).
 
-Failures (wrong key, missing table, offline) are logged by the server and retried on the next plan change.
+Failures (wrong key, missing table, offline) are logged by the server and retried in full on the next change to the board.
 Plan storage is one choice per project, so it replaces the repo-files option while it is on.
 
 ### Tickets as YAML files (optional)
