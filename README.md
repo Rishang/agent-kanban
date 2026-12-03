@@ -39,10 +39,10 @@ Both scripts download the release archive, verify its SHA-256 against `checksums
 
 ```sh
 cd ~/code/my-app && agent-kanban # board at http://127.0.0.1:7777/#my-app
-agent-kanban skill sync          # downloads the board-workflow skill for Claude Code / Codex into this project (--global: for all projects)
+agent-kanban skill sync          # downloads the kanban and kanban-plan skills for Claude Code / Codex into this project (--global: for all projects)
 ```
 
-The skill is not built into the binary. `skill sync` fetches [`skills/kanban/SKILL.md`](skills/kanban/SKILL.md) from the `main` branch, so it needs an internet connection and picks up skill updates without a new release. Re-run it to update. Use `--url` to pin a tag or point at a mirror (HTTPS only).
+The skills are not built into the binary. `skill sync` fetches [`skills/kanban/SKILL.md`](skills/kanban/SKILL.md) and the [`kanban-plan`](skills/kanban-plan/) skill with its reference files from the `main` branch, so it needs an internet connection and picks up skill updates without a new release. Re-run it to update. Use `--url` to pin a tag or point at a mirror (HTTPS only).
 The skill on `main` stays compatible with released binaries: guidance for newer tools is conditional, so agents on an older release skip what their server doesn't have.
 
 Connect an agent (inside the repo):
@@ -137,7 +137,7 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 Inputs are forgiving (`"In Progress"`, `"#Bug"`, `12` or `SHOP-12`, assignee `me`), and a wrong value comes back
 with the list of valid ones. Every change lands in **Activity** with who did it and how (UI or MCP).
 Plans: the separate [`kanban-plan`](skills/kanban-plan/SKILL.md) skill teaches agents to write a plan, attach it with `set_plan` and wait for your **Approve** on the board.
-Prompts: **`plan`** breaks a goal into tasks, **`standup`** summarizes the board.
+Prompts: **`plan`** breaks a goal into tasks (it does not write an implementation plan; that is the `kanban-plan` skill), **`standup`** summarizes the board.
 
 ## Plans
 
@@ -306,4 +306,5 @@ Every released binary syncs `skills/kanban/SKILL.md` from `main`, so a skill edi
 - Make guidance for a new tool or permission conditional, with a fallback: "If your tools include `close_task` and `get_board` lists `+close`, …; otherwise …". Agents can see their own tool list.
 - Don't remove or rename guidance for a tool that a release still ships.
 - Refer to permissions and column roles as `get_board` reports them, not as a fixed list.
+- `kanban-plan` and its reference files sync the same way, from binaries that list them in `extras` (`internal/skill/skill.go`). A new reference file needs a line there and a release; until then keep what every plan needs in `SKILL.md`.
 - Before merging, compare the tools and permissions the skill names with the oldest supported release's `tools/list` and `get_board`.

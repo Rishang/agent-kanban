@@ -1,6 +1,6 @@
 ---
 name: kanban-plan
-description: Write the implementation plan for a coding task as markdown/MDX, attach it to its task on the agent-kanban board with set_plan, and wait for a human to approve it on the board before writing code. Use when the user is about to start a feature, refactor, migration or larger bug fix and wants a plan, spec or design first, or says "plan this out", "spec before we code", "plan first", "don't start coding yet". Works with the kanban skill; not for non-software plans.
+description: Write the implementation plan for a coding task as markdown/MDX, attach it to its task on the agent-kanban board with set_plan, and wait for a human to approve it on the board before writing code. Use when the user is about to start a feature, refactor, migration, larger bug fix, or a new service, project or system design, and wants a plan, spec, design or architecture first, or says "plan this out", "spec before we code", "plan first", "design this", "don't start coding yet". Works with the kanban skill; not for non-software plans.
 ---
 
 # Kanban plans: approve before building
@@ -12,12 +12,11 @@ For a feature, refactor, migration or any change the user would want to see befo
 - `plans: repo files in .agent-kanban/plans/` → the `.mdx` in the repo is the spec, synced both ways. Edit it directly; the board picks up every change as a new version. Call `set_plan id path=…` once to link a new file to its task. Never send `body=`, and never edit the front matter `status:` line: the board writes it.
 - `plans: on the board` → write the file anywhere (`.agent-kanban/plans/` is a good home) and send it with `set_plan id path=…` after every revision; the board keeps its own copy.
 
-1. **Investigate** the code and earlier plans: `list_plans q=<topic>` (BM25-ranked, with each plan's one-line description) or `list_plans regex=…` finds related or superseded plans. Note real paths, symbols and consumers of anything you change. Ask the user at most two questions, only ones that change the plan's shape; everything else becomes a stated assumption.
-2. **Write** `.agent-kanban/plans/<task-id>-<kebab-title>.mdx` using the outline below, then `set_plan id path=.agent-kanban/plans/…` (`body=` only if you can't write files). It becomes a version with status `awaiting`.
+1. **Investigate** the code and earlier plans: `list_plans q=<topic>` (BM25-ranked, with each plan's one-line description) or `list_plans regex=…` finds related or superseded plans. Note real paths, symbols and consumers of anything you change. For anything outside the repo (a library, a service, an API), read its current docs instead of recalling them, and note the version you checked and what you could not confirm. Ask the user at most two questions, only ones that change the plan's shape; everything else becomes a stated assumption.
+2. **Write** the plan for one task. If the work has no task yet, create it first (`list_tasks q=…` to check, then `create_task`); a plan always hangs off a task id. Write `.agent-kanban/plans/<task-id>-<kebab-title>.mdx` using the outline below, then `set_plan id path=.agent-kanban/plans/…` (`body=` only if you can't write files). It becomes a version with status `awaiting`.
 3. **Ask for review:** give the user the task url and a three-line summary (goal, approach, biggest risk). Don't paste the plan. A human approves it on the board (Approve button) or edits it there; you can't set `approved`.
 4. **Wait.** Build nothing until `get_plan` says `approved`. If the user replies in chat, call `get_plan` again: they may have edited it, set it back to `draft`, answered in a comment (`get_task`), or commented on passages of the plan. If they approve in chat but the status isn't `approved`, ask them to click Approve.
-5. **Revise** by editing the file (and, on the board mode, `set_plan path=` again). Any content change is a new version and waits for approval again; record it in the changelog (see **Changelog** below).
-   **Passage comments:** if `get_plan` ends with "Open comments on passages of this plan", reviewers selected text in the plan and commented on it; each is listed as `#41 [section] "quoted text", who: comment`, with replies. Address each in the revision, then answer it with `add_comment id reply_to=41` saying what changed (or why you didn't change it). Only a human resolves them; a comment "made on v2" whose quote is no longer in the plan was probably already handled by a rewrite, so say so in your reply.
+5. **Revise** by editing the file (and, on the board mode, `set_plan path=` again). Any content change is a new version and waits for approval again. Before your first revision read [revising.md](revising.md): from version 2 the plan needs a `## Changelog` line per version, and `get_plan` may list reviewers' comments on passages that each need a reply.
 6. **Build** from the approved plan; its steps can become checklist items or sub-tasks. When the code forces a departure, add a row to the plan's deviation log and right away call `set_plan id path=… status=implemented-deviations`: a build status sent with the change keeps the approval instead of asking for it again.
 7. **Finish:** `set_plan id status=implemented` (or `implemented-deviations`), then `finish_task`. A never-approved plan can't be marked implemented: ask for approval first. Mark a plan that was replaced `superseded`.
 
@@ -59,14 +58,18 @@ Get … so that …
 <!-- How it works today with real paths; numbered findings marked (verified) or (inferred). -->
 
 ## Proposed approach
-<!-- The approach, a ```mermaid diagram when it helps, rejected options with one-line reasons. -->
+<!-- The approach, then the options you rejected as a table: what was rejected, why, and the condition that would bring it back. -->
+| Need | Choice | Rejected | Add the rejected option when |
 <Callout kind="weak" title="Weakest part of this plan:">…</Callout>
 
+## Architecture
+<!-- When the change spans more than one process, service or store: flowchart with a subgraph per group, then a table of each component, whether it holds state, and why (see diagrams.md). -->
+
 ## Flow
-<!-- Optional: flowchart, sequenceDiagram or stateDiagram-v2 of what the change adds or reorders (see diagrams.md). -->
+<!-- When the change adds or reorders calls, approvals or a lifecycle: sequenceDiagram or stateDiagram-v2 (see diagrams.md). -->
 
 ## Data model
-<!-- Optional: erDiagram or classDiagram of the tables, stored shapes or types it touches, new fields marked (see diagrams.md). -->
+<!-- When the change touches stored data or shared types: erDiagram or classDiagram, new fields marked (see diagrams.md). -->
 
 ## Implementation steps
 <Steps>
@@ -107,20 +110,16 @@ Get … so that …
 | `<Steps>` with `<Step id size title>` | Numbered implementation steps with S/M/L sizes |
 | `<Badge kind>` | Inline `ok`, `warn`, `risk` or `info` pill, e.g. likelihood and impact |
 
-Keep a blank line between a component's opening tag and any markdown block inside it. After a revision, put a `<Callout kind="changed" title="What changed since version N:">` under the stats; it covers only the latest revision, so replace the previous one.
+Keep a blank line between a component's opening tag and any markdown block inside it.
 
 **Decisions:** zero to four (more means split the task), each with 2–4 options, your pick first with `recommended`. Alternatives say "Pick this if: …". The user answers on the board (comment or edit), not in the terminal; record the answer with `decided=` as a new version.
 
-**Small fixes** (about three files, no real design choice): keep only the lede, current vs expected behaviour, the fix as a ```` ```diff ````, tests (including unchanged behaviour), risks and, once revised, the Changelog. **Optional sections** when they earn their place: Phases, Rollout and rollback (migrations, flags, anything a revert won't undo), Sources (anything outside the repo), and the two diagram sections below.
+**Small fixes** (about three files, no real design choice): keep only the lede, current vs expected behaviour, the fix as a ```` ```diff ````, tests (including unchanged behaviour), risks and, once revised, the Changelog. **Optional sections** when they earn their place: Phases, Rollout and rollback (migrations, flags, anything a revert won't undo), and Sources, which is required as soon as the plan relies on anything outside the repo (link, version checked).
 
-**Diagrams (optional):** before drawing one, read [diagrams.md](diagrams.md) in this skill's folder. It maps what you need to explain to the right mermaid type (flowchart, sequence, state, ER or class), says which section each belongs in, and has a working example of each. In short: pick the type from what you explain, draw only what the change touches, mark what is new, keep labels short, and say in one line what to look at. Before `set_plan`, run `validate_diagram source=<mermaid>` on each diagram (or `id=<task>` once the plan is attached) and fix what it flags.
+**System designs** (a new service or project, or a change across several modules): the outline above is shaped for editing existing code. Read [system-design.md](system-design.md) first; it adds requirement coverage, a scope map, a required architecture section, a section per module, a file tree and phases.
 
-**Changelog (required from version 2):** the board keeps only the latest plan text, so this section is the plan's only record of how it evolved.
-- A `## Changelog` section just before the Deviation log, one line per version, newest first, with the date: `- **v3** (YYYY-MM-DD): what changed and why.` Version 2 also adds the `- **v1**` line.
-- Every new version gets a line: your revisions, a recorded decision (`decided=`), a deviation row (the line can just say "deviation log: S3").
-- A version you didn't write (a human edited the plan on the board, or the repo file changed) gets a line on your next revision: compare `get_plan` with your file and write `- **v4** (date): edited on the board: <what changed>`. If you can't tell what changed, say so.
-- Append only; never rewrite or drop earlier lines. An HTML plan keeps the same list in its page.
+**Diagrams:** before writing the approach, read [diagrams.md](diagrams.md) in this skill's folder and run its coverage check: it lists the areas a change can touch (architecture, calls over time, lifecycle, stored data, types, module logic, overall scope), the mermaid type for each and the section it goes in. Draw one diagram per touched area and none for the rest, so a small fix has none and a system design has one per area. Mark what is new, keep labels short, and say in one line under each what to look at. Before `set_plan`, run `validate_diagram source=<mermaid>` on each diagram (or `id=<task>` once the plan is attached) and fix what it flags.
 
-**HTML instead of MDX:** if the html-plan-report skill is installed and the user wants HTML pages, write the plan with that skill into `.agent-kanban/plans/` (not its default `.plan/`; say so in its `overwrite.md`). Run its `validate_plan.py` on the page and `update_index.py .agent-kanban/plans` (that writes the `_assets/` the board inlines), then `set_plan id path=.agent-kanban/plans/<task-id>-<task>.plan.html`. Skip its plan-mode check, terminal questions and go-ahead: the board's Approve button replaces them. In the page keep `data-status` at `awaiting` (or `draft`); the board ignores any later status a page claims. The board never rewrites an HTML page, so after every revision or deviation row call `set_plan path=…` again (with `status=implemented-deviations` for a deviation row). Change status alone with `set_plan id status=…` and no path: re-sending an edited page is a new version, which `implemented` refuses.
+**HTML instead of MDX:** only if the user asks for HTML pages and the html-plan-report skill is installed; then follow [html-plans.md](html-plans.md).
 
-Write real paths and plain words, say which claims you verified, and include at least one risk the user wouldn't have thought of. Before asking for review, check that every decision is a real judgment call, non-goals are things someone might reasonably expect, steps are small enough to verify one at a time, and Key changes match the size of the change (signatures for a module; an impact map and at most three risky snippets for 15+ files).
+Write real paths and plain words, say which claims you verified, and include at least one risk the user wouldn't have thought of. Before asking for review, check that every decision is a real judgment call, every area the change touches has its diagram (and no untouched area has one), every rejected option says when it would come back, non-goals are things someone might reasonably expect, steps are small enough to verify one at a time, and Key changes match the size of the change (signatures for a module; an impact map and at most three risky snippets for 15+ files).
