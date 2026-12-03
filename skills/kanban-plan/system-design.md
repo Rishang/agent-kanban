@@ -1,6 +1,6 @@
 # System-design plans
 
-Read this when the plan is for a new service or project, or a change across several modules. The outline in SKILL.md is shaped for editing existing code; keep its lede, stats, decisions, recommendation, goal and non-goals, risks and changelog, and change the rest as follows.
+Read this when the plan is for a new service or project, or a change across several modules. The outline in SKILL.md is shaped for editing existing code; keep its lede, stats, decisions, recommendation, goal and non-goals, risks, TL;DR and changelog, and change the rest as follows.
 
 - Add `## Requirement coverage` after the Recommendation: one row per thing the user asked for, how it is met, and whether you build it or it comes built in. A requirement with no row is a gap; say so.
 - Add `## Scope map` (a mindmap) when there are six or more areas.
