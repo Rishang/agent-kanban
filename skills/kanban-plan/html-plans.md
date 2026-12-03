@@ -1,0 +1,5 @@
+# HTML plans instead of MDX
+
+Use this only when the user wants HTML pages and the html-plan-report skill is installed. Otherwise write MDX.
+
+If the html-plan-report skill is installed and the user wants HTML pages, write the plan with that skill into `.agent-kanban/plans/` (not its default `.plan/`; say so in its `overwrite.md`). Run its `validate_plan.py` on the page and `update_index.py .agent-kanban/plans` (that writes the `_assets/` the board inlines), then `set_plan id path=.agent-kanban/plans/<task-id>-<task>.plan.html`. Skip its plan-mode check, terminal questions and go-ahead: the board's Approve button replaces them. In the page keep `data-status` at `awaiting` (or `draft`); the board ignores any later status a page claims. The board never rewrites an HTML page, so after every revision or deviation row call `set_plan path=…` again (with `status=implemented-deviations` for a deviation row). Change status alone with `set_plan id status=…` and no path: re-sending an edited page is a new version, which `implemented` refuses.

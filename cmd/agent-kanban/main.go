@@ -277,11 +277,14 @@ func syncSkill(args []string) error {
 	var dirs []string
 	global := fs.Bool("global", false, "sync into your user skills (~/.claude/skills, ~/.codex/skills) instead of the current project")
 	fs.Func("dir", "skills root to write into (repeatable); overrides the default", func(v string) error { dirs = append(dirs, v); return nil })
-	src := fs.String("url", skill.DefaultURL, "where to download SKILL.md from (https)")
+	src := fs.String("url", skill.DefaultURL, "where to download kanban/SKILL.md from (https); the kanban-plan skill is fetched from the same folder")
 	fs.Parse(args[1:])
-	content, err := skill.Fetch(context.Background(), *src)
+	files, skipped, err := skill.FetchAll(context.Background(), *src)
 	if err != nil {
 		return err
+	}
+	for _, e := range skipped {
+		fmt.Fprintln(os.Stderr, "warning:", e)
 	}
 	if len(dirs) == 0 {
 		base, err := os.Getwd() // ponytail: cwd is the project root; no git-root lookup
@@ -296,7 +299,7 @@ func syncSkill(args []string) error {
 			dirs = append(dirs, filepath.Join(base, ".codex", "skills"))
 		}
 	}
-	paths, err := skill.Install(content, dirs...)
+	paths, err := skill.Install(files, dirs...)
 	for _, p := range paths {
 		fmt.Println("installed", p)
 	}

@@ -189,6 +189,9 @@ func TestCheckDiagram(t *testing.T) {
 		"stateDiagram-v2\n  [*] --> a\n  a --> [*]",
 		"erDiagram\n  TASKS ||--o{ COMMENTS : has\n  TASKS {\n    text id PK\n  }",
 		"classDiagram\n  class A {\n    +Save() error\n  }",
+		"mindmap\n  root((Harness))\n    Events\n      Alerts\n    Agents",
+		// subgraphs group nodes; they don't count toward the 15-node limit
+		"flowchart LR\n  subgraph S1[\"stateless\"]\n    A1 --> A2 --> A3 --> A4 --> A5 --> A6 --> A7\n  end\n  subgraph S2[\"stateful\"]\n    B1 --> B2 --> B3 --> B4 --> B5 --> B6 --> B7\n  end\n  A7 --> B1",
 	}
 	for _, g := range good {
 		if p := checkDiagram(g); len(p) > 0 {

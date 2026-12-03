@@ -901,7 +901,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "start_task",
-		Description: "Start working on a task: assigns it to you, moves it to the in-progress column and posts your plan as a comment (note). " +
+		Description: "Start working on a task: assigns it to you, moves it to the in-progress column and posts your note (how you will approach it) as a comment. " +
 			"Refuses tasks assigned to someone else. Call this before you begin coding."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in StartInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
@@ -1174,7 +1174,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "validate_diagram", Annotations: ro,
 		Description: "Check mermaid diagrams before putting them in a plan or comment: source=<mermaid>, or id=<task> for every mermaid block in its plan. " +
-			"Flags unknown types, missing flowchart direction, unquoted labels, unbalanced quotes/braces, bad ER relations, %%{init}%% themes and over-large flowcharts (rules in the kanban-plan skill's diagrams.md). Heuristic, not a full parse."},
+			"Flags unknown types, missing flowchart direction, unquoted labels, unbalanced quotes/braces, bad ER relations, %%{init}%% themes and over-large flowcharts; accepts flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram and mindmap (rules in the kanban-plan skill's diagrams.md). Heuristic, not a full parse."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in DiagramInput) (*mcp.CallToolResult, any, error) {
 			if in.Source != "" {
 				return text(validateDiagrams(in.Source, true)), nil, nil
@@ -1209,10 +1209,10 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	// ---- prompts
 
-	srv.AddPrompt(&mcp.Prompt{Name: "plan", Description: "Break a goal into kanban tasks on this board",
+	srv.AddPrompt(&mcp.Prompt{Name: "plan", Description: "Break a goal into kanban tasks on this board (tasks only; an implementation plan for one task is set_plan and the kanban-plan skill)",
 		Arguments: []*mcp.PromptArgument{{Name: "goal", Description: "what you want built or fixed", Required: true}}},
 		func(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
-			return &mcp.GetPromptResult{Messages: []*mcp.PromptMessage{{Role: "user", Content: &mcp.TextContent{Text: "Plan this on the kanban board: " +
+			return &mcp.GetPromptResult{Messages: []*mcp.PromptMessage{{Role: "user", Content: &mcp.TextContent{Text: "Break this into tasks on the kanban board: " +
 				req.Params.Arguments["goal"] + "\n\nCall get_board, search list_tasks for related work, then create_tasks with 2–8 small, independently " +
 				"shippable tasks (imperative titles, markdown descriptions with acceptance criteria, checklists, existing labels, sensible priorities). " +
 				"Reply with the task ids and urls."}}}}, nil

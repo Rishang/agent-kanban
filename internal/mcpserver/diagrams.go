@@ -17,7 +17,7 @@ var (
 	flowNodeRe     = regexp.MustCompile(`\b([A-Za-z_]\w*)\s*(?:\[|\(|\{|-->|---|-\.|==>)`)
 	flowLabelRe    = regexp.MustCompile(`\w\s*(?:\[\[|\[|\(\(|\(|\{)([^"\]\)\}]*)[\]\)\}]`)
 	erRelRe        = regexp.MustCompile(`^\s*\w+\s+[|}o]{1,2}(?:--|\.\.)[|{o]{1,2}\s+\w+\s*:\s*\S`)
-	diagramTypes   = []string{"flowchart", "graph", "sequenceDiagram", "stateDiagram-v2", "stateDiagram", "erDiagram", "classDiagram"}
+	diagramTypes   = []string{"flowchart", "graph", "sequenceDiagram", "stateDiagram-v2", "stateDiagram", "erDiagram", "classDiagram", "mindmap"}
 	flowDirRe      = regexp.MustCompile(`^(?:flowchart|graph)\s+(?:TB|TD|BT|LR|RL)\b`)
 )
 
@@ -43,7 +43,7 @@ func checkDiagram(src string) (problems []string) {
 		}
 	}
 	if kind == "" {
-		add("first line %q is not a diagram type: use flowchart, sequenceDiagram, stateDiagram-v2, erDiagram or classDiagram", lines[0])
+		add("first line %q is not a diagram type: use flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram or mindmap", lines[0])
 		return
 	}
 	if kind == "graph" {
@@ -67,8 +67,10 @@ func checkDiagram(src string) (problems []string) {
 			if strings.HasPrefix(l, "classDef ") || strings.HasPrefix(l, "class ") || strings.HasPrefix(l, "style ") || i == 0 {
 				continue
 			}
-			for _, m := range flowNodeRe.FindAllStringSubmatch(l, -1) {
-				nodes[m[1]] = true
+			if !strings.HasPrefix(l, "subgraph ") { // a subgraph is a group, not a node: it doesn't count toward the size limit
+				for _, m := range flowNodeRe.FindAllStringSubmatch(l, -1) {
+					nodes[m[1]] = true
+				}
 			}
 			for _, m := range flowLabelRe.FindAllStringSubmatch(l, -1) {
 				if strings.ContainsAny(m[1], "(){}[]") {
