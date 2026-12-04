@@ -22,7 +22,7 @@ For a feature, refactor, migration or any change the user would want to see befo
 
 If `set_plan` says the file changed in the repo, re-read the file and redo your edit.
 
-Outline (drop sections that don't earn their place, except the Changelog from version 2; keep the headings so reviewers can scan). The board's plan reader shows it like an html-plan-report page: plans rail, the plan, and an "On this page" rail built from the `##` headings.
+Outline (drop sections that don't earn their place, except the TL;DR and, from version 2, the Changelog; keep the headings so reviewers can scan). The board's plan reader shows it like an html-plan-report page: plans rail, the plan, and an "On this page" rail built from the `##` headings.
 
 ````mdx
 ---
@@ -93,6 +93,14 @@ Get … so that …
 
 ## Assumptions and open questions
 
+## TL;DR
+<!-- The plan as it stands now, for a reader who skips everything above: 3–6 short bullets, plain words, no history.
+     What gets built, each decision as decided (or "D2 open"), the main risk, what's out of scope. Rewrite it every version. -->
+- **Building:** …
+- **Decided:** D1 SQLite queue; D2 open
+- **Watch out:** …
+- **Not doing:** …
+
 ## Changelog
 <!-- From version 2: one line per version, newest first, append only. -->
 
@@ -114,7 +122,7 @@ Keep a blank line between a component's opening tag and any markdown block insid
 
 **Decisions:** zero to four (more means split the task), each with 2–4 options, your pick first with `recommended`. Alternatives say "Pick this if: …". The user answers on the board (comment or edit), not in the terminal; record the answer with `decided=` as a new version.
 
-**Small fixes** (about three files, no real design choice): keep only the lede, current vs expected behaviour, the fix as a ```` ```diff ````, tests (including unchanged behaviour), risks and, once revised, the Changelog. **Optional sections** when they earn their place: Phases, Rollout and rollback (migrations, flags, anything a revert won't undo), and Sources, which is required as soon as the plan relies on anything outside the repo (link, version checked).
+**Small fixes** (about three files, no real design choice): keep only the lede, current vs expected behaviour, the fix as a ```` ```diff ````, tests (including unchanged behaviour), risks, the TL;DR and, once revised, the Changelog. **Optional sections** when they earn their place: Phases, Rollout and rollback (migrations, flags, anything a revert won't undo), and Sources, which is required as soon as the plan relies on anything outside the repo (link, version checked).
 
 **System designs** (a new service or project, or a change across several modules): the outline above is shaped for editing existing code. Read [system-design.md](system-design.md) first; it adds requirement coverage, a scope map, a required architecture section, a section per module, a file tree and phases.
 

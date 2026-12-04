@@ -11,6 +11,10 @@ The board keeps only the latest plan text, so this section is the plan's only re
 - A version you didn't write (a human edited the plan on the board, or the repo file changed) gets a line on your next revision: compare `get_plan` with your file and write `- **v4** (date): edited on the board: <what changed>`. If you can't tell what changed, say so.
 - Append only; never rewrite or drop earlier lines. An HTML plan keeps the same list in its page.
 
+## TL;DR (every version)
+
+Rewrite the `## TL;DR` above the Changelog so it describes the plan as it stands now: what gets built, each decision as decided, the main risk, what's out of scope. No history there; that's the Changelog's job. A recorded decision (`decided=`) updates its bullet in the same version.
+
 ## Comments on passages
 
 If `get_plan` ends with "Open comments on passages of this plan", reviewers selected text in the plan and commented on it; each is listed as `#41 [section] "quoted text", who: comment`, with replies. Address each in the revision, then answer it with `add_comment id reply_to=41` saying what changed (or why you didn't change it). Only a human resolves them; a comment "made on v2" whose quote is no longer in the plan was probably already handled by a rewrite, so say so in your reply.
