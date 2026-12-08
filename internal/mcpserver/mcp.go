@@ -162,8 +162,8 @@ func Handler(d *store.DB, defProject, version, baseURL string) http.Handler {
 	}
 	mux := http.NewServeMux()
 	token := os.Getenv("AGENT_KANBAN_TOKEN") // optional bearer token for /mcp and /utcp; unset = no auth
-	mux.Handle("/mcp", withToken(token, mcp.NewStreamableHTTPHandler(get, &mcp.StreamableHTTPOptions{Stateless: true})))
-	mux.Handle("GET /utcp", withToken(token, utcpManual(get, version, baseURL, token != "")))
+	mux.Handle("/mcp", noCrossSite(withToken(token, mcp.NewStreamableHTTPHandler(get, &mcp.StreamableHTTPOptions{Stateless: true}))))
+	mux.Handle("GET /utcp", noCrossSite(withToken(token, utcpManual(get, version, baseURL, token != ""))))
 	mux.Handle("POST /utcp/{tool}", withToken(token, utcpCall(get)))
 	return mux
 }

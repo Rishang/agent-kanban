@@ -75,6 +75,15 @@ func TestUTCP(t *testing.T) {
 	if ct.Tmpl["url"] != "http://x/utcp/"+ct.Name+"?agent=bot" || ct.Tmpl["body_field"] != "body" || ct.Inputs.Properties["body"] == nil {
 		t.Errorf("tool %s: %+v %+v", ct.Name, ct.Tmpl, ct.Inputs)
 	}
+	if code, _ := do(t, "GET", ts.URL+"/utcp?agent=evil", "", "Sec-Fetch-Site: cross-site"); code != http.StatusForbidden {
+		t.Errorf("cross-site manual GET = %d, want 403 (it would add agent evil as a member)", code)
+	}
+	if code, _ := do(t, "GET", ts.URL+"/mcp?agent=evil", "", "Sec-Fetch-Site: cross-site"); code != http.StatusForbidden {
+		t.Errorf("cross-site /mcp GET = %d, want 403", code)
+	}
+	if code, _ := do(t, "GET", ts.URL+"/utcp?agent=bot", "", "Sec-Fetch-Site: same-origin"); code != 200 {
+		t.Errorf("same-origin manual GET = %d, want 200", code)
+	}
 	if strings.Contains(fmt.Sprint(ct.Tmpl), "auth") {
 		t.Errorf("no token set, but the manual declares auth: %v", ct.Tmpl)
 	}
