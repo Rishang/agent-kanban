@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -28,10 +29,28 @@ type Settings struct {
 	DefaultCol      string          `json:"defaultCol"`
 	DefaultAssignee string          `json:"defaultAssignee"`
 	ArchiveDays     int             `json:"archiveDays"`
-	PlanStorage     string          `json:"planStorage,omitempty"`   // "" = in the board's database; PlanStorageFiles = also as files in the repo; PlanStorageSupabase = mirrored to Supabase
-	TicketStorage   string          `json:"ticketStorage,omitempty"` // "" = only in the board's database (default); TicketStorageFiles = also exported as YAML files (ticketexport.go)
-	Me              string          `json:"me"`                      // per process (OS user), never stored: synced machines differ
+	Storage         string          `json:"storage,omitempty"` // where plans and tickets live besides the board's database: "", StorageFiles or StorageSupabase
+	Me              string          `json:"me"`                // per process (OS user), never stored: synced machines differ
 	Perms           map[string]bool `json:"perms"`
+}
+
+// UnmarshalJSON reads settings saved before plans and tickets shared one Storage choice
+// (planStorage, ticketStorage): the plan choice wins, it was the only one with Supabase.
+func (st *Settings) UnmarshalJSON(b []byte) error {
+	type plain Settings
+	var v struct {
+		plain
+		Plan   string `json:"planStorage"`
+		Ticket string `json:"ticketStorage"`
+	}
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	*st = Settings(v.plain)
+	if st.Storage == "" {
+		st.Storage = cmp.Or(v.Plan, v.Ticket)
+	}
+	return nil
 }
 
 type Column struct {
@@ -158,7 +177,7 @@ type Task struct {
 	PlanStatus   string    `json:"planStatus,omitempty"` // one of PlanStatuses
 	PlanVersion  int       `json:"planVersion,omitempty"`
 	PlanFormat   string    `json:"planFormat,omitempty"`   // "html" for an html-plan-report page, "" for markdown
-	PlanPath     string    `json:"planPath,omitempty"`     // the linked file, relative to the project folder (planStorage = files)
+	PlanPath     string    `json:"planPath,omitempty"`     // the linked file, relative to the project folder (storage = files)
 	PlanApproved int       `json:"planApproved,omitempty"` // the version a human last approved, 0 = never
 	PlanUpdated  int64     `json:"planUpdated,omitempty"`  // unix ms of the plan's last change (new version or status), 0 = no plan
 	Labels       []string  `json:"labels"`
@@ -1076,11 +1095,8 @@ func (s *Store) SaveSettings(who string, st Settings) error {
 		if st.Perms == nil {
 			st.Perms = map[string]bool{}
 		}
-		if st.PlanStorage != PlanStorageFiles && st.PlanStorage != PlanStorageSupabase {
-			st.PlanStorage = ""
-		}
-		if st.TicketStorage != TicketStorageFiles {
-			st.TicketStorage = ""
+		if st.Storage != StorageFiles && st.Storage != StorageSupabase {
+			st.Storage = ""
 		}
 		if name := strings.TrimSpace(st.Board); name != "" {
 			if _, err := tx.Exec(`UPDATE projects SET name=? WHERE id=?`, name, s.pid); err != nil {

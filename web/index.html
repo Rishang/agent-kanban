@@ -1030,14 +1030,10 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <span v-if="S.B.sync">Remote <code>{{ S.B.sync.remote }}</code> ·
             <span v-if="S.B.sync.error" class="danger">failing: {{ S.B.sync.error }}</span><template v-else>{{ S.B.sync.lastPull ? 'synced ' + ago(S.B.sync.lastPull) : 'starting…' }}</template></span>
           <span v-else>Off (local only). Set <code>AGENT_KANBAN_TURSO_URL</code> (and a token for Turso Cloud) to enable.</span></div>
-        <label class="field"><span>Plan storage<small>Repo files keep each plan in <code>.agent-kanban/plans</code>, synced both ways.
-            Supabase copies plans one way (set <code>AGENT_KANBAN_SUPABASE_URL</code> and <code>_KEY</code> in <code>.env</code>).</small></span>
-          <select class="inp" :value="f.settings.planStorage || ''" @change="setStorage($event, 'planStorage')">
-            <option value="">Board (database)</option><option value="files">Repo files (.agent-kanban/plans)</option>
-            <option value="supabase">Board + Supabase mirror</option></select></label>
-        <label class="field"><span>Ticket storage<small>Repo files write each open ticket to <code>.agent-kanban/tasks</code>, one way: the board overwrites edits in the files.</small></span>
-          <select class="inp" :value="f.settings.ticketStorage || ''" @change="setStorage($event, 'ticketStorage')">
-            <option value="">Board only</option><option value="files">Board + repo files (.agent-kanban/tasks)</option></select></label>
+        <label class="field"><span>Storage<small>One place for plans and tickets. Project files: <code>.agent-kanban/</code> in the repo. Supabase needs <code>AGENT_KANBAN_SUPABASE_URL</code> and <code>_KEY</code> in <code>.env</code>.</small></span>
+          <select class="inp" :value="f.settings.storage || ''" @change="setStorage">
+            <option value="">SQLite (board database)</option><option value="files">Project files (.agent-kanban/)</option>
+            <option value="supabase">Supabase (board + mirror)</option></select></label>
         <div class="field"><span>Backup</span><span style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn ghost" :href="'api/p/' + encodeURIComponent(S.proj) + '/export'" download style="text-decoration:none">Export JSON</a>
           <label class="btn ghost">Import JSON<input type="file" accept="application/json" hidden @change="importFile"></label></span></div>
@@ -1836,22 +1832,16 @@ const Settings = {
       ['Sync the kanban skill (teaches agents the workflow)', 'agent-kanban skill sync'],
     ]);
     const saveSettings = () => later('settings', () => save('save_settings', clone(f.settings)));
-    // Plan and ticket storage change what the board writes into the repo: confirm, or put the select back.
-    function setStorage(e, key) {
+    // Storage changes what the board writes into the repo or Supabase: confirm, or put the select back.
+    function setStorage(e) {
       const v = e.target.value, dir = S.B.project?.dir, at = dir ? dir + '/' : '', noDir = dir ? '' : '\n\nThis project has no folder on disk, so nothing is written until it has one.';
       const msg = {
-        planStorage: {
-          files: `Keep plans as repo files?\n\nEach plan becomes an .mdx in ${at}.agent-kanban/plans/, synced both ways: edits in the repo come back as new versions, and board edits and status changes (Approve, …) are written into the files.` + noDir,
-          supabase: 'Mirror plans to Supabase?\n\nThe board stays the source of truth. Every plan (latest version, status and approval) is pushed to your Supabase table on each change, starting with the existing plans now. Edits made in Supabase do not come back. Needs AGENT_KANBAN_SUPABASE_URL and AGENT_KANBAN_SUPABASE_KEY on this machine.',
-          '': 'Keep plans on the board only?\n\nPlans stop syncing with their repo files or Supabase. Repo files stay where they are; the board keeps its own copies.',
-        },
-        ticketStorage: {
-          files: `Also keep tickets as repo files?\n\nEvery open ticket is written to ${at}.agent-kanban/tasks/<id>.yml now and on every change; done and closed tickets lose their file. The board stays the source of truth: edits made in the files are overwritten.` + noDir,
-          '': 'Keep tickets on the board only?\n\nThe export stops and its generated files in .agent-kanban/tasks/ are removed; other files there are left alone.',
-        },
-      }[key][v];
-      if (!confirm(msg)) { e.target.value = f.settings[key] || ''; return; }
-      f.settings[key] = v; saveSettings();
+        files: `Keep plans and tickets as project files?\n\nEach plan becomes an .mdx in ${at}.agent-kanban/plans/, synced both ways: edits in the repo come back as new versions, and board edits and status changes (Approve, …) are written into the files.\n\nEvery open ticket is written to ${at}.agent-kanban/tasks/<id>.yml, one way: edits made in those files are overwritten; done and closed tickets lose their file.` + noDir,
+        supabase: 'Mirror plans and tickets to Supabase?\n\nThe board stays the source of truth. Every plan (latest version, status and approval) and every open ticket is pushed to your Supabase tables on each change, starting with what exists now. Edits made in Supabase do not come back. Needs AGENT_KANBAN_SUPABASE_URL and AGENT_KANBAN_SUPABASE_KEY on this machine.',
+        '': 'Keep plans and tickets in SQLite only?\n\nPlans stop syncing with their repo files or Supabase; repo plan files stay where they are. Generated ticket files in .agent-kanban/tasks/ are removed; other files there are left alone.',
+      }[v];
+      if (!confirm(msg)) { e.target.value = f.settings.storage || ''; return; }
+      f.settings.storage = v; saveSettings();
     }
     const saveCols = () => later('cols', () => save('save_columns', clone(f.columns)));
     const saveMembers = () => later('members', () => save('save_members', clone(f.members)));

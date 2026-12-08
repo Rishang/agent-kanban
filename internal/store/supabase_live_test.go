@@ -11,14 +11,14 @@ import (
 	"time"
 )
 
-// TestSupabaseLive runs the plan mirror against a real Supabase (e.g. self-hosted with docker compose), with the
+// TestSupabaseLive runs the plan side of the mirror against a real Supabase (e.g. self-hosted with docker compose), with the
 // kanban_plans table from the README. It writes rows under a fresh project id and removes them at the end.
 // Run: AGENT_KANBAN_SUPABASE_LIVE=1 AGENT_KANBAN_SUPABASE_URL=… AGENT_KANBAN_SUPABASE_KEY=… go test -run SupabaseLive ./internal/store
 func TestSupabaseLive(t *testing.T) {
 	if os.Getenv("AGENT_KANBAN_SUPABASE_LIVE") != "1" {
 		t.Skip("set AGENT_KANBAN_SUPABASE_LIVE=1 with AGENT_KANBAN_SUPABASE_URL and _KEY to run against a real Supabase")
 	}
-	sink := mirrorSink(PlanStorageSupabase)
+	sink := mirrorSink(StorageSupabase)
 	if sink == nil {
 		t.Fatal("AGENT_KANBAN_SUPABASE_URL and AGENT_KANBAN_SUPABASE_KEY must be set")
 	}
@@ -29,10 +29,11 @@ func TestSupabaseLive(t *testing.T) {
 	defer db.Close()
 	p, _ := db.AddProject("Live mirror", "")
 	s, _ := db.Project(p.ID)
-	defer sink.Delete(p.ID, nil)
+	defer sink.Delete(sink.plans, p.ID, nil)
+	defer sink.Delete(sink.tickets, p.ID, nil)
 
 	rows := func() map[string]planRow {
-		req, _ := http.NewRequest("GET", fmt.Sprintf("%s/rest/v1/%s?project=eq.%s", sink.url, sink.table, url.QueryEscape(p.ID)), nil)
+		req, _ := http.NewRequest("GET", fmt.Sprintf("%s/rest/v1/%s?project=eq.%s", sink.url, sink.plans, url.QueryEscape(p.ID)), nil)
 		req.Header.Set("apikey", sink.key)
 		req.Header.Set("Authorization", "Bearer "+sink.key)
 		resp, err := supabaseHTTP.Do(req)
@@ -67,7 +68,7 @@ func TestSupabaseLive(t *testing.T) {
 	s.SetPlan("bot", "mcp", PlanInput{ID: a.ID, Body: ptr("# Alpha\n\nquotes \" and 'unicode' ✓, (parens), commas, and a\nnew line")})
 
 	st, _ := getSettings(db.db, s.pid)
-	st.PlanStorage = PlanStorageSupabase
+	st.Storage = StorageSupabase
 	if err := s.SaveSettings("me", st); err != nil {
 		t.Fatal(err)
 	}
@@ -100,13 +101,13 @@ func TestSupabaseLive(t *testing.T) {
 	})
 
 	// rows the board doesn't know (left by another run, or edited in Supabase) go on the next full send
-	if err := sink.Save([]planRow{{Project: p.ID, TaskID: "KB-999", Title: "stray"}}); err != nil {
+	if err := sink.Save(sink.plans, raw([]planRow{{Project: p.ID, TaskID: "KB-999", Title: "stray"}})); err != nil {
 		t.Fatal(err)
 	}
-	st.PlanStorage = ""
+	st.Storage = ""
 	s.SaveSettings("me", st)
 	time.Sleep(200 * time.Millisecond)
-	st.PlanStorage = PlanStorageSupabase
+	st.Storage = StorageSupabase
 	s.SaveSettings("me", st)
 	waitFor("switching back on prunes stray rows", func(m map[string]planRow) bool {
 		_, stray := m["KB-999"]
@@ -118,19 +119,28 @@ func TestSupabaseLive(t *testing.T) {
 	for i := range 2500 {
 		many = append(many, planRow{Project: p.ID, TaskID: fmt.Sprintf("KB-%d", 10000+i), Title: "stray"})
 	}
-	if err := sink.Save(many); err != nil {
+	if err := sink.Save(sink.plans, raw(many)); err != nil {
 		t.Fatal(err)
 	}
-	if ids, err := sink.IDs(p.ID); err != nil || len(ids) != 2501 {
+	if ids, err := sink.IDs(sink.plans, p.ID); err != nil || len(ids) != 2501 {
 		t.Fatalf("IDs across pages: %d %v", len(ids), err)
 	}
-	st.PlanStorage = ""
+	st.Storage = ""
 	s.SaveSettings("me", st)
 	time.Sleep(200 * time.Millisecond)
-	st.PlanStorage = PlanStorageSupabase
+	st.Storage = StorageSupabase
 	s.SaveSettings("me", st)
 	waitFor("pruning 2,500 stray rows", func(m map[string]planRow) bool {
 		_, ok := m[c.ID]
 		return len(m) == 1 && ok
 	})
+}
+
+// raw is rows as Save takes them.
+func raw(rows []planRow) []json.RawMessage {
+	out := make([]json.RawMessage, len(rows))
+	for i, r := range rows {
+		out[i], _ = json.Marshal(r)
+	}
+	return out
 }

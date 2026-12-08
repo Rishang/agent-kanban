@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// exportTickets brings a project's ticket files in line with its board when ticketStorage = files: every
+// exportTickets brings a project's ticket files in line with its board when storage = files: every
 // open ticket has TicketDir/<id>.yml, and generated files of tickets that are done, closed or gone are removed.
 // It runs after every write to the project (DB.write) and after a sync pull, rewriting only files whose bytes
 // changed, so a re-parented sub-task, a renamed column or a deleted parent all land without per-event cases.
@@ -64,7 +64,7 @@ func (d *DB) syncTicketFiles(pid string) error {
 		return nil
 	}
 	want := map[string][]byte{} // empty when the setting is off: generated files left over from when it was on are removed
-	if st.TicketStorage == TicketStorageFiles {
+	if st.Storage == StorageFiles {
 		if want, err = renderTickets(d.db, pid); err != nil {
 			return err
 		}

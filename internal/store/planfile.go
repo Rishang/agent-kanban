@@ -13,12 +13,12 @@ import (
 )
 
 // Plan files. A plan sent as a path is read from the project's folder. With the project setting
-// planStorage = "files" the task stays linked to that file (tasks.plan_path): edits in the repo come back
+// storage = "files" the task stays linked to that file (tasks.plan_path): edits in the repo come back
 // as new versions (RefreshPlans), and board edits and status changes are written to the file, so a spec kept
 // in git shows what was approved. The database copy stays either way, for sync and export.
 
-// PlanStorageFiles is the planStorage setting that keeps plans as files in the repo, under PlanDir.
-const PlanStorageFiles = "files"
+// StorageFiles is the storage setting that keeps plans (synced both ways) and open tickets (exported one way) as files in the repo.
+const StorageFiles = "files"
 
 // PlanDir is the repo folder for plan files.
 const PlanDir = ".agent-kanban/plans"

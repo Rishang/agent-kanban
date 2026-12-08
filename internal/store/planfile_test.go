@@ -56,7 +56,7 @@ func TestReadPlanFile(t *testing.T) {
 	}
 }
 
-// planStorage = files: the plan is a file in the repo, synced both ways.
+// storage = files: the plan is a file in the repo, synced both ways.
 func TestPlanFiles(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "k.db"), "me", nil)
 	if err != nil {
@@ -67,7 +67,7 @@ func TestPlanFiles(t *testing.T) {
 	p, _ := db.AddProject("Spec", repo)
 	s, _ := db.Project(p.ID)
 	st, _ := getSettings(s.db, s.pid)
-	st.PlanStorage = PlanStorageFiles
+	st.Storage = StorageFiles
 	if err := s.SaveSettings("me", st); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestPlanFiles(t *testing.T) {
 		t.Fatalf("new file: %+v", got)
 	}
 	// in the default mode a path is copied once, not linked
-	st.PlanStorage = ""
+	st.Storage = ""
 	s.SaveSettings("me", st)
 	c, _ := s.CreateTask("me", "ui", TaskInput{Title: "Copy"})
 	if got, _ = s.SetPlan("bot", "mcp", PlanInput{ID: c.ID, Path: spec}); got.PlanPath != "" || got.Plan == "" {
@@ -189,7 +189,7 @@ func TestPlanFilesBackfill(t *testing.T) {
 	os.WriteFile(filepath.Join(repo, newPlanPath(taken)), []byte("mine"), 0o644)
 
 	st, _ := getSettings(s.db, s.pid)
-	st.PlanStorage = PlanStorageFiles
+	st.Storage = StorageFiles
 	if err := s.SaveSettings("me", st); err != nil {
 		t.Fatal(err)
 	}
