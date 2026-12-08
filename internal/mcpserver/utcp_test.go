@@ -6,12 +6,28 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Rishang/agent-kanban/internal/store"
 )
+
+// TestMain gives this package its own turso-go library cache. turso-go extracts its library into
+// a shared cache without locking, so with a cold cache (fresh CI runner) this package and
+// internal/store, run in parallel by go test ./..., can read it half-written ("hash sum mismatch").
+// ponytail: per-package cache, ~20 MB extracted per run; drop it once turso-go writes the file atomically.
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "turso-go-cache-")
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("TURSO_GO_CACHE_DIR", dir)
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
 
 func testServer(t *testing.T) *httptest.Server {
 	t.Helper()
