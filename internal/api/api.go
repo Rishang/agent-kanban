@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -101,7 +102,7 @@ type ProjectSummary struct {
 	Total int `json:"total"`
 }
 
-// Handler wires routes. mcp is mounted at /mcp.
+// Handler wires routes. mcp is mounted at /mcp and /utcp.
 func Handler(d *store.DB, web fs.FS, mcp http.Handler) http.Handler {
 	h := &hub{subs: map[chan Msg]struct{}{}}
 	d.Notify = h.publish
@@ -113,6 +114,8 @@ func Handler(d *store.DB, web fs.FS, mcp http.Handler) http.Handler {
 		static.ServeHTTP(w, r)
 	}))
 	mux.Handle("/mcp", mcp)
+	mux.Handle("/utcp", mcp)
+	mux.Handle("/utcp/", mcp)
 
 	// ---- projects
 	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
@@ -131,7 +134,7 @@ func Handler(d *store.DB, web fs.FS, mcp http.Handler) http.Handler {
 			}
 			out = append(out, sum)
 		}
-		reply(w, map[string]any{"projects": out}, nil)
+		reply(w, map[string]any{"projects": out, "auth": os.Getenv("AGENT_KANBAN_TOKEN") != ""}, nil) // auth: connect snippets add the header
 	})
 	mux.HandleFunc("POST /api/projects/add", func(w http.ResponseWriter, r *http.Request) {
 		var in struct{ Name, Dir string }

@@ -67,11 +67,52 @@ url = "http://127.0.0.1:7777/mcp?agent=codex&project=my-app"
 Anything else: `http://127.0.0.1:7777/mcp?agent=<name>&project=<project>`.
 </details>
 
+<details><summary>UTCP</summary>
+
+The same tools are served over [UTCP](https://www.utcp.io): a manual at `GET /utcp` with an HTTP call template per tool,
+so a UTCP client calls `POST /utcp/<tool>` directly, without an MCP session. Same `agent` and `project` query as `/mcp`.
+
+```python
+client = await UtcpClient.create(config={"manual_call_templates": [{
+    "name": "kanban", "call_template_type": "http", "http_method": "GET",
+    "url": "http://127.0.0.1:7777/utcp?agent=my-agent&project=my-app"}]})
+await client.call_tool("kanban.create_task", {"body": {"title": "Fix login"}})
+```
+
+A tool's arguments go under `body` and are sent as the JSON body. Results come back as text, and a tool error is an HTTP 400 with the message.
+
+With [auth](#agent-auth) on, the manual declares it as `Bearer ${TOKEN}`, which the client fills from its own variables,
+namespaced by the manual name (`kanban_TOKEN` for a manual named `kanban`). Add the same auth to the manual call template so discovery passes too:
+
+```python
+{"name": "kanban", "call_template_type": "http", "http_method": "GET",
+ "url": "http://127.0.0.1:7777/utcp?agent=my-agent&project=my-app",
+ "auth": {"auth_type": "api_key", "api_key": "Bearer ${TOKEN}", "var_name": "Authorization", "location": "header"}}
+# with config "variables": {"kanban_TOKEN": "<token>"} or env kanban_TOKEN
+```
+</details>
+
+<a id="agent-auth"></a>
+<details><summary>Agent auth (optional)</summary>
+
+Off by default: the server only accepts localhost, and any local program can call `/mcp`.
+Set `AGENT_KANBAN_TOKEN` (env or `~/.config/kanban/.env`) and `/mcp` and `/utcp` then need `Authorization: Bearer <token>`:
+
+```sh
+claude mcp add --transport http kanban "http://127.0.0.1:7777/mcp?agent=claude&project=my-app" \
+  --header "Authorization: Bearer $AGENT_KANBAN_TOKEN"
+```
+
+Settings → MCP & skill shows the connect commands with the header when auth is on.
+The token keeps agents off `/mcp` and `/utcp` only: the board's own `/api` stays open to local programs (the browser UI uses it),
+so it is not a guard against untrusted code on this machine.
+</details>
+
 ## Features
 
 | | Feature | Details |
 |---|---|---|
-| 🤖 | **Agent-native** | MCP endpoint for Claude Code, Codex, opencode, pi or any client; a skill teaches the workflow |
+| 🤖 | **Agent-native** | MCP endpoint for Claude Code, Codex, opencode, pi or any client, plus a UTCP manual at `/utcp`; a skill teaches the workflow |
 | 🛡️ | **Guardrails** | Per-project agent permissions; **human-only** tasks that agents skip |
 | ⚡ | **Live** | Every change streams to open browsers over SSE; Activity shows who did what, via UI or MCP |
 | 🗂️ | **Rich tasks** | Priorities, labels, assignees, due dates, checklists, comments, links, WIP limits |
@@ -135,7 +176,7 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 | `delete_task` | Off by default; enable in Settings → MCP & skill |
 
 Inputs are forgiving (`"In Progress"`, `"#Bug"`, `12` or `SHOP-12`, assignee `me`), and a wrong value comes back
-with the list of valid ones. Every change lands in **Activity** with who did it and how (UI or MCP).
+with the list of valid ones. Every change lands in **Activity** with who did it and how (UI or MCP; UTCP calls count as MCP).
 Plans: the separate [`kanban-plan`](skills/kanban-plan/SKILL.md) skill teaches agents to write a plan, attach it with `set_plan` and wait for your **Approve** on the board.
 Prompts: **`plan`** breaks a goal into tasks (it does not write an implementation plan; that is the `kanban-plan` skill), **`standup`** summarizes the board.
 
@@ -180,7 +221,7 @@ Everything lives in `~/.config/kanban/` (override with `AGENT_KANBAN_CONFIG_PATH
 |---|---|
 | `kanban.db` | every project's board |
 | `settings.json` | `addr` (default `127.0.0.1:7777`), `user`, `syncInterval` |
-| `.env` | optional sync remote: `AGENT_KANBAN_TURSO_URL`, `AGENT_KANBAN_TURSO_TOKEN`; optional plan mirror: `AGENT_KANBAN_SUPABASE_URL`, `AGENT_KANBAN_SUPABASE_KEY` |
+| `.env` | optional sync remote: `AGENT_KANBAN_TURSO_URL`, `AGENT_KANBAN_TURSO_TOKEN`; optional plan mirror: `AGENT_KANBAN_SUPABASE_URL`, `AGENT_KANBAN_SUPABASE_KEY`; optional agent auth for `/mcp` and `/utcp`: `AGENT_KANBAN_TOKEN` |
 
 Precedence: flags > environment > `.env` > `settings.json`.
 

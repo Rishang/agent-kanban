@@ -42,7 +42,7 @@ Usage:
 Everything lives in the config folder ($AGENT_KANBAN_CONFIG_PATH, default ~/.config/kanban):
   kanban.db       every project's board
   settings.json   addr, user, syncInterval
-  .env            secrets: AGENT_KANBAN_TURSO_URL, AGENT_KANBAN_TURSO_TOKEN (optional sync: Turso Cloud or a self-hosted tursodb --sync-server), AGENT_KANBAN_SUPABASE_URL/_KEY (optional plan mirror)
+  .env            secrets: AGENT_KANBAN_TURSO_URL, AGENT_KANBAN_TURSO_TOKEN (optional sync: Turso Cloud or a self-hosted tursodb --sync-server), AGENT_KANBAN_SUPABASE_URL/_KEY (optional plan mirror), AGENT_KANBAN_TOKEN (optional bearer token for /mcp and /utcp)
 
 Precedence: flags > environment variables > .env > settings.json.
 `
@@ -127,6 +127,8 @@ const envTemplate = `# agent-kanban secrets. Real environment variables win over
 # AGENT_KANBAN_SUPABASE_URL=https://<ref>.supabase.co
 # AGENT_KANBAN_SUPABASE_KEY=
 # AGENT_KANBAN_SUPABASE_TABLE=kanban_plans
+# Optional auth for agents (off when unset): /mcp and /utcp then need "Authorization: Bearer <token>".
+# AGENT_KANBAN_TOKEN=
 `
 
 func serve(args []string) error {
@@ -157,8 +159,8 @@ func serve(args []string) error {
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		if p, rerr := registerWithRunning(*addr, projName, projDir); rerr == nil {
-			fmt.Printf("agent-kanban is already running at http://%s\n  project  %s (%s)\n  board    http://%s/#%s\n  mcp      http://%s/mcp?agent=<name>&project=%s\n",
-				*addr, p.Name, p.ID, *addr, p.ID, *addr, p.ID)
+			fmt.Printf("agent-kanban is already running at http://%s\n  project  %s (%s)\n  board    http://%s/#%s\n  mcp      http://%s/mcp?agent=<name>&project=%s\n  utcp     http://%s/utcp?agent=<name>&project=%s\n",
+				*addr, p.Name, p.ID, *addr, p.ID, *addr, p.ID, *addr, p.ID)
 			return nil
 		}
 		return err
@@ -196,8 +198,8 @@ func serve(args []string) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx }, // ends SSE streams on shutdown
 	}
-	fmt.Printf("agent-kanban %s\n  board    %s/#%s\n  project  %s (%s)\n  mcp      %s/mcp?agent=<name>&project=%s\n  config   %s\n",
-		version, base, p.ID, p.Name, p.ID, base, p.ID, dir)
+	fmt.Printf("agent-kanban %s\n  board    %s/#%s\n  project  %s (%s)\n  mcp      %s/mcp?agent=<name>&project=%s\n  utcp     %s/utcp?agent=<name>&project=%s\n  config   %s\n",
+		version, base, p.ID, p.Name, p.ID, base, p.ID, base, p.ID, dir)
 	if sc != nil {
 		fmt.Printf("  sync     %s every %s\n", d.SyncRemote(), sc.Interval)
 		go d.RunSync(ctx)

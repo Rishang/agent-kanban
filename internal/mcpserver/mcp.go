@@ -8,6 +8,7 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -122,14 +123,16 @@ func agentSchema[T any]() *jsonschema.Schema {
 	return sc
 }
 
-// Handler serves MCP over streamable HTTP at /mcp?agent=<name>&project=<id>.
+// Handler serves MCP over streamable HTTP at /mcp?agent=<name>&project=<id>,
+// and the same tools over UTCP: a manual at GET /utcp, calls at POST /utcp/{tool} (same query).
+// With AGENT_KANBAN_TOKEN set, both need "Authorization: Bearer <token>".
 // The agent name attributes every change; unknown agents are added as members.
 // project defaults to defProject (the project the server was started in).
 // baseURL (e.g. http://127.0.0.1:7777) is used to build task links.
 func Handler(d *store.DB, defProject, version, baseURL string) http.Handler {
 	var mu sync.Mutex
 	servers := map[string]*mcp.Server{}
-	return mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
+	get := func(r *http.Request) *mcp.Server {
 		agent := strings.ToLower(r.URL.Query().Get("agent"))
 		if !store.NameRe.MatchString(agent) {
 			agent = "agent"
@@ -156,7 +159,13 @@ func Handler(d *store.DB, defProject, version, baseURL string) http.Handler {
 		srv := newServer(s, agent, version, baseURL)
 		servers[key] = srv
 		return srv
-	}, &mcp.StreamableHTTPOptions{Stateless: true})
+	}
+	mux := http.NewServeMux()
+	token := os.Getenv("AGENT_KANBAN_TOKEN") // optional bearer token for /mcp and /utcp; unset = no auth
+	mux.Handle("/mcp", withToken(token, mcp.NewStreamableHTTPHandler(get, &mcp.StreamableHTTPOptions{Stateless: true})))
+	mux.Handle("GET /utcp", withToken(token, utcpManual(get, version, baseURL, token != "")))
+	mux.Handle("POST /utcp/{tool}", withToken(token, utcpCall(get)))
+	return mux
 }
 
 // ---------- forgiving input resolution (pure, tested) ----------
