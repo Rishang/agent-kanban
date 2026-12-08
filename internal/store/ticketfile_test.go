@@ -53,7 +53,7 @@ func TestRenderTicketRoundTrip(t *testing.T) {
 	}
 }
 
-// ticketStorage = files: open tickets are YAML files kept in step with the board; off writes nothing.
+// storage = files: open tickets are YAML files kept in step with the board; off writes nothing.
 func TestTicketFiles(t *testing.T) {
 	db, err := Open(filepath.Join(t.TempDir(), "k.db"), "me", nil)
 	if err != nil {
@@ -85,7 +85,7 @@ func TestTicketFiles(t *testing.T) {
 
 	// switching on backfills existing tickets
 	st, _ := getSettings(s.db, s.pid)
-	st.TicketStorage = TicketStorageFiles
+	st.Storage = StorageFiles
 	if err := s.SaveSettings("me", st); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestTicketFiles(t *testing.T) {
 	// switching off removes the generated files, and leaves hand-written ones
 	own := filepath.Join(tdir, "notes.yml")
 	os.WriteFile(own, []byte("mine: true\n"), 0o644)
-	st.TicketStorage = ""
+	st.Storage = ""
 	s.SaveSettings("me", st)
 	if _, ok = read(a.ID); ok {
 		t.Fatal("off: generated file should be removed")
@@ -182,7 +182,7 @@ func TestTicketFileComments(t *testing.T) {
 	p, _ := db.AddProject("T", repo)
 	s, _ := db.Project(p.ID)
 	st, _ := getSettings(s.db, s.pid)
-	st.TicketStorage = TicketStorageFiles
+	st.Storage = StorageFiles
 	s.SaveSettings("me", st)
 	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "A"})
 	body := "# A\n\n## Approach\n\nwrite through a temp file"

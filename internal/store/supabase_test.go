@@ -13,10 +13,14 @@ import (
 
 func TestSupabaseMirror(t *testing.T) {
 	type req struct{ method, path, key, prefer, body string }
-	got := make(chan req, 8)
+	got, tickets := make(chan req, 8), make(chan req, 64) // requests to the plans and the tickets table
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
-		got <- req{r.Method, r.URL.RequestURI(), r.Header.Get("apikey"), r.Header.Get("Prefer"), string(b)}
+		ch := got
+		if strings.HasPrefix(r.URL.Path, "/rest/v1/kanban_tickets") {
+			ch = tickets
+		}
+		ch <- req{r.Method, r.URL.RequestURI(), r.Header.Get("apikey"), r.Header.Get("Prefer"), string(b)}
 		if r.Method == "GET" { // the table holds one row the board doesn't know, on the first page
 			if r.URL.Query().Get("offset") == "0" {
 				w.Write([]byte(`[{"task_id":"KB-OLD"}]`))
@@ -37,19 +41,21 @@ func TestSupabaseMirror(t *testing.T) {
 	p, _ := db.AddProject("Mirror", "")
 	s, _ := db.Project(p.ID)
 	task, _ := s.CreateTask("me", "ui", TaskInput{Title: "feature"})
-	next := func() req {
+	from := func(ch chan req) req {
+		t.Helper()
 		select {
-		case r := <-got:
+		case r := <-ch:
 			return r
 		case <-time.After(3 * time.Second):
 			t.Fatal("no request to Supabase")
 			return req{}
 		}
 	}
+	next := func() req { return from(got) }
 
 	s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# Plan")}) // storage is the board: nothing is pushed
 	st, _ := getSettings(db.db, s.pid)
-	st.PlanStorage = PlanStorageSupabase
+	st.Storage = StorageSupabase
 	if err := s.SaveSettings("me", st); err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +77,17 @@ func TestSupabaseMirror(t *testing.T) {
 		}
 	}
 	prune("backfill prune")
+	// the open ticket goes to its own table, as its ticket file reads, and the stray row there goes too
+	var trows []ticketRow
+	if r := from(tickets); r.method != "POST" || r.path != "/rest/v1/kanban_tickets?on_conflict=project,task_id" ||
+		json.Unmarshal([]byte(r.body), &trows) != nil || len(trows) != 1 || trows[0].TaskID != task.ID || !strings.Contains(trows[0].Ticket, "title: feature") {
+		t.Fatalf("ticket backfill: %+v", r)
+	}
+	for _, want := range []string{"GET", "GET", "DELETE"} {
+		if r := from(tickets); r.method != want {
+			t.Fatalf("ticket prune: got %s %s, want %s", r.method, r.path, want)
+		}
+	}
 
 	s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# Plan v2")})
 	if r = next(); json.Unmarshal([]byte(r.body), &rows) != nil || rows[0].PlanVersion != 2 || rows[0].PlanStatus != "awaiting" {
@@ -93,6 +110,13 @@ func TestSupabaseMirror(t *testing.T) {
 	if err := s.DeleteTask("me", "ui", task.ID); err != nil {
 		t.Fatal(err)
 	}
+	tr := from(tickets)
+	for tr.method == "POST" { // ticket rows follow every change of their task
+		tr = from(tickets)
+	}
+	if tr.method != "DELETE" || !strings.Contains(tr.path, task.ID) {
+		t.Fatalf("deleting a task removes its ticket row: %+v", tr)
+	}
 	if r = next(); r.method != "DELETE" || r.path != `/rest/v1/kanban_plans?project=eq.`+s.pid+`&task_id=in.%28%22`+task.ID+`%22%29` {
 		t.Fatalf("deleting a task removes only its row: %+v", r)
 	}
@@ -103,13 +127,28 @@ func TestSupabaseMirror(t *testing.T) {
 	}
 
 	// off, then on again: the mirror may have missed changes meanwhile, so it resends every plan
-	st.PlanStorage = ""
+	st.Storage = ""
 	s.SaveSettings("me", st)
 	time.Sleep(100 * time.Millisecond) // let the off run forget what it sent
-	st.PlanStorage = PlanStorageSupabase
+	st.Storage = StorageSupabase
 	s.SaveSettings("me", st)
 	if r = next(); r.method != "POST" || json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != other.ID {
 		t.Fatalf("re-enable resend: %+v", r)
 	}
 	prune("re-enable prune")
+}
+
+// Settings saved before plans and tickets shared one Storage choice keep their mode.
+func TestLegacyStorage(t *testing.T) {
+	for raw, want := range map[string]string{
+		`{"planStorage":"supabase","ticketStorage":"files"}`: StorageSupabase,
+		`{"ticketStorage":"files"}`:                          StorageFiles,
+		`{"storage":"files","planStorage":"supabase"}`:       StorageFiles,
+		`{"prefix":"KB"}`:                                    "",
+	} {
+		var st Settings
+		if err := json.Unmarshal([]byte(raw), &st); err != nil || st.Storage != want {
+			t.Errorf("%s: storage %q (%v), want %q", raw, st.Storage, err, want)
+		}
+	}
 }

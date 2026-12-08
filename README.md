@@ -124,7 +124,7 @@ so it is not a guard against untrusted code on this machine.
 | 🛡️ | **Guardrails** | Per-project agent permissions; **human-only** tasks that agents skip |
 | ⚡ | **Live** | Every change streams to open browsers over SSE; Activity shows who did what, via UI or MCP |
 | 🗂️ | **Rich tasks** | Priorities, labels, assignees, due dates, checklists, comments, links, WIP limits |
-| 📋 | **Plans** | Agents attach an implementation plan (MDX or an html-plan-report page) to a task; you review, edit and **Approve** it on the board before any code is written. Kept in the database, or (Settings → Plan storage) as specs in `.agent-kanban/plans/` synced both ways |
+| 📋 | **Plans** | Agents attach an implementation plan (MDX or an html-plan-report page) to a task; you review, edit and **Approve** it on the board before any code is written. Kept in the database, or (Settings → Storage) as specs in `.agent-kanban/plans/` synced both ways |
 | 📝 | **Markdown** | Sanitized GitHub-flavoured markdown with highlighted code, mermaid diagrams and SVG |
 | 🔎 | **Search** | Every project at once, ranked, with filters like `is:open @claude #bug prio:high` (`is:done`, `is:closed`) |
 | 📁 | **Multi-project** | Each repo is a project in one shared database; task URLs like `/#my-app/KB-12` |
@@ -210,16 +210,16 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
 - **Diagrams:** `validate_diagram` lints mermaid before a plan is attached; [diagrams.md](skills/kanban-plan/diagrams.md)
   says which diagram fits what.
 
-**Where plans live** (Settings → Data → Plan storage, per project):
+**Where plans and tickets live** (Settings → Data → Storage, one choice per project for both):
 
 | Mode | What happens |
 |---|---|
-| Board (default) | In the board's database, like the rest of the task |
-| Board + repo files | Each markdown plan is also `.agent-kanban/plans/<id>-<title>.mdx`, synced both ways: an edit in the repo comes back as a new version (awaiting approval), and board edits and status changes are written into the file's front matter. A document can't approve itself: only `draft`, `awaiting` and `superseded` in front matter count. Existing plans get a file when you switch it on; a file already at that path is left alone. HTML pages are read from the repo, never rewritten |
-| Board + Supabase mirror | Every plan's latest version, status and approval is also pushed to a Supabase table (one-way); see [Mirror plans to Supabase](#mirror-plans-to-supabase) |
+| SQLite (default) | In the board's database only |
+| Project files | Each markdown plan is also `.agent-kanban/plans/<id>-<title>.mdx`, synced both ways: an edit in the repo comes back as a new version (awaiting approval), and board edits and status changes are written into the file's front matter. A document can't approve itself: only `draft`, `awaiting` and `superseded` in front matter count. Existing plans get a file when you switch it on; a file already at that path is left alone. HTML pages are read from the repo, never rewritten. Open tickets are also written to `.agent-kanban/tasks/<id>.yml`, one way: see [Tickets as YAML files](#tickets-as-yaml-files) |
+| Supabase | Plans and open tickets are also pushed to two Supabase tables (one-way); see [Mirror to Supabase](#mirror-to-supabase) |
 
-The database keeps every plan in all three modes, so sync, export and the board always work. With ticket files on,
-each ticket file also carries its plan's status, version and approved version.
+The database keeps every plan and ticket in all three modes, so sync, export and the board always work. Each ticket
+file (and Supabase ticket row) also carries its plan's status, version and approved version.
 
 ## Configuration
 
@@ -229,7 +229,7 @@ Everything lives in `~/.config/kanban/` (override with `AGENT_KANBAN_CONFIG_PATH
 |---|---|
 | `kanban.db` | every project's board |
 | `settings.json` | `addr` (default `127.0.0.1:7777`), `user`, `syncInterval` |
-| `.env` | optional sync remote: `AGENT_KANBAN_TURSO_URL`, `AGENT_KANBAN_TURSO_TOKEN`; optional plan mirror: `AGENT_KANBAN_SUPABASE_URL`, `AGENT_KANBAN_SUPABASE_KEY`; optional agent auth for `/mcp` and `/utcp`: `AGENT_KANBAN_TOKEN` |
+| `.env` | optional sync remote: `AGENT_KANBAN_TURSO_URL`, `AGENT_KANBAN_TURSO_TOKEN`; optional Supabase mirror: `AGENT_KANBAN_SUPABASE_URL`, `AGENT_KANBAN_SUPABASE_KEY`; optional agent auth for `/mcp` and `/utcp`: `AGENT_KANBAN_TOKEN` |
 
 Precedence: flags > environment > `.env` > `settings.json`.
 
@@ -271,31 +271,38 @@ Notes:
   turn sync on; an existing local database is not merged in.
 - Conflicts resolve as last push wins. Sync is new here; keep JSON exports (Settings → Data) as backups.
 
-### Mirror plans to Supabase
+### Mirror to Supabase
 
-Settings → **Plan storage → Board + Supabase mirror** pushes every plan (latest version, status, approval) to a
-Supabase table each time it changes, and all existing plans when you switch it on. It sends only what changed: a
-deleted task, a removed plan, an import or a sync pull update or remove just the rows involved. The board stays the source of
+Settings → **Storage → Supabase** pushes every plan (latest version, status, approval) and every open ticket (as its
+[YAML file](#tickets-as-yaml-files) reads) to two Supabase tables each time they change, and everything that exists when
+you switch it on. It sends only what changed: a deleted task, a removed plan, a ticket moved to done, an import or a
+sync pull update or remove just the rows involved. The board stays the source of
 truth; the mirror is one-way, so edits in Supabase don't come back. It is per project, and credentials are per machine.
 
-1. Create the table in the Supabase SQL editor:
+1. Create the tables in the Supabase SQL editor:
    ```sql
    create table kanban_plans (
      project text not null, task_id text not null, project_name text, title text,
      plan text, plan_format text, plan_status text,
      plan_version int, plan_approved int, updated timestamptz,
      primary key (project, task_id));
+   create table kanban_tickets (
+     project text not null, task_id text not null, project_name text, title text,
+     ticket text, updated timestamptz,
+     primary key (project, task_id));
    alter table kanban_plans enable row level security; -- no policies: only the service key can read or write
+   alter table kanban_tickets enable row level security;
    ```
 2. Add to `~/.config/kanban/.env`: `AGENT_KANBAN_SUPABASE_URL=https://<ref>.supabase.co` and
-   `AGENT_KANBAN_SUPABASE_KEY=<service_role or secret key>` (optionally `AGENT_KANBAN_SUPABASE_TABLE`, default `kanban_plans`).
+   `AGENT_KANBAN_SUPABASE_KEY=<service_role or secret key>` (optionally `AGENT_KANBAN_SUPABASE_TABLE`, default `kanban_plans`, and `AGENT_KANBAN_SUPABASE_TICKETS_TABLE`,
+   default `kanban_tickets`).
 
 Failures (wrong key, missing table, offline) are logged by the server and retried in full on the next change to the board.
-Plan storage is one choice per project, so it replaces the repo-files option while it is on.
+Storage is one choice per project, so it replaces the project-files option while it is on.
 
-### Tickets as YAML files (optional)
+### Tickets as YAML files
 
-Off by default. Settings → **Ticket storage → Board + repo files** writes every open ticket of the project to
+With Settings → **Storage → Project files** the board writes every open ticket of the project to
 `.agent-kanban/tasks/<id>.yml`: its fields, status (`open`, `done` or `closed`, from the column's role), column,
 sub-tasks, link, plan status, version and approved version, description, checklist and comments (with their id, the comment they reply to, and for a
 comment on a plan passage the quoted text, section, plan version and whether it is resolved), so agents can read and grep tickets without the MCP

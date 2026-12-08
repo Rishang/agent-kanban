@@ -65,7 +65,7 @@ func ParsePlan(src string) (body, status string) {
 
 // SetPlan writes a task's plan and/or its status. A new body bumps the version and, unless a status is given,
 // asks for review again (awaiting). Only the UI may approve: an agent can't sign off its own plan.
-// With planStorage = files the plan is also a file in the repo (see planfile.go), written in the same transaction.
+// With storage = files the plan is also a file in the repo (see planfile.go), written in the same transaction.
 func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 	err = s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		if t, err = getTask(tx, s.pid, in.ID); err != nil {
@@ -79,7 +79,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 		if err != nil {
 			return Event{}, err
 		}
-		files := st.PlanStorage == PlanStorageFiles
+		files := st.Storage == StorageFiles
 		if in.Path != "" {
 			if in.Body != nil {
 				return Event{}, errors.New("give path or body, not both")
@@ -211,7 +211,7 @@ func (s *Store) RefreshPlans() {
 	if dir == "" {
 		return
 	}
-	if st, err := getSettings(s.db, s.pid); err != nil || st.PlanStorage != PlanStorageFiles {
+	if st, err := getSettings(s.db, s.pid); err != nil || st.Storage != StorageFiles {
 		return
 	}
 	rows, err := s.db.Query(`SELECT id,plan_path,plan FROM tasks WHERE project=? AND plan_path<>''`, s.pid)
@@ -259,7 +259,7 @@ func (s *Store) RefreshPlans() {
 // a file already at that path is left alone and its plan stays unlinked. Part of reconcile, under d.mu.
 func (d *DB) linkPlanFiles(pid string) {
 	dir, _ := projectDir(d.db, pid)
-	if st, err := getSettings(d.db, pid); dir == "" || err != nil || st.PlanStorage != PlanStorageFiles {
+	if st, err := getSettings(d.db, pid); dir == "" || err != nil || st.Storage != StorageFiles {
 		return
 	}
 	tasks, err := getTasks(d.db, pid, true)

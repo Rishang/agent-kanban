@@ -10,12 +10,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Ticket files. With the project setting ticketStorage = "files" every open ticket is also written to
+// Ticket files. With the project setting storage = "files" every open ticket is also written to
 // TicketDir/<id>.yml (see ticketexport.go). The file is a read-only export: the board database stays the
 // source of truth, and a hand edit is overwritten on the ticket's next change.
-
-// TicketStorageFiles is the ticketStorage setting that exports tickets as YAML files in the repo.
-const TicketStorageFiles = "files"
 
 // TicketDir is the repo folder for ticket files.
 const TicketDir = ".agent-kanban/tasks"

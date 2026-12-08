@@ -37,8 +37,8 @@ type DB struct {
 	seen    map[string]int64
 	planMod map[string]string // linked plan file → mtime+size RefreshPlans last read (guarded by stMu)
 
-	mirrorMu sync.Mutex                    // serialises mirror runs; guards mirrored
-	mirrored map[string]map[string]planRow // project → task → row last sent to the plan mirror
+	mirrorMu sync.Mutex                   // serialises mirror runs; guards mirrored
+	mirrored map[string]map[string]string // project/table → task → row (JSON) last sent to the mirror
 }
 
 type Project struct {
@@ -139,7 +139,7 @@ func (d *DB) migrate() error {
 		// implementation plans (markdown) reviewed on the board.
 		{`SELECT plan FROM tasks LIMIT 0`, []string{add("plan", `TEXT NOT NULL DEFAULT ''`),
 			add("plan_status", `TEXT NOT NULL DEFAULT ''`), add("plan_version", `INTEGER NOT NULL DEFAULT 0`)}},
-		// plans kept as files in the repo (planStorage = files).
+		// plans kept as files in the repo (storage = files).
 		{`SELECT plan_path FROM tasks LIMIT 0`, []string{add("plan_path", `TEXT NOT NULL DEFAULT ''`)}},
 		// the plan version a human last approved (0 = never).
 		{`SELECT plan_approved FROM tasks LIMIT 0`, []string{add("plan_approved", `INTEGER NOT NULL DEFAULT 0`)}},
