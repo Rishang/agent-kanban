@@ -1158,7 +1158,7 @@ async function load() {
 const projColor = id => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 50% 50%)`; };
 async function loadProjects() {
   const r = await (await fetch('/api/projects')).json();
-  S.projects = r.projects || [];
+  S.projects = r.projects || []; S.auth = !!r.auth;
 }
 let lpT; const loadProjectsSoon = () => { clearTimeout(lpT); lpT = setTimeout(loadProjects, 400); };
 async function boot() {
@@ -1827,10 +1827,12 @@ const Settings = {
     const counts = Vue.computed(() => { const n = {}; for (const t of S.B.tasks) n[t.column] = (n[t.column] || 0) + 1; return n; });
     const count = id => counts.value[id] || 0;
     const nextId = Vue.computed(() => `${(f.settings.prefix || 'KB').toUpperCase()}-${Math.max(0, ...S.B.tasks.map(t => +t.id.split('-').pop() || 0)) + 1}`);
+    // with AGENT_KANBAN_TOKEN set, agents must send it; the snippets read it from the env, the board never sees it
     const snippets = Vue.computed(() => [
-      ['Claude Code (run inside the repo)', `claude mcp add --transport http kanban "${location.origin}/mcp?agent=claude&project=${S.proj}"`],
-      ['Codex: ~/.codex/config.toml', `[mcp_servers.kanban]\nurl = "${location.origin}/mcp?agent=codex&project=${S.proj}"`],
-      ['Any other agent (pi, opencode, …)', `${location.origin}/mcp?agent=<name>&project=${S.proj}`],
+      ['Claude Code (run inside the repo)', `claude mcp add --transport http kanban "${location.origin}/mcp?agent=claude&project=${S.proj}"` + (S.auth ? ' --header "Authorization: Bearer $AGENT_KANBAN_TOKEN"' : '')],
+      ['Codex: ~/.codex/config.toml', `[mcp_servers.kanban]\nurl = "${location.origin}/mcp?agent=codex&project=${S.proj}"` + (S.auth ? '\nbearer_token_env_var = "AGENT_KANBAN_TOKEN"' : '')],
+      ['Any other agent (pi, opencode, …)', `${location.origin}/mcp?agent=<name>&project=${S.proj}` + (S.auth ? '\nheader  Authorization: Bearer <AGENT_KANBAN_TOKEN>' : '')],
+      ['UTCP manual (same tools over plain HTTP)', `${location.origin}/utcp?agent=<name>&project=${S.proj}`],
       ['Sync the kanban skill (teaches agents the workflow)', 'agent-kanban skill sync'],
     ]);
     const saveSettings = () => later('settings', () => save('save_settings', clone(f.settings)));
