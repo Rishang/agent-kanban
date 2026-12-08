@@ -37,6 +37,19 @@ func withToken(token string, next http.Handler) http.Handler {
 	})
 }
 
+// noCrossSite refuses requests from other sites' pages. Serving /mcp or the manual adds the agent
+// as a member even on a GET, which CrossOriginProtection lets through (an <img src=".../utcp?agent=x">).
+// Browsers send Sec-Fetch-Site; agents and UTCP clients don't, so they pass.
+func noCrossSite(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if sfs := r.Header.Get("Sec-Fetch-Site"); sfs != "" && sfs != "same-origin" && sfs != "none" {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // session connects an in-process client to srv, so UTCP calls run the exact MCP tool code.
 // ponytail: one MCP handshake per HTTP request, cheap in-memory; pool sessions if it ever shows in a profile.
 func session(ctx context.Context, srv *mcp.Server) (*mcp.ClientSession, error) {
