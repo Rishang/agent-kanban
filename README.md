@@ -79,7 +79,8 @@ client = await UtcpClient.create(config={"manual_call_templates": [{
 await client.call_tool("kanban.create_task", {"body": {"title": "Fix login"}})
 ```
 
-A tool's arguments go under `body` and are sent as the JSON body. Results come back as text, and a tool error is an HTTP 400 with the message.
+A tool's arguments go under `body` and are sent as the JSON body; arguments passed outside `body` are rejected with a 400 that says so.
+A tool without arguments is called with `{}`. Results come back as text, and a tool error is an HTTP 400 with the message.
 
 With [auth](#agent-auth) on, the manual declares it as `Bearer ${TOKEN}`, which the client fills from its own variables,
 namespaced by the manual name (`kanban_TOKEN` for a manual named `kanban`). Add the same auth to the manual call template so discovery passes too:
@@ -101,6 +102,13 @@ Set `AGENT_KANBAN_TOKEN` (env or `~/.config/kanban/.env`) and `/mcp` and `/utcp`
 ```sh
 claude mcp add --transport http kanban "http://127.0.0.1:7777/mcp?agent=claude&project=my-app" \
   --header "Authorization: Bearer $AGENT_KANBAN_TOKEN"
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.kanban]
+url = "http://127.0.0.1:7777/mcp?agent=codex&project=my-app"
+bearer_token_env_var = "AGENT_KANBAN_TOKEN"
 ```
 
 Settings → MCP & skill shows the connect commands with the header when auth is on.
