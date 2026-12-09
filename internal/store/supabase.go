@@ -65,9 +65,21 @@ func mirrorSink(mode string) *supabaseSink {
 		})
 		return nil
 	}
-	return &supabaseSink{u, k, cmp.Or(os.Getenv("AGENT_KANBAN_SUPABASE_TABLE"), "kanban_plans"),
+	c := &supabaseSink{u, k, cmp.Or(os.Getenv("AGENT_KANBAN_SUPABASE_TABLE"), "kanban_plans"),
 		cmp.Or(os.Getenv("AGENT_KANBAN_SUPABASE_TICKETS_TABLE"), "kanban_tickets")}
+	if c.plans == c.tickets {
+		unsetOnce.Do(func() {
+			log.Printf("storage %s: plans and tickets both use table %s; set AGENT_KANBAN_SUPABASE_TICKETS_TABLE to another table; not mirrored", mode, c.plans)
+		})
+		return nil
+	}
+	return c
 }
+
+// mirrorRetry is how long a table whose send failed (no such table, wrong key, offline) is left alone: changes
+// meanwhile don't try it, and a run after mirrorRetry sends it in full, so a missing table costs one full send
+// and one log line a minute, not one per write, and the last change before a quiet spell still arrives.
+const mirrorRetry = time.Minute
 
 func (s *Store) projectName() string {
 	var name string
@@ -79,29 +91,39 @@ func (s *Store) planRow(name string, t Task) planRow {
 	return planRow{s.pid, t.ID, name, t.Title, t.Plan, t.PlanFormat, t.PlanStatus, t.PlanVersion, t.PlanApproved, time.UnixMilli(cmp.Or(t.PlanUpdated, t.Updated)).UTC()}
 }
 
-// mirrorRows is what the mirror should hold for the project now: table → task id → row as JSON.
+// mirrorRows is what the mirror should hold for the project now: table → task id → row as JSON. A table that
+// can't be read is left out and err says why, so a ticket that fails to render doesn't hold back the plans.
 func (s *Store) mirrorRows(sink *supabaseSink) (map[string]map[string]string, error) {
-	tasks, err := s.Tasks()
-	if err != nil {
-		return nil, err
-	}
-	files, err := renderTickets(s.db, s.pid)
+	tasks, err := getTasks(s.db, s.pid, false)
 	if err != nil {
 		return nil, err
 	}
 	name := s.projectName()
-	plans, tickets := map[string]string{}, map[string]string{}
+	plans, latest := map[string]string{}, map[string]int64{} // latest: a ticket's newest change, its sub-tasks' included
 	for _, t := range tasks {
 		if t.Plan != "" {
 			b, _ := json.Marshal(s.planRow(name, t))
 			plans[t.ID] = string(b)
 		}
+		latest[t.ID] = max(latest[t.ID], t.Updated, t.PlanUpdated)
+		if t.Parent != "" {
+			latest[t.Parent] = max(latest[t.Parent], t.Updated)
+		}
+	}
+	rows := map[string]map[string]string{sink.plans: plans}
+	files, err := renderTickets(s.db, s.pid)
+	if err != nil {
+		return rows, err
+	}
+	tickets := map[string]string{}
+	for _, t := range tasks {
 		if f, ok := files[t.ID+".yml"]; ok {
-			b, _ := json.Marshal(ticketRow{s.pid, t.ID, name, t.Title, string(f), time.UnixMilli(t.Updated).UTC()})
+			b, _ := json.Marshal(ticketRow{s.pid, t.ID, name, t.Title, string(f), time.UnixMilli(latest[t.ID]).UTC()})
 			tickets[t.ID] = string(b)
 		}
 	}
-	return map[string]map[string]string{sink.plans: plans, sink.tickets: tickets}, nil
+	rows[sink.tickets] = tickets
+	return rows, nil
 }
 
 // mirror brings the Supabase mirror in line with project pid's plans and open tickets, in the background; reconcile
@@ -109,7 +131,7 @@ func (s *Store) mirrorRows(sink *supabaseSink) (map[string]map[string]string, er
 // and a delete for tasks that lost theirs (no plan any more; ticket done, closed or gone). Its first run in a process,
 // or the first after the mirror was switched on, sends every row and removes the project's other rows. Runs are
 // serialised and read the board when they start, so the last run sends the latest state. Failures are logged and
-// the next run sends that table again in full.
+// the next run after mirrorRetry sends that table again in full.
 // ponytail: a goroutine and a settings read per write even with the mirror off; check first if writes get hot.
 func (d *DB) mirror(pid string) {
 	go func() {
@@ -117,7 +139,7 @@ func (d *DB) mirror(pid string) {
 		s.mirrorMu.Lock()
 		defer s.mirrorMu.Unlock()
 		if s.mirrored == nil {
-			s.mirrored = map[string]map[string]string{}
+			s.mirrored, s.mirrorFailed = map[string]map[string]string{}, map[string]time.Time{}
 		}
 		st, err := getSettings(s.db, s.pid)
 		if err != nil {
@@ -125,23 +147,33 @@ func (d *DB) mirror(pid string) {
 		}
 		sink := mirrorSink(st.Storage)
 		if sink == nil {
-			maps.DeleteFunc(s.mirrored, func(k string, _ map[string]string) bool { return strings.HasPrefix(k, s.pid+"/") }) // off: switching it on again sends everything
+			// off: switching it on again sends everything, at once
+			ours := func(k string, _ map[string]string) bool { return strings.HasPrefix(k, s.pid+"/") }
+			maps.DeleteFunc(s.mirrored, ours)
+			maps.DeleteFunc(s.mirrorFailed, func(k string, _ time.Time) bool { return ours(k, nil) })
 			return
 		}
-		rows, err := s.mirrorRows(sink)
-		if err != nil {
-			log.Printf("mirror (%s): %v", s.pid, err)
-			return
-		}
+		rows, rowsErr := s.mirrorRows(sink)
 		for _, table := range []string{sink.plans, sink.tickets} {
 			key := s.pid + "/" + table
+			if time.Since(s.mirrorFailed[key]) < mirrorRetry {
+				continue // the run scheduled at its failure sends it
+			}
 			sent, known := s.mirrored[key]
-			if err := sink.sync(table, s.pid, sent, known, rows[table]); err != nil {
-				log.Printf("mirror %s (%s): %v", table, s.pid, err)
+			now, ok := rows[table]
+			err := rowsErr
+			if ok {
+				err = sink.sync(table, s.pid, sent, known, now)
+			}
+			if err != nil {
+				log.Printf("mirror %s (%s): %v (retried in %s)", table, s.pid, err, mirrorRetry)
 				delete(s.mirrored, key)
+				s.mirrorFailed[key] = time.Now()
+				time.AfterFunc(mirrorRetry, func() { d.mirror(pid) }) // ponytail: one timer per failure; a closed DB makes the run a no-op
 				continue
 			}
-			s.mirrored[key] = rows[table]
+			s.mirrored[key] = now
+			delete(s.mirrorFailed, key)
 		}
 	}()
 }

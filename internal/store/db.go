@@ -37,8 +37,9 @@ type DB struct {
 	seen    map[string]int64
 	planMod map[string]string // linked plan file → mtime+size RefreshPlans last read (guarded by stMu)
 
-	mirrorMu sync.Mutex                   // serialises mirror runs; guards mirrored
-	mirrored map[string]map[string]string // project/table → task → row (JSON) last sent to the mirror
+	mirrorMu     sync.Mutex                   // serialises mirror runs; guards mirrored and mirrorFailed
+	mirrored     map[string]map[string]string // project/table → task → row (JSON) last sent to the mirror
+	mirrorFailed map[string]time.Time         // project/table → when its last send failed (retried after mirrorRetry)
 }
 
 type Project struct {

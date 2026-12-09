@@ -2,11 +2,13 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -138,17 +140,81 @@ func TestSupabaseMirror(t *testing.T) {
 	prune("re-enable prune")
 }
 
-// Settings saved before plans and tickets shared one Storage choice keep their mode.
+// Settings saved before plans and tickets shared one Storage choice (or by such a build on a synced machine) keep
+// a mode that deletes nothing, and saving writes the old settings back for those builds.
 func TestLegacyStorage(t *testing.T) {
 	for raw, want := range map[string]string{
-		`{"planStorage":"supabase","ticketStorage":"files"}`: StorageSupabase,
+		`{"planStorage":"supabase","ticketStorage":"files"}`: StorageFiles,
+		`{"planStorage":"supabase"}`:                         StorageSupabase,
 		`{"ticketStorage":"files"}`:                          StorageFiles,
-		`{"storage":"files","planStorage":"supabase"}`:       StorageFiles,
+		`{"storage":"supabase","planStorage":"files"}`:       StorageSupabase,
+		`{"storage":"","planStorage":"supabase"}`:            "", // picking SQLite in the UI, which echoes the old keys back
 		`{"prefix":"KB"}`:                                    "",
 	} {
 		var st Settings
 		if err := json.Unmarshal([]byte(raw), &st); err != nil || st.Storage != want {
 			t.Errorf("%s: storage %q (%v), want %q", raw, st.Storage, err, want)
 		}
+	}
+	for mode, want := range map[string][3]string{ // storage, planStorage, ticketStorage
+		StorageFiles:    {"files", "files", "files"},
+		StorageSupabase: {"supabase", "supabase", ""},
+		"":              {"", "", ""},
+	} {
+		b, _ := json.Marshal(Settings{Storage: mode})
+		var got struct{ Storage, PlanStorage, TicketStorage string }
+		json.Unmarshal(b, &got)
+		if g := [3]string{got.Storage, got.PlanStorage, got.TicketStorage}; g != want {
+			t.Errorf("%q saves as %s, want %q", mode, b, want)
+		}
+	}
+}
+
+// A table that fails (here: the tickets table was never created) is retried after mirrorRetry, not on every
+// write, and the plans keep flowing meanwhile.
+func TestSupabaseMissingTable(t *testing.T) {
+	var mu sync.Mutex
+	hits := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		hits[r.Method+" "+r.URL.Path]++
+		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "kanban_plans") { // runs may batch plans: count rows
+			var rows []planRow
+			b, _ := io.ReadAll(r.Body)
+			json.Unmarshal(b, &rows)
+			hits["plan rows"] += len(rows)
+		}
+		if strings.HasPrefix(r.URL.Path, "/rest/v1/kanban_tickets") {
+			http.Error(w, `{"message":"relation does not exist"}`, 404)
+		} else if r.Method == "GET" {
+			w.Write([]byte(`[]`))
+		}
+	}))
+	defer srv.Close()
+	t.Setenv("AGENT_KANBAN_SUPABASE_URL", srv.URL)
+	t.Setenv("AGENT_KANBAN_SUPABASE_KEY", "secret")
+	db, err := Open(filepath.Join(t.TempDir(), "k.db"), "me", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, _ := db.AddProject("Missing", "")
+	s, _ := db.Project(p.ID)
+	st, _ := getSettings(db.db, s.pid)
+	st.Storage = StorageSupabase
+	s.SaveSettings("me", st)
+	for i := range 3 {
+		task, _ := s.CreateTask("me", "ui", TaskInput{Title: fmt.Sprint("t", i)})
+		s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# Plan")})
+	}
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	if n := hits["GET /rest/v1/kanban_tickets"] + hits["POST /rest/v1/kanban_tickets"]; n != 1 {
+		t.Errorf("missing tickets table tried %d times, want once per %s", n, mirrorRetry)
+	}
+	if n := hits["plan rows"]; n != 3 {
+		t.Errorf("%d plan rows sent, want 3 (each new plan once)", n)
 	}
 }

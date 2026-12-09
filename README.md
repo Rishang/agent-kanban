@@ -297,8 +297,12 @@ truth; the mirror is one-way, so edits in Supabase don't come back. It is per pr
    `AGENT_KANBAN_SUPABASE_KEY=<service_role or secret key>` (optionally `AGENT_KANBAN_SUPABASE_TABLE`, default `kanban_plans`, and `AGENT_KANBAN_SUPABASE_TICKETS_TABLE`,
    default `kanban_tickets`).
 
-Failures (wrong key, missing table, offline) are logged by the server and retried in full on the next change to the board.
+Failures (wrong key, missing table, offline) are logged by the server, and that table is sent again in full a minute later.
 Storage is one choice per project, so it replaces the project-files option while it is on.
+
+Projects set up before plans and tickets shared one setting keep a mode that deletes nothing: Project files if
+either plans or tickets were kept as files, otherwise the old plan choice. Settings are also saved in the old form,
+so older builds on synced machines keep the same mode.
 
 ### Tickets as YAML files
 

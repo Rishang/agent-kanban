@@ -1,7 +1,6 @@
 package store
 
 import (
-	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -29,28 +28,55 @@ type Settings struct {
 	DefaultCol      string          `json:"defaultCol"`
 	DefaultAssignee string          `json:"defaultAssignee"`
 	ArchiveDays     int             `json:"archiveDays"`
-	Storage         string          `json:"storage,omitempty"` // where plans and tickets live besides the board's database: "", StorageFiles or StorageSupabase
-	Me              string          `json:"me"`                // per process (OS user), never stored: synced machines differ
+	Storage         string          `json:"storage"` // where plans and tickets live besides the board's database: "", StorageFiles or StorageSupabase
+	Me              string          `json:"me"`      // per process (OS user), never stored: synced machines differ
 	Perms           map[string]bool `json:"perms"`
 }
 
-// UnmarshalJSON reads settings saved before plans and tickets shared one Storage choice
-// (planStorage, ticketStorage): the plan choice wins, it was the only one with Supabase.
+// legacyStorage is the storage choice as builds before Storage saved it, as two settings.
+type legacyStorage struct {
+	Plan   string `json:"planStorage,omitempty"`
+	Ticket string `json:"ticketStorage,omitempty"`
+}
+
+// UnmarshalJSON reads settings saved before plans and tickets shared one Storage choice, or by such a build
+// on a synced machine (it drops `storage` when it saves). Files wins if either asked for it: it only adds
+// files to the repo, where picking SQLite or Supabase would delete the generated ticket files.
 func (st *Settings) UnmarshalJSON(b []byte) error {
 	type plain Settings
 	var v struct {
 		plain
-		Plan   string `json:"planStorage"`
-		Ticket string `json:"ticketStorage"`
+		legacyStorage
+		Storage *string `json:"storage"` // nil: not saved by a build with Storage (an explicit "" is SQLite)
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
 	}
 	*st = Settings(v.plain)
-	if st.Storage == "" {
-		st.Storage = cmp.Or(v.Plan, v.Ticket)
+	if v.Storage != nil {
+		st.Storage = *v.Storage
+	} else {
+		if v.Plan == StorageFiles || v.Ticket == StorageFiles {
+			st.Storage = StorageFiles
+		} else {
+			st.Storage = v.Plan
+		}
 	}
 	return nil
+}
+
+// MarshalJSON also writes the two old settings, so builds before Storage on synced machines keep the same mode.
+// ponytail: drop legacyStorage once every synced machine runs a build with Storage.
+func (st Settings) MarshalJSON() ([]byte, error) {
+	type plain Settings
+	old := legacyStorage{Plan: st.Storage}
+	if st.Storage == StorageFiles {
+		old.Ticket = StorageFiles
+	}
+	return json.Marshal(struct {
+		plain
+		legacyStorage
+	}{plain(st), old})
 }
 
 type Column struct {
