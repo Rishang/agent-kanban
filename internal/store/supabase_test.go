@@ -168,6 +168,30 @@ func TestLegacyStorage(t *testing.T) {
 			t.Errorf("%q saves as %s, want %q", mode, b, want)
 		}
 	}
+
+	// Saving other settings from the UI (which need not echo the old keys) keeps an older build's two choices.
+	db, err := Open(filepath.Join(t.TempDir(), "k.db"), "me", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, _ := db.AddProject("Old", "")
+	s, _ := db.Project(p.ID)
+	putMeta(db.db, "settings:"+p.ID, json.RawMessage(`{"prefix":"KB","planStorage":"supabase","ticketStorage":"files"}`))
+	if st, _ := getSettings(db.db, p.ID); !st.oldMixed || st.Storage != StorageFiles {
+		t.Fatalf("mixed old settings: %+v", st)
+	}
+	s.SaveSettings("me", Settings{Prefix: "NEW", Storage: StorageFiles})
+	var raw string
+	db.db.QueryRow(`SELECT value FROM meta WHERE key=?`, "settings:"+p.ID).Scan(&raw)
+	var got struct{ PlanStorage, TicketStorage string }
+	json.Unmarshal([]byte(raw), &got)
+	if got.PlanStorage != StorageSupabase || got.TicketStorage != StorageFiles {
+		t.Errorf("save rewrote old builds' choices: %s", raw)
+	}
+	if st, _ := getSettings(db.db, p.ID); st.oldMixed {
+		t.Error("still warns after a new build saved the settings")
+	}
 }
 
 // A table that fails (here: the tickets table was never created) is retried after mirrorRetry, not on every

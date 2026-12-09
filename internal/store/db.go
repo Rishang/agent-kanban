@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"net/url"
 	"regexp"
@@ -123,7 +124,19 @@ func Open(path, me string, sc *SyncConfig) (*DB, error) {
 		d.db.Close()
 		return nil, err
 	}
+	d.warnMixedStorage()
 	return d, nil
+}
+
+// warnMixedStorage logs projects whose old settings mirrored plans to Supabase but kept tickets as files:
+// they now use Project files for both, so plans stop mirroring and get .mdx files in the repo.
+func (d *DB) warnMixedStorage() {
+	ps, _ := d.Projects()
+	for _, p := range ps {
+		if st, err := getSettings(d.db, p.ID); err == nil && st.oldMixed {
+			log.Printf("project %s: plans were mirrored to Supabase and tickets kept as files; both now use Project files and plans stop mirroring. Pick Supabase in Settings to keep the mirror", p.Name)
+		}
+	}
 }
 
 // migrate upgrades databases created by older versions. Each step is idempotent.

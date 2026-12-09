@@ -31,6 +31,9 @@ type Settings struct {
 	Storage         string          `json:"storage"` // where plans and tickets live besides the board's database: "", StorageFiles or StorageSupabase
 	Me              string          `json:"me"`      // per process (OS user), never stored: synced machines differ
 	Perms           map[string]bool `json:"perms"`
+
+	legacy   legacyStorage // as read, written back while Storage still matches it (see MarshalJSON)
+	oldMixed bool          // saved by an older build with plans on Supabase and tickets as files; loaded as Files
 }
 
 // legacyStorage is the storage choice as builds before Storage saved it, as two settings.
@@ -53,25 +56,33 @@ func (st *Settings) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	*st = Settings(v.plain)
+	st.legacy = v.legacyStorage
 	if v.Storage != nil {
 		st.Storage = *v.Storage
 	} else {
-		if v.Plan == StorageFiles || v.Ticket == StorageFiles {
-			st.Storage = StorageFiles
-		} else {
-			st.Storage = v.Plan
-		}
+		st.Storage = v.fromLegacy()
+		st.oldMixed = v.Plan == StorageSupabase && v.Ticket == StorageFiles
 	}
 	return nil
+}
+
+func (l legacyStorage) fromLegacy() string {
+	if l.Plan == StorageFiles || l.Ticket == StorageFiles {
+		return StorageFiles
+	}
+	return l.Plan
 }
 
 // MarshalJSON also writes the two old settings, so builds before Storage on synced machines keep the same mode.
 // ponytail: drop legacyStorage once every synced machine runs a build with Storage.
 func (st Settings) MarshalJSON() ([]byte, error) {
 	type plain Settings
-	old := legacyStorage{Plan: st.Storage}
-	if st.Storage == StorageFiles {
-		old.Ticket = StorageFiles
+	old := st.legacy // unchanged since read: older builds keep their two separate choices
+	if old.fromLegacy() != st.Storage {
+		old = legacyStorage{Plan: st.Storage}
+		if st.Storage == StorageFiles {
+			old.Ticket = StorageFiles
+		}
 	}
 	return json.Marshal(struct {
 		plain
@@ -1123,6 +1134,9 @@ func (s *Store) SaveSettings(who string, st Settings) error {
 		}
 		if st.Storage != StorageFiles && st.Storage != StorageSupabase {
 			st.Storage = ""
+		}
+		if old, err := getSettings(tx, s.pid); err == nil && old.Storage == st.Storage {
+			st.legacy = old.legacy // the UI may not send the old keys back
 		}
 		if name := strings.TrimSpace(st.Board); name != "" {
 			if _, err := tx.Exec(`UPDATE projects SET name=? WHERE id=?`, name, s.pid); err != nil {
