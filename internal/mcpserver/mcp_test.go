@@ -181,34 +181,3 @@ func TestPlanCommentsText(t *testing.T) {
 		t.Fatal("no comments should add nothing")
 	}
 }
-
-func TestCheckDiagram(t *testing.T) {
-	good := []string{
-		"flowchart LR\n  A[ticket] --> B{files on?}\n  B -->|yes| D[\"write id.yml\"]:::new\n  classDef new stroke-dasharray: 4 3",
-		"sequenceDiagram\n  U->>B: approve\n  Note over B: ok",
-		"stateDiagram-v2\n  [*] --> a\n  a --> [*]",
-		"erDiagram\n  TASKS ||--o{ COMMENTS : has\n  TASKS {\n    text id PK\n  }",
-		"classDiagram\n  class A {\n    +Save() error\n  }",
-		"mindmap\n  root((Harness))\n    Events\n      Alerts\n    Agents",
-		// subgraphs group nodes; they don't count toward the 15-node limit
-		"flowchart LR\n  subgraph S1[\"stateless\"]\n    A1 --> A2 --> A3 --> A4 --> A5 --> A6 --> A7\n  end\n  subgraph S2[\"stateful\"]\n    B1 --> B2 --> B3 --> B4 --> B5 --> B6 --> B7\n  end\n  A7 --> B1",
-	}
-	for _, g := range good {
-		if p := checkDiagram(g); len(p) > 0 {
-			t.Errorf("%q flagged: %v", g, p)
-		}
-	}
-	for src, want := range map[string]string{
-		"pie\n  a: 1":                             "not a diagram type",
-		"flowchart\n  A --> B":                    "direction",
-		"flowchart LR\n  A[write (id)] --> B":     "quote labels",
-		"flowchart LR\n  A[\"x] --> B":            "unbalanced quote",
-		"%%{init: {}}%%\nflowchart LR\n  A --> B": "init",
-		"erDiagram\n  A ||--o{ B has":             "relation",
-		"erDiagram\n  A {\n    text id PK":        "unbalanced",
-	} {
-		if p := strings.Join(checkDiagram(src), "|"); !strings.Contains(p, want) {
-			t.Errorf("%q: want %q in %q", src, want, p)
-		}
-	}
-}

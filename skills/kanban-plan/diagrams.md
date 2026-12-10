@@ -31,7 +31,7 @@ Anything else (phases, trade-offs, numbers, choices with their rejected options)
 - Leave styling to the board: no `%%{init}%%` themes or colours. The board colours nodes and entities itself, in light and dark.
 - Quote labels that contain punctuation: `A["write id.yml"]`, `B{"still open?"}`.
 
-Before `set_plan`, run `validate_diagram source=<mermaid>` (or `id=<task>` once the plan is attached) and fix what it flags. It is a lint, not a full mermaid parse.
+`set_plan` lints every mermaid block. A diagram that won't render (unquoted punctuation in a label, unbalanced quotes or braces, a bad ER relation, an unknown type) gets the plan refused with what to fix; style points from this page come back as advice with the saved version. Fix both. It is a lint, not a full mermaid parse. (A release that still has a `validate_diagram` tool doesn't check in `set_plan`: run that tool on each diagram first.)
 
 ## Examples
 
@@ -121,7 +121,7 @@ mindmap
       Board copy
 ```
 
-Plain words only in a mindmap: no brackets, quotes or colons in a node, and no more than three levels. A board older than this guide still renders a mindmap, but its `validate_diagram` reports "not a diagram type" for it; ignore that one message.
+Plain words only in a mindmap: no brackets, quotes or colons in a node, and no more than three levels.
 
 **Class** (types and interfaces)
 

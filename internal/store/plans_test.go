@@ -153,3 +153,28 @@ func TestPlanRemoveKeepsVersion(t *testing.T) {
 		t.Fatalf("re-added plan should continue at v3, unapproved: v%d %s approved=%d", got.PlanVersion, got.PlanStatus, got.PlanApproved)
 	}
 }
+
+func TestSetPlanRejectsBadDiagrams(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "k.db"), "me", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	p, _ := db.AddProject("D", "")
+	s, _ := db.Project(p.ID)
+	task, _ := s.CreateTask("me", "ui", TaskInput{Title: "x"})
+	bad := "# Plan\n\n```mermaid\nflowchart LR\n  A[write (id)] --> B\n```\n"
+	if _, err := s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: &bad}); err == nil || !strings.Contains(err.Error(), "quote labels") {
+		t.Fatalf("bad diagram accepted: %v", err)
+	}
+	if got, _ := s.Task(task.ID); got.Plan != "" {
+		t.Fatal("rejected plan was saved")
+	}
+	if _, err := s.SetPlan("me", "ui", PlanInput{ID: task.ID, Body: &bad}); err != nil { // a human's edit is not blocked
+		t.Fatal(err)
+	}
+	good := "# Plan\n\n```mermaid\nflowchart LR\n  A --> B\n```\n"
+	if _, err := s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: &good}); err != nil {
+		t.Fatal(err)
+	}
+}
