@@ -23,7 +23,6 @@ import (
 
 	"github.com/Rishang/agent-kanban/internal/api"
 	"github.com/Rishang/agent-kanban/internal/mcpserver"
-	"github.com/Rishang/agent-kanban/internal/skill"
 	"github.com/Rishang/agent-kanban/internal/store"
 	"github.com/Rishang/agent-kanban/web"
 )
@@ -36,7 +35,8 @@ Usage:
   agent-kanban [serve] [--addr 127.0.0.1:7777] [--db FILE]
       Start the server and register the current project (git root, or this folder).
       If a server is already running, just register the project with it.
-  agent-kanban skill sync [--global] [--dir DIR]... [--url URL]
+  agent-kanban watch --agent NAME [--project ID] [--task KB-12,...] [--addr ADDR]
+      Print one line per board comment that @mentions NAME or @agent (for Claude Code's Monitor tool, pi or opencode).
   agent-kanban version
 
 Everything lives in the config folder ($AGENT_KANBAN_CONFIG_PATH, default ~/.config/kanban):
@@ -71,6 +71,8 @@ func main() {
 		err = serve(args)
 	case "skill":
 		err = syncSkill(args)
+	case "watch":
+		err = watch(args)
 	case "version":
 		fmt.Println(version)
 	default:
@@ -272,41 +274,8 @@ func syncConfig(st Settings) (*store.SyncConfig, error) {
 	return &store.SyncConfig{URL: u, Token: tok, Interval: every}, nil
 }
 
-func syncSkill(args []string) error {
-	if len(args) == 0 || args[0] != "sync" {
-		return errors.New("usage: agent-kanban skill sync [--global] [--dir DIR]... [--url URL]")
-	}
-	fs := flag.NewFlagSet("skill sync", flag.ExitOnError)
-	var dirs []string
-	global := fs.Bool("global", false, "sync into your user skills (~/.claude/skills, ~/.codex/skills) instead of the current project")
-	fs.Func("dir", "skills root to write into (repeatable); overrides the default", func(v string) error { dirs = append(dirs, v); return nil })
-	src := fs.String("url", skill.DefaultURL, "where to download kanban/SKILL.md from (https); the kanban-plan skill is fetched from the same folder")
-	fs.Parse(args[1:])
-	files, skipped, err := skill.FetchAll(context.Background(), *src)
-	if err != nil {
-		return err
-	}
-	for _, e := range skipped {
-		fmt.Fprintln(os.Stderr, "warning:", e)
-	}
-	if len(dirs) == 0 {
-		base, err := os.Getwd() // ponytail: cwd is the project root; no git-root lookup
-		if *global {
-			base, err = os.UserHomeDir()
-		}
-		if err != nil {
-			return err
-		}
-		dirs = append(dirs, filepath.Join(base, ".claude", "skills"))
-		if _, err := os.Stat(filepath.Join(base, ".codex")); err == nil {
-			dirs = append(dirs, filepath.Join(base, ".codex", "skills"))
-		}
-	}
-	paths, err := skill.Install(files, dirs...)
-	for _, p := range paths {
-		fmt.Println("installed", p)
-	}
-	return err
+func syncSkill([]string) error {
+	return errors.New("skills are installed with: npx skills add Rishang/agent-kanban")
 }
 
 // currentUser is the member name the web UI acts as.

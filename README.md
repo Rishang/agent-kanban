@@ -39,10 +39,12 @@ Both scripts download the release archive, verify its SHA-256 against `checksums
 
 ```sh
 cd ~/code/my-app && agent-kanban # board at http://127.0.0.1:7777/#my-app
-agent-kanban skill sync          # downloads the kanban and kanban-plan skills for Claude Code / Codex into this project (--global: for all projects)
+npx skills add Rishang/agent-kanban   # installs the kanban and kanban-plan skills for Claude Code, Codex, opencode, pi and other agents (-g: for all projects)
 ```
 
-The skills are not built into the binary. `skill sync` fetches [`skills/kanban/SKILL.md`](skills/kanban/SKILL.md) and the [`kanban-plan`](skills/kanban-plan/) skill with its reference files from the `main` branch, so it needs an internet connection and picks up skill updates without a new release. Re-run it to update. Use `--url` to pin a tag or point at a mirror (HTTPS only).
+The skills are not built into the binary. [`npx skills`](https://github.com/vercel-labs/skills) installs [`skills/kanban`](skills/kanban/SKILL.md) and [`skills/kanban-plan`](skills/kanban-plan/) from this repository's `main` branch into each agent's skills folder, so skill updates need no new release; `npx skills update` picks them up.
+
+**@mentions:** a board comment with `@<agent>` or `@agent` can start a turn in the agent's session. In Claude Code the kanban skill has the agent run `agent-kanban watch` with its Monitor tool. For pi and opencode, install the extension once: copy [`extensions/pi/kanban-watch.ts`](extensions/pi/kanban-watch.ts) to `~/.pi/agent/extensions/`, or [`extensions/opencode/kanban-watch.js`](extensions/opencode/kanban-watch.js) to `~/.config/opencode/plugins/`.
 The skill on `main` stays compatible with released binaries: guidance for newer tools is conditional, so agents on an older release skip what their server doesn't have.
 
 Connect an agent (inside the repo):
@@ -361,10 +363,9 @@ The server listens on loopback only, rejects foreign `Host` headers and non-JSON
 
 ### Editing the skill
 
-Every released binary syncs `skills/kanban/SKILL.md` from `main`, so a skill edit reaches users of older releases too:
+`npx skills` installs `skills/` from `main`, so a skill edit reaches users of older releases too:
 
 - Make guidance for a new tool or permission conditional, with a fallback: "If your tools include `close_task` and `get_board` lists `+close`, …; otherwise …". Agents can see their own tool list.
 - Don't remove or rename guidance for a tool that a release still ships.
 - Refer to permissions and column roles as `get_board` reports them, not as a fixed list.
-- `kanban-plan` and its reference files sync the same way, from binaries that list them in `extras` (`internal/skill/skill.go`). A new reference file needs a line there and a release; until then keep what every plan needs in `SKILL.md`.
 - Before merging, compare the tools and permissions the skill names with the oldest supported release's `tools/list` and `get_board`.

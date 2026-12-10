@@ -233,6 +233,10 @@ type Event struct {
 	Action string `json:"action"`
 	TaskID string `json:"taskId,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// Live-only (SSE), not stored in events: a new comment's id and full text.
+	CommentID int64  `json:"commentId,omitempty"`
+	Text      string `json:"text,omitempty"`
+	Quote     string `json:"quote,omitempty"` // the plan passage a comment is anchored to
 }
 
 type Board struct {
@@ -1032,7 +1036,7 @@ func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err err
 		if c.ID, err = s.insertComment(tx, in.ID, c); err != nil {
 			return Event{}, err
 		}
-		return Event{Action: "commented on", TaskID: in.ID}, s.touchTask(tx, in.ID)
+		return Event{Action: "commented on", TaskID: in.ID, CommentID: c.ID, Text: in.Text, Quote: c.Quote}, s.touchTask(tx, in.ID)
 	})
 	return
 }

@@ -1829,7 +1829,7 @@ const Settings = {
       ['Codex: ~/.codex/config.toml', `[mcp_servers.kanban]\nurl = "${location.origin}/mcp?agent=codex&project=${S.proj}"` + (S.auth ? '\nbearer_token_env_var = "AGENT_KANBAN_TOKEN"' : '')],
       ['Any other agent (pi, opencode, …)', `${location.origin}/mcp?agent=<name>&project=${S.proj}` + (S.auth ? '\nheader  Authorization: Bearer <AGENT_KANBAN_TOKEN>' : '')],
       ['UTCP manual (same tools over plain HTTP)', `${location.origin}/utcp?agent=<name>&project=${S.proj}`],
-      ['Sync the kanban skill (teaches agents the workflow)', 'agent-kanban skill sync'],
+      ['Install the kanban skills (teach agents the workflow; any agent)', 'npx skills add Rishang/agent-kanban'],
     ]);
     const saveSettings = () => later('settings', () => save('save_settings', clone(f.settings)));
     // Storage changes what the board writes into the repo or Supabase: confirm, or put the select back.
