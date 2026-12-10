@@ -44,7 +44,8 @@ npx skills add Rishang/agent-kanban   # installs the kanban and kanban-plan skil
 
 The skills are not built into the binary. [`npx skills`](https://github.com/vercel-labs/skills) installs [`skills/kanban`](skills/kanban/SKILL.md) and [`skills/kanban-plan`](skills/kanban-plan/) from this repository's `main` branch into each agent's skills folder, so skill updates need no new release; `npx skills update` picks them up.
 
-**@mentions:** a board comment with `@<agent>` or `@agent` can start a turn in the agent's session. In Claude Code the kanban skill has the agent run `agent-kanban watch` with its Monitor tool. For pi and opencode, install the extension once: copy [`extensions/pi/kanban-watch.ts`](extensions/pi/kanban-watch.ts) to `~/.pi/agent/extensions/`, or [`extensions/opencode/kanban-watch.js`](extensions/opencode/kanban-watch.js) to `~/.config/opencode/plugins/`.
+**@mentions:** write `@claude` (or `@agent`) in a board comment and the agent answers it. See [@mentions](#mentions).
+
 The skill on `main` stays compatible with released binaries: guidance for newer tools is conditional, so agents on an older release skip what their server doesn't have.
 
 Connect an agent (inside the repo):
@@ -222,6 +223,26 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
 
 The database keeps every plan and ticket in all three modes, so sync, export and the board always work. Each ticket
 file (and Supabase ticket row) also carries its plan's status, version and approved version.
+
+## @mentions
+
+A board comment that mentions `@<agent>` or `@agent` (any case), on a task or on a highlighted plan passage, starts a turn in that agent's session: it reads the task, does what the comment asks and replies in the thread. Plain comments trigger nothing; ask the agent in chat to read them. Only humans' comments trigger, so agents can't wake each other.
+
+```sh
+agent-kanban watch --agent claude [--project ID] [--task KB-12,...]
+# KB-12 #41 (project my-app) rishang on "quoted passage": @claude please check
+```
+
+`watch` follows the board's event stream and prints one line per mention. `--project` defaults to the project of the current folder. After a reconnect it catches up from the boards, so a mention written while the server was down still arrives.
+
+| Agent | Setup |
+|---|---|
+| Claude Code | None: the kanban skill has the agent run `watch` with its Monitor tool |
+| pi | Copy [`extensions/pi/kanban-watch.ts`](extensions/pi/kanban-watch.ts) to `~/.pi/agent/extensions/` |
+| opencode | Copy [`extensions/opencode/kanban-watch.js`](extensions/opencode/kanban-watch.js) to `~/.config/opencode/plugins/` |
+| Others (Codex, …) | Nothing wakes them; ask them to read comments |
+
+The extensions watch as `pi` / `opencode`; set `AGENT_KANBAN_AGENT` to use another name.
 
 ## Configuration
 
