@@ -256,7 +256,7 @@ type Board struct {
 // Inputs shared by the web API and MCP tools.
 type TaskInput struct {
 	Title       string   `json:"title" jsonschema:"short task title"`
-	Column      string   `json:"column,omitempty" jsonschema:"column id from get_board; defaults to the board's default column"`
+	Column      string   `json:"column,omitempty" jsonschema:"column id or name from get_board; defaults to the board's default column"`
 	Description string   `json:"description,omitempty" jsonschema:"markdown body"`
 	Priority    string   `json:"priority,omitempty" jsonschema:"one of urgent, high, medium, low (default medium)"`
 	Assignee    string   `json:"assignee,omitempty" jsonschema:"member name from get_board"`
@@ -270,7 +270,7 @@ type TaskInput struct {
 
 type TaskPatch struct {
 	ID          string    `json:"id" jsonschema:"task id, e.g. KB-12"`
-	Title       *string   `json:"title,omitempty"`
+	Title       *string   `json:"title,omitempty" jsonschema:"short task title"`
 	Description *string   `json:"description,omitempty" jsonschema:"markdown body (replaces the old one)"`
 	Priority    *string   `json:"priority,omitempty" jsonschema:"urgent, high, medium or low"`
 	Assignee    *string   `json:"assignee,omitempty" jsonschema:"member name, or empty string to unassign"`
@@ -284,7 +284,7 @@ type TaskPatch struct {
 
 type MoveInput struct {
 	ID     string `json:"id" jsonschema:"task id"`
-	Column string `json:"column" jsonschema:"target column id"`
+	Column string `json:"column" jsonschema:"target column id or name"`
 	Before string `json:"before,omitempty" jsonschema:"place before this task id; omit to append at the bottom"`
 }
 

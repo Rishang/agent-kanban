@@ -26,7 +26,7 @@ type PlanInput struct {
 	Body   *string `json:"body,omitempty" jsonschema:"the plan as markdown, MDX or a standalone HTML page instead of path (replaces the old one; empty string removes the plan)"`
 	Status string  `json:"status,omitempty" jsonschema:"draft, awaiting, implemented, implemented-deviations or superseded (approved is set by a human on the board)"`
 	// Version is the plan version the reviewer was shown; the board sends it so Approve can't sign off a newer, unseen version.
-	Version int `json:"version,omitempty" jsonschema:"-"`
+	Version int `json:"version,omitempty" jsonschema:"leave out: the board sends the version a human reviewed"`
 }
 
 var (
