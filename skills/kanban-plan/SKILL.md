@@ -17,7 +17,7 @@ For a feature, refactor, migration or any change the user would want to see befo
 3. **Ask for review:** give the user the task url and a three-line summary (goal, approach, biggest risk). Don't paste the plan. A human approves it on the board (Approve button) or edits it there; you can't set `approved`.
 4. **Wait.** Build nothing until `get_plan` says `approved`. If the user replies in chat, call `get_plan` again: they may have edited it, set it back to `draft`, answered in a comment (`get_task`), or commented on passages of the plan. If they approve in chat but the status isn't `approved`, ask them to click Approve. While you wait, start the task's comment watch where your harness and release support it (kanban skill, **@mentions wake you**) if it isn't running: a reviewer's `@<you>` comment, on the task or on a plan passage, then wakes you to answer or revise without the user returning to chat.
 5. **Revise** by editing the file (and, on the board mode, `set_plan path=` again). Any content change is a new version and waits for approval again. Before your first revision read [revising.md](revising.md): from version 2 the plan needs a `## Changelog` line per version, and `get_plan` may list reviewers' comments on passages that each need a reply.
-6. **Build** from the approved plan; its steps can become checklist items or sub-tasks. When the code forces a departure, add a row to the plan's deviation log and right away call `set_plan id path=… status=implemented-deviations`: a build status sent with the change keeps the approval instead of asking for it again.
+6. **Build** from the approved plan. First turn its `Breakdown:` line into board items, only now that the steps are final, so no unwanted sub-tasks are made: one sub-task per listed step (`create_task parent=<task> title=<step title>`, its description the step's text), and the other steps as checklist items (`update_progress add`). Create nothing for the breakdown before approval. If a later approved version changes the steps, close, rename or add sub-tasks to match. When the code forces a departure, add a row to the plan's deviation log and right away call `set_plan id path=… status=implemented-deviations`: a build status sent with the change keeps the approval instead of asking for it again.
 7. **Finish:** `set_plan id status=implemented` (or `implemented-deviations`), then `finish_task`. A never-approved plan can't be marked implemented: ask for approval first. Mark a plan that was replaced `superseded`.
 
 If `set_plan` says the file changed in the repo, re-read the file and redo your edit.
@@ -76,6 +76,11 @@ Get … so that …
 <Step id="S1" size="S" title="Imperative step title">What changes, files, and how to verify it.</Step>
 <Step id="S2" size="M" title="…">…</Step>
 </Steps>
+
+<!-- A step is a sub-task when it ships on its own (own PR or commit), another agent or person could take it
+     or run it in parallel, it spans sessions, or it has its own acceptance check worth a Review. Otherwise it is
+     a checklist item: an ordered part of one change shipped together. Three or fewer small steps: checklist. -->
+Breakdown: checklist (one PR) | sub-tasks S1, S3 (ship separately); checklist S2
 
 ## File change map
 | File | Change | Step |
