@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Rishang/agent-kanban/internal/validators"
 )
 
 // PlanStatuses is a plan's lifecycle, from the html-plan-report skill:
@@ -80,6 +82,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			return Event{}, err
 		}
 		files := st.Storage == StorageFiles
+		linked := t.PlanPath
 		if in.Path != "" {
 			if in.Body != nil {
 				return Event{}, errors.New("give path or body, not both")
@@ -127,6 +130,16 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 					if fb, _ := ParsePlan(cur); fb != old {
 						return Event{}, fmt.Errorf("%s changed in the repo since the board last read it; reload to see it, then edit again", t.PlanPath)
 					}
+				}
+			}
+			// An agent's plan must not hold diagrams that won't render. Unchanged text is checked too when no status is
+			// sent: in files mode the board may already have read the agent's edit, and set_plan path= is how it hears.
+			if via == "mcp" && (changed || in.Status == "") && !IsHTMLPlan(body) {
+				if p, _ := validators.DiagramProblems(body); p != "" { // ponytail: heuristic lint, not mermaid's parser
+					if files && t.PlanPath != "" {
+						return Event{}, errors.New("the plan's mermaid diagrams won't render; the board may already show this text from the file. Fix the file, then set_plan again:" + p)
+					}
+					return Event{}, errors.New("the plan's mermaid diagrams won't render; nothing was saved. Fix them, then set_plan again:" + p)
 				}
 			}
 			if changed {
@@ -178,7 +191,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			t.PlanPath = newPlanPath(t) // files mode: a plan without a file gets one
 		}
 		statusChanged := status != t.PlanStatus
-		if !changed && !statusChanged && in.Path == "" {
+		if !changed && !statusChanged && (in.Path == "" || t.PlanPath == linked) {
 			return Event{}, nil // nothing to do: no event
 		}
 		t.PlanStatus, t.Updated = status, time.Now().UnixMilli()
