@@ -638,7 +638,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 	}
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_tasks", Annotations: ro,
-		Description: "List tasks, one line each, in board order. Filters: column (id or name), assignee (me / none / name), label, q (text). Use get_task for the description and comments."},
+		Description: "List tasks, one line each, in board order. Filters: column (id or name), assignee (me / none / name), label, q (text). Human-only tasks are left out (the count is reported). Use get_task for the description and comments."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, any, error) {
 			out, err := listTasks(in, false)
 			if err != nil {
@@ -659,7 +659,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "next_task", Annotations: ro,
 		Description: "Suggest what to work on next: your own in-progress task if you have one, otherwise the most urgent unassigned task in the todo column " +
-			"(priority, then due date, then board order). Returns the reason and a few alternatives. Follow with start_task."},
+			"(priority, then due date, then board order), skipping human-only tasks and parents with open sub-tasks. Returns the reason and a few alternatives. Follow with start_task."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -680,7 +680,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return text(out), nil, nil
 		})
 
-	mcp.AddTool(srv, &mcp.Tool{Name: "get_task", Annotations: ro, Description: "Full task: description (markdown), checklist and comments. id accepts 12 or KB-12."},
+	mcp.AddTool(srv, &mcp.Tool{Name: "get_task", Annotations: ro, Description: "Full task: description (markdown), checklist, sub-tasks and comments (with ids for reply_to). id accepts 12 or KB-12."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -1005,7 +1005,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "finish_task",
 		Description: "Hand finished work back: posts your summary (what changed, how it was verified), sets the PR link, and moves the task to review " +
-			"(or to the done column when done=true and you have the finish permission)."},
+			"(or to the done column when done=true and you have the finish permission). Refuses a parent while any sub-task is open."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in FinishInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -1122,8 +1122,8 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return text(out), nil, nil
 		})
 
-	mcp.AddTool(srv, &mcp.Tool{Name: "get_plan", Annotations: ro, Description: "A task's implementation plan (markdown) with its status and version. " +
-		"Build only when the status is approved: a human approves plans on the board."},
+	mcp.AddTool(srv, &mcp.Tool{Name: "get_plan", Annotations: ro, Description: "A task's implementation plan (markdown) with its status and version, and reviewers' open comments on its passages " +
+		"(answer each with add_comment reply_to). Build only when the status is approved: a human approves plans on the board."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -1156,7 +1156,9 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_plan",
 		Description: "Attach or revise a task's implementation plan, or change its status. A plan is markdown/MDX (mermaid and code blocks render on the board) " +
 			"or an html-plan-report page (.plan/<task>.plan.html; shown as a page). Pass path to the file in the project (preferred) or body. A new or changed plan becomes a new version with status awaiting: " +
-			"a human reviews and approves it on the board; check get_plan before building. Front matter status: is honoured. Needs the edit permission."},
+			"a human reviews and approves it on the board; check get_plan before building. implemented needs exactly the approved version; " +
+			"when the build departs from it, send the deviation-log edit with status=implemented-deviations in the same call to keep the approval. " +
+			"Front matter status: draft, awaiting or superseded is honoured. Needs the edit permission."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in store.PlanInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {

@@ -11,12 +11,18 @@ Boards for every project live in one local database served by `agent-kanban`; yo
 
 For any non-trivial coding work, keep the board in step with what you are doing. Four calls cover it:
 
+```
+next_task ─► start_task ─► update_progress … ─► finish_task ─► Review ──human──► Done
+                    │                                   └─ done=true, or no review column (needs +finish) ─► Done
+                    └── shouldn't be done ─► close_task reason ─► Closed
+```
+
 1. **`next_task`** (or `my_tasks` when resuming): what to work on and why. If the user asks for work that has no task yet, create it first.
 2. **`start_task id note`**: assigns you, moves it to in progress, posts your note (a sentence or two on how you will approach it) as a comment. Call it *before* you start coding.
 3. **`update_progress id done note add`**: tick checklist items (by index or text), add new ones, post a short note on decisions or blockers.
 4. **`finish_task id summary link`**: what changed and how it was verified, plus the PR link; the task goes to review for a human. Use `done: true` only if `get_board` lists `+finish` under permissions.
 
-A task that should not be done at all (duplicate, obsolete, out of scope, won't fix) is **closed**, not finished. If your tools include `close_task` and `get_board` lists `+close`, call `close_task id reason`: it posts the reason and moves the task to the closed column (`role=closed`). Otherwise add a comment with your reasoning and leave the decision to a human; don't move it to done. Done and closed tasks both count as no longer open.
+Close, don't finish, a task that shouldn't be done (duplicate, obsolete, out of scope, won't fix): `close_task id reason` if you have it and `get_board` lists `+close`; otherwise comment your reasoning and leave it to a human. Done and closed both count as no longer open.
 
 **Sub-tasks** (if `create_task` accepts `parent`): break a larger task into sub-tasks one level deep with `parent: KB-20`; a sub-task can't have its own. `list_tasks` marks sub-tasks `↳KB-20` and parents `{sub-tasks 1/4}`, and `get_task` lists them. Work on the sub-tasks, not the parent: `next_task` skips a parent while any sub-task is open, and you can't finish it until they are all done or closed.
 
