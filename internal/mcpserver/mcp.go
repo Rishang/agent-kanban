@@ -1178,11 +1178,11 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return text("Removed the plan of " + t.ID + " · " + link + t.ID), nil, nil
 			}
 			out := fmt.Sprintf("Plan of %s is v%d %s · %s", t.ID, t.PlanVersion, t.PlanStatus, link+t.ID)
-			if _, w := validators.DiagramProblems(t.Plan); w != "" && !store.IsHTMLPlan(t.Plan) {
-				out += "\nDiagram advice (diagrams.md; fix in the next revision):" + w
-			}
 			if t.PlanPath != "" {
 				out += " · file " + t.PlanPath + " (kept in sync: edit it and the board gets a new version)"
+			}
+			if _, w := validators.DiagramProblems(t.Plan); w != "" && !store.IsHTMLPlan(t.Plan) {
+				out += "\nDiagram advice (diagrams.md; fix in the next revision):" + w
 			}
 			return text(out), nil, nil
 		})

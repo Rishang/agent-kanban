@@ -136,7 +136,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			// sent: in files mode the board may already have read the agent's edit, and set_plan path= is how it hears.
 			if via == "mcp" && (changed || in.Status == "") && !IsHTMLPlan(body) {
 				if p, _ := validators.DiagramProblems(body); p != "" { // ponytail: heuristic lint, not mermaid's parser
-					if files && t.PlanPath != "" {
+					if files && linked != "" {
 						return Event{}, errors.New("the plan's mermaid diagrams won't render; the board may already show this text from the file. Fix the file, then set_plan again:" + p)
 					}
 					return Event{}, errors.New("the plan's mermaid diagrams won't render; nothing was saved. Fix them, then set_plan again:" + p)

@@ -17,7 +17,7 @@ var (
 	flowLabelRe = regexp.MustCompile(`\w(?:\[\(|\(\[|\(\(\(|\(\(|\[\[|\{\{|\[|\(|\{)(.*?)(?:\)\]|\]\)|\)\)\)|\)\)|\]\]|\}\}|\]|\)|\})`)
 	erRelRe     = regexp.MustCompile(`^\s*\w+\s+[|}o]{1,2}(?:--|\.\.)[|{o]{1,2}\s+\w+\s*:\s*\S`)
 	guideTypes  = []string{"flowchart", "graph", "sequenceDiagram", "stateDiagram-v2", "stateDiagram", "erDiagram", "classDiagram", "mindmap"}
-	otherTypes  = []string{"gantt", "pie", "timeline", "gitGraph", "journey", "quadrantChart", "requirementDiagram", "C4", "sankey", "xychart", "block", "packet", "architecture", "kanban", "radar", "treemap"}
+	otherTypes  = []string{"gantt", "pie", "timeline", "gitGraph", "journey", "quadrantChart", "requirementDiagram", "C4", "zenuml", "sankey", "xychart", "block", "packet", "architecture", "kanban", "radar", "treemap"}
 	flowDirRe   = regexp.MustCompile(`^(?:flowchart|graph)\s+(?:TB|TD|BT|LR|RL)\b`)
 )
 
@@ -60,8 +60,11 @@ func CheckDiagram(src string) (errs, warns []string) {
 	for i, l := range lines[1:] {
 		n := i + 2
 		if strings.Count(l, `"`)%2 == 1 {
-			bad("line %d: unbalanced quote: %s", n, l)
-			continue
+			if kind == "flowchart" || kind == "graph" || kind == "classDiagram" { // a stray quote breaks these parsers only
+				bad("line %d: unbalanced quote: %s", n, l)
+				continue
+			}
+			warn("line %d: unbalanced quote: %s", n, l)
 		}
 		switch kind {
 		case "flowchart", "graph":

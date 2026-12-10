@@ -39,6 +39,8 @@ func TestCheckDiagram(t *testing.T) {
 		"graph TD\n  A --> B":                     "instead of graph",
 		"%%{init: {}}%%\nflowchart LR\n  A --> B": "init",
 		"pie\n  \"a\": 1":                         "outside",
+		"zenuml\n  A.b()":                         "outside",
+		"sequenceDiagram\n  A->>B: 5\" screen":    "unbalanced quote",
 	} {
 		if e, w := CheckDiagram(src); len(e) > 0 || !strings.Contains(strings.Join(w, "|"), want) {
 			t.Errorf("%q: want only warning %q, got %q %q", src, want, e, w)
