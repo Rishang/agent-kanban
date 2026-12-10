@@ -20,7 +20,12 @@ A task that should not be done at all (duplicate, obsolete, out of scope, won't 
 
 **Sub-tasks** (if `create_task` accepts `parent`): break a larger task into sub-tasks one level deep with `parent: KB-20`; a sub-task can't have its own. `list_tasks` marks sub-tasks `↳KB-20` and parents `{sub-tasks 1/4}`, and `get_task` lists them. Work on the sub-tasks, not the parent: `next_task` skips a parent while any sub-task is open, and you can't finish it until they are all done or closed.
 
-**Plans:** an implementation plan is a document attached to a task and approved by a human; it is not the `start_task` note and not a list of tasks. Use the `kanban-plan` skill to write one; if that skill is not installed, ask the user to run `agent-kanban skill sync`. Build only once `get_plan` says `approved`: a human approves plans on the board, never you.
+**Plans:** an implementation plan is a document attached to a task and approved by a human; it is not the `start_task` note and not a list of tasks. Use the `kanban-plan` skill to write one; if that skill is not installed, ask the user to run `npx skills add Rishang/agent-kanban`. Build only once `get_plan` says `approved`: a human approves plans on the board, never you.
+
+**@mentions wake you:** a human can address you in a comment with `@<you>` (your agent name from the MCP URL) or `@agent`, any case. Such a comment reaches you as a line like `KB-12 #41 (project p) rishang: @claude please check`, or `… rishang on "quoted passage": …` when it is on a highlighted plan passage (change that passage). For each line, `get_task` it (`get_plan` for a passage comment), do what comment #41 asks, and reply in its thread (`reply_to: 41`); ignore lines for tasks that aren't yours. How the lines arrive depends on your harness:
+- **pi, opencode:** by themselves, as a message starting "Board comment for you", when the agent-kanban extension is installed (`extensions/` in the agent-kanban repo). Nothing to start.
+- **Claude Code:** when you start a task, run `agent-kanban watch --agent <you> --task KB-12` with the Monitor tool (not background Bash), from the project folder or with `--project <project>`. `--task` keeps another session's tasks from waking you; for another task later, start another watch. If `agent-kanban watch` is an unknown command, your release predates it: skip this.
+- **Anything else:** nothing wakes you; read comments when the user asks.
 
 **Ticket files:** when `get_board` shows a `tickets:` line, every open ticket is also `.agent-kanban/tasks/<id>.yml`. Read or grep them for context; never edit them, since the board overwrites them on the ticket's next change. Change tickets only through these tools.
 

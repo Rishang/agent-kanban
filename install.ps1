@@ -107,7 +107,7 @@ function Install-AgentKanban {
     }
     if (($env:Path -split ';') -notcontains $installDir) { $env:Path = "$env:Path;$installDir" }
 
-    Info "Next: cd your-project; $Binary   (then: $Binary skill sync)"
+    Info "Next: cd your-project; $Binary   (then: npx skills add Rishang/agent-kanban)"
 }
 
 Install-AgentKanban

@@ -151,4 +151,4 @@ case ":${PATH}:" in
     printf '     Add it with:  export PATH="%s:$PATH"\n' "$INSTALL_DIR"
     ;;
 esac
-info "Next: cd your-project && ${BINARY}   (then: ${BINARY} skill sync)"
+info "Next: cd your-project && ${BINARY}   (then: npx skills add Rishang/agent-kanban)"

@@ -39,10 +39,13 @@ Both scripts download the release archive, verify its SHA-256 against `checksums
 
 ```sh
 cd ~/code/my-app && agent-kanban # board at http://127.0.0.1:7777/#my-app
-agent-kanban skill sync          # downloads the kanban and kanban-plan skills for Claude Code / Codex into this project (--global: for all projects)
+npx skills add Rishang/agent-kanban   # installs the kanban and kanban-plan skills for Claude Code, Codex, opencode, pi and other agents (-g: for all projects)
 ```
 
-The skills are not built into the binary. `skill sync` fetches [`skills/kanban/SKILL.md`](skills/kanban/SKILL.md) and the [`kanban-plan`](skills/kanban-plan/) skill with its reference files from the `main` branch, so it needs an internet connection and picks up skill updates without a new release. Re-run it to update. Use `--url` to pin a tag or point at a mirror (HTTPS only).
+The skills are not built into the binary. [`npx skills`](https://github.com/vercel-labs/skills) installs [`skills/kanban`](skills/kanban/SKILL.md) and [`skills/kanban-plan`](skills/kanban-plan/) from this repository's `main` branch into each agent's skills folder, so skill updates need no new release; `npx skills update` picks them up.
+
+**@mentions:** write `@claude` (or `@agent`) in a board comment and the agent answers it. See [@mentions](#mentions).
+
 The skill on `main` stays compatible with released binaries: guidance for newer tools is conditional, so agents on an older release skip what their server doesn't have.
 
 Connect an agent (inside the repo):
@@ -125,6 +128,7 @@ so it is not a guard against untrusted code on this machine.
 | ⚡ | **Live** | Every change streams to open browsers over SSE; Activity shows who did what, via UI or MCP |
 | 🗂️ | **Rich tasks** | Priorities, labels, assignees, due dates, checklists, comments, links, WIP limits |
 | 📋 | **Plans** | Agents attach an implementation plan (MDX or an html-plan-report page) to a task; you review, edit and **Approve** it on the board before any code is written. Kept in the database, or (Settings → Storage) as specs in `.agent-kanban/plans/` synced both ways |
+| 💬 | **@mentions** | Comment `@claude` or `@agent` on a task or a plan passage and that agent's session (Claude Code, pi, opencode) answers in the thread |
 | 📝 | **Markdown** | Sanitized GitHub-flavoured markdown with highlighted code, mermaid diagrams and SVG |
 | 🔎 | **Search** | Every project at once, ranked, with filters like `is:open @claude #bug prio:high` (`is:done`, `is:closed`) |
 | 📁 | **Multi-project** | Each repo is a project in one shared database; task URLs like `/#my-app/KB-12` |
@@ -152,6 +156,20 @@ Drag cards between columns with WIP limits. Open one for markdown, syntax-highli
 Run `agent-kanban` in a repo and it joins the board, named after the git root. Switch projects in one click.
 
 ![Switching between projects](.github/images/projects.gif)
+
+### 📝 Review the plan before any code
+
+The agent attaches its plan to the task. Highlight any passage, ask `@claude` about it, and the agent answers in
+the thread. Approve on the board when it's right. See [Plans](#plans).
+
+![Highlight a plan passage, ask @claude about it, and the agent replies in the thread](.github/images/plan.gif)
+
+### 💬 @mention an agent, it answers
+
+Write `@claude` (or `@agent`) in a task comment and the agent's session picks it up, does the work and replies in
+the thread. Plain comments stay quiet. See [@mentions](#mentions).
+
+![A plain comment, then an @claude comment that the agent answers in the thread](.github/images/mentions.gif)
 
 ### 🎨 Make it yours, and set the rules
 
@@ -220,6 +238,26 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
 
 The database keeps every plan and ticket in all three modes, so sync, export and the board always work. Each ticket
 file (and Supabase ticket row) also carries its plan's status, version and approved version.
+
+## @mentions
+
+A board comment that mentions `@<agent>` or `@agent` (any case), on a task or on a highlighted plan passage, starts a turn in that agent's session: it reads the task, does what the comment asks and replies in the thread. Plain comments trigger nothing; ask the agent in chat to read them. Only humans' comments trigger, so agents can't wake each other. With [sync](#sync-across-machines-optional), comments written on the other machines trigger too, so share a synced board only with people you'd let instruct your agents.
+
+```sh
+agent-kanban watch --agent claude [--project ID] [--task KB-12,...]
+# KB-12 #41 (project my-app) rishang on "quoted passage": @claude please check
+```
+
+`watch` follows the board's event stream and prints one line per mention. `--project` defaults to the project of the current folder. After a reconnect it catches up from the boards, so a mention written while the server was down still arrives.
+
+| Agent | Setup |
+|---|---|
+| Claude Code | None: the kanban skill has the agent run `watch` with its Monitor tool |
+| pi | Copy [`extensions/pi/kanban-watch.ts`](extensions/pi/kanban-watch.ts) to `~/.pi/agent/extensions/` |
+| opencode | Copy [`extensions/opencode/kanban-watch.js`](extensions/opencode/kanban-watch.js) to `~/.config/opencode/plugins/` |
+| Others (Codex, …) | Nothing wakes them; ask them to read comments |
+
+The extensions watch as `pi` / `opencode`; set `AGENT_KANBAN_AGENT` to use another name.
 
 ## Configuration
 
@@ -361,10 +399,9 @@ The server listens on loopback only, rejects foreign `Host` headers and non-JSON
 
 ### Editing the skill
 
-Every released binary syncs `skills/kanban/SKILL.md` from `main`, so a skill edit reaches users of older releases too:
+`npx skills` installs `skills/` from `main`, so a skill edit reaches users of older releases too:
 
 - Make guidance for a new tool or permission conditional, with a fallback: "If your tools include `close_task` and `get_board` lists `+close`, …; otherwise …". Agents can see their own tool list.
 - Don't remove or rename guidance for a tool that a release still ships.
 - Refer to permissions and column roles as `get_board` reports them, not as a fixed list.
-- `kanban-plan` and its reference files sync the same way, from binaries that list them in `extras` (`internal/skill/skill.go`). A new reference file needs a line there and a release; until then keep what every plan needs in `SKILL.md`.
 - Before merging, compare the tools and permissions the skill names with the oldest supported release's `tools/list` and `get_board`.
