@@ -288,8 +288,7 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .md img { max-width: 100%; border-radius: 8px; }
 .md .svgview, .md .mermaid { background: var(--col); border: 1px solid var(--border); border-radius: 8px; padding: 14px 14px 40px; margin: 0 0 .9em; overflow-x: auto; text-align: center; position: relative; }
 .md .svgview img { max-height: 480px; border-radius: 0; }
-.md > svg, .md p > svg { max-width: 100%; height: auto; }
-.md .mermaid svg { max-width: 100%; height: auto; }
+.md > svg, .md p > svg, .md .mermaid svg { max-width: 100%; height: auto; }
 .md .mermaid.mermaid-err { text-align: left; white-space: pre-wrap; font: 13px/1.6 var(--mono); color: var(--muted); border-color: var(--p-urgent); }
 /* expand a diagram: a ⤢ button on each mermaid/svg block opens it full screen with zoom and pan */
 .dg-expand { position: absolute; bottom: 8px; right: 8px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px;
@@ -522,7 +521,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
 .pc-pop .comment { margin-bottom: 10px; }
 .pc-pop .comment .avatar { width: 22px; height: 22px; font-size: 10px; }
 .pc-pop .bubble { padding: 7px 10px; }
-.pc-pop textarea, .pc-reply textarea { width: 100%; min-height: 64px; resize: vertical; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; box-sizing: border-box; }
+.pc-pop textarea, .pc-reply textarea { width: 100%; min-height: 64px; resize: vertical; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; }
 .pc-pop textarea:focus, .pc-reply textarea:focus { outline: none; border-color: var(--accent); }
 .pc-pop .row, .pc-reply .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .pc-pop .hint, .pc-reply .hint { margin-right: auto; font-size: 11.5px; color: var(--muted); }
@@ -557,7 +556,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
 .plan-del > summary::-webkit-details-marker { display: none; }
 .plan-del-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 280px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 6px;
   box-shadow: 0 8px 24px light-dark(rgba(16,24,40,.14), rgba(0,0,0,.5)); }
-.plan-del-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 7px; padding: 8px 10px; font: inherit; font-size: 13px; color: var(--text); cursor: pointer; }
+.plan-del-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 7px; padding: 8px 10px; font-size: 13px; color: var(--text); cursor: pointer; }
 .plan-del-menu button:hover { background: var(--hover); }
 .plan-del-menu button.danger { color: var(--p-urgent); }
 .plan-del-menu small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
@@ -1085,7 +1084,7 @@ const kids = Vue.computed(() => {
   return m;
 });
 const subsOf = id => kids.value[id] || [];
-const isTop = t => !t.parent || !S.B.tasks.some(x => x.id === t.parent);
+const isTop = t => !t.parent || !byId(t.parent);
 const finished = t => t.column === doneCol()?.id || S.B.columns.some(c => c.role === 'closed' && c.id === t.column);
 const randColor = () => '#' + (Math.random() * 0xffffff | 0).toString(16).padStart(6, '0');
 // Generic glyphs (not brand logos) for members; Member.icon overrides the name-based default.
@@ -1230,10 +1229,8 @@ const CommentBubble = {
     <slot /><div class="md" v-md="c.text"></div></div></div>`,
 };
 // v-md: sanitized markdown + mermaid/svg/highlight, re-rendered only when the text changes (rethemeMd: theme).
-const vMd = {
-  mounted(el, b) { el._md = b.value; renderMd(el, b.value); },
-  updated(el, b) { if (el._md !== b.value) { el._md = b.value; renderMd(el, b.value); } },
-};
+const setMd = (el, b) => { if (el._md !== b.value) { el._md = b.value; renderMd(el, b.value); } };
+const vMd = { mounted: setMd, updated: setMd };
 const shared = { install(app) {
   Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
   app.config.compilerOptions.isCustomElement = tag => tag === 'selectedcontent'; // native element of the customizable select
@@ -1284,7 +1281,7 @@ const Projects = {
 
 // ---------- Command palette: search every project ----------
 const FILTERS = ['is:open', 'is:done', 'is:closed', 'is:human', 'is:agent', 'is:overdue', '@', 'label:', 'col:', 'prio:', 'project:'];
-const openPalette = () => S.palOpen ? document.querySelector('#palette input')?.focus() : S.palOpen = true;
+const openPalette = () => S.palOpen ? $('#palette input')?.focus() : S.palOpen = true;
 function closePalette() { S.palOpen = false; if (document.activeElement?.closest('#palette')) document.activeElement.blur(); } // else shortcuts land in the hidden input
 const hl = (text, words) => {
   if (!words.length) return esc(text);
@@ -1347,7 +1344,6 @@ function connect() {
 const pending = {};
 function later(key, fn, ms = 500) { clearTimeout(pending[key]?.t); pending[key] = { fn, t: setTimeout(() => { delete pending[key]; fn(); }, ms) }; }
 function flush(key) { const p = pending[key]; if (p) { clearTimeout(p.t); delete pending[key]; p.fn(); } }
-const typingIn = el => el.contains(document.activeElement) && !!document.activeElement.closest('input, textarea, select');
 // An open customizable-select picker owns its keys (arrows, typeahead, Esc). Older browsers don't know :open.
 const pickerOpen = e => { try { return !!e.target.closest?.('select')?.matches(':open'); } catch { return false; } };
 
@@ -1513,7 +1509,7 @@ function addExpand(box) {
   if (box.querySelector(':scope > .dg-expand')) return;
   const b = document.createElement('button');
   b.className = 'dg-expand'; b.type = 'button'; b.title = 'Expand diagram'; b.setAttribute('aria-label', 'Expand diagram');
-  b.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>';
+  b.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS.expand}</svg>`;
   b.onclick = e => { e.stopPropagation(); openDiagram(box); };
   // clicking the diagram itself opens it too, unless the click ends a text selection
   box.addEventListener('click', e => { if (e.target !== b && !b.contains(e.target) && !String(getSelection())) { e.stopPropagation(); openDiagram(box); } });
@@ -1778,8 +1774,8 @@ const Drawer = {
       const id = t.value.id; closeTask();
       await api('delete_task', { id }).catch(() => {}); load();
     }
-    return { member, t, title, desc, editingDesc, ckText, cmText, labelText, copied, titleEl, descEl, done, freeLabels,
-      colName, closeTask, patch, onTitle, endTitle, cancelTitle, editDesc, onDesc, finishDesc, onDescClick, onKey,
+    return { t, title, desc, editingDesc, ckText, cmText, labelText, copied, titleEl, descEl, done, freeLabels,
+      closeTask, patch, onTitle, endTitle, cancelTitle, editDesc, onDesc, finishDesc, onDescClick, onKey,
       toggleCheck, removeCheck, addCheck, addLabel, sendComment, move, setHuman, copyLink, toggleWide, wide, deleteTask,
       subs, parentTask, parentOpts, subText, addSub, editingPlan, planEl, setPlan, editPlan, finishPlan, grow, openPlan };
   },
@@ -1811,10 +1807,9 @@ const Settings = {
   setup() {
     const f = Vue.reactive({ settings: null, columns: [], members: [], labels: [] });
     const sync = () => Object.assign(f, clone({ settings: S.B.settings, columns: S.B.columns, members: S.B.members, labels: S.B.labels }));
-    const quiet = () => !typingIn($('#settings')) && !Object.keys(pending).length;
+    const quiet = () => !document.activeElement?.closest('#settings :is(input, textarea, select)') && !Object.keys(pending).length;
     Vue.watch(() => S.settingsOpen, open => open && sync());           // opened
     Vue.watch(() => S.B, () => S.settingsOpen && quiet() && sync()); // live update
-    const refresh = async () => { await load(); sync(); };
     const NAV = [['s-general', 'General'], ['s-columns', 'Columns'], ['s-appearance', 'Appearance'], ['s-labels', 'Labels'],
       ['s-members', 'Members & agents'], ['s-mcp', 'MCP & skill'], ['s-data', 'Data']];
     const navOn = Vue.ref('s-general'), mainEl = Vue.ref(null), copied = Vue.ref(-1), newLabel = Vue.ref(''), newMember = Vue.ref('');
@@ -1847,7 +1842,7 @@ const Settings = {
     const saveMembers = () => later('members', () => save('save_members', clone(f.members)));
     const saveLabels = () => later('labels', () => save('save_labels', clone(f.labels)));
     const setHeader = () => S.B.settings.board = f.settings.board;
-    const act = async fn => { try { await fn(); } catch { /* toast already shown */ } await refresh(); };
+    const act = async fn => { try { await fn(); } catch { /* toast already shown */ } await load(); sync(); };
     const moveCol = (i, d) => act(() => { const c = clone(f.columns); [c[i], c[i + d]] = [c[i + d], c[i]]; return api('save_columns', c); });
     const delCol = i => act(() => api('save_columns', without(clone(f.columns), i)));
     const setRole = i => { const r = f.columns[i].role; if (r) f.columns.forEach((c, j) => { if (j !== i && c.role === r) c.role = ''; }); saveCols(); }; // one done, one closed
@@ -2000,18 +1995,33 @@ const Plans = {
         if (el._key !== key) return; // another plan opened meanwhile
         renderHtml(el, htmlPlan(page));
       } else { el._md = planMdx(x.plan); renderMd(el, el._md); }
+      restoreTo = readHash().split('/')[3] || null; // #project/plans/KB-1/<heading>: scroll back there once rendered
       bodyEl.value && (bodyEl.value.scrollTop = 0);
       toc.value = heads().map(h => h.textContent); active.value = 0;
     }, { immediate: true });
     // Headings by position, not by id: a theme switch re-renders the plan and would drop injected ids.
     const heads = () => [...(artEl.value?.querySelectorAll('h1, h2') || [])];
     const jump = i => heads()[i]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    function spy() {
+    const slug = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+    let restoreTo = null;
+    function restore() {
+      if (!bodyEl.value?.offsetParent) return; // still hidden (v-show): retried when the view opens
+      const h = restoreTo === 'comments' ? secEl.value : restoreTo && heads().find(h => slug(h.textContent) === restoreTo);
+      restoreTo = null; h?.scrollIntoView({ block: 'start' });
+    }
+    Vue.watch(() => S.view, v => v === 'plans' && Vue.nextTick(restore));
+    function spy() { // scrolling the plan also hides the Comment button
+      sel.value = null;
       const top = bodyEl.value?.getBoundingClientRect().top ?? 0;
       let at = 0;
       heads().forEach((h, i) => { if (h.getBoundingClientRect().top - top < 80) at = i; });
       if (secEl.value && secEl.value.getBoundingClientRect().top - top < 80) at = toc.value.length; // the Comments section
       active.value = at;
+      // keep the section in the URL, so a reload lands back on it
+      if (restoreTo || !cur.value) return;
+      const sec = bodyEl.value.scrollTop < 10 ? '' : at < toc.value.length ? slug(toc.value[at]) : 'comments';
+      const parts = [S.proj, 'plans', cur.value.id, ...(sec ? [sec] : [])];
+      if (readHash() !== parts.join('/')) history.replaceState(null, '', hashOf(...parts));
     }
     const setPlan = status => save('set_plan', { id: cur.value.id, version: cur.value.planVersion, status });
     // Delete menu: the plan only (the task stays), or the whole task.
@@ -2044,6 +2054,7 @@ const Plans = {
     function applyMarks() {
       const el = artEl.value;
       if (!el) return;
+      restore();
       unmarkPassages(el);
       for (const c of pcs.value) if (!c.resolved || showResolved.value) markPassage(el, c, 'pc' + (c.resolved ? ' done' : ''));
       const open = new Set(openPcs.value.map(c => c.id));
@@ -2088,23 +2099,16 @@ const Plans = {
     const jumpComments = () => secEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     const replyFor = Vue.ref(null), replyDraft = Vue.ref(''), replyText = Vue.ref([]); // replyText: v-for ref, the one open box
     const startReply = c => { replyFor.value = c.id; replyDraft.value = ''; Vue.nextTick(() => replyText.value[0]?.focus()); };
-    async function sendInline(c) {
-      const text = replyDraft.value.trim();
-      if (!text) return;
-      try { await api('add_comment', { id: cur.value.id, text, reply_to: c.id }); } catch { return; }
-      replyFor.value = null; load();
-    }
-    async function sendNew() {
+    // Post a plan comment; once it lands run done() and reload (a failure already showed a toast).
+    const postPc = (body, done) => api('add_comment', { id: cur.value.id, ...body }).then(() => { done(); load(); }, () => {});
+    function sendInline(c) { const text = replyDraft.value.trim(); if (text) postPc({ text, reply_to: c.id }, () => replyFor.value = null); }
+    function sendNew() {
       const text = popDraft.value.trim(), p = pop.value;
-      if (!text || !p) return;
-      try { await api('add_comment', { id: cur.value.id, text, anchor: p.anchor }); } catch { return; }
-      pop.value = null; getSelection().removeAllRanges(); load();
+      if (text && p) postPc({ text, anchor: p.anchor }, () => { pop.value = null; getSelection().removeAllRanges(); });
     }
-    async function sendReply() {
+    function sendReply() {
       const text = popDraft.value.trim(), c = popC.value;
-      if (!text || !c) return;
-      try { await api('add_comment', { id: cur.value.id, text, reply_to: c.id }); } catch { return; }
-      popDraft.value = ''; load();
+      if (text && c) postPc({ text, reply_to: c.id }, () => popDraft.value = '');
     }
     async function resolve(c) {
       try { await api('resolve_comment', { task: cur.value.id, id: c.id, resolved: !c.resolved }); } catch { return; }
@@ -2118,13 +2122,12 @@ const Plans = {
     Vue.onMounted(() => document.addEventListener('mousedown', outside));
     Vue.onUnmounted(() => document.removeEventListener('mousedown', outside));
     Vue.watch(() => cur.value?.id, () => { pop.value = null; sel.value = null; });
-    const spyAndHide = () => { sel.value = null; spy(); };
     // Per-card dropdown: the plan task's sub-tasks and checklist.
     const openWork = Vue.reactive(new Set());
     const toggleWork = id => openWork.has(id) ? openWork.delete(id) : openWork.add(id);
     const hasWork = x => subsOf(x.id).length + x.checklist.length > 0;
-    return { delEl, removePlan, deleteWithPlan, openWork, toggleWork, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy: spyAndHide, setPlan, openTask,
-      pcs, openPcs, resolvedPcs, sectionPcs, isOut, repliesOf, placed, showResolved, sel, pop, popC, popDraft, popText,
+    return { delEl, removePlan, deleteWithPlan, openWork, toggleWork, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy, setPlan, openTask,
+      pcs, openPcs, resolvedPcs, sectionPcs, isOut, repliesOf, showResolved, sel, pop, popC, popDraft, popText,
       onSelect, startNew, onMarkClick, jumpTo, secEl, jumpComments, replyFor, replyDraft, startReply, sendInline, sendNew, sendReply, resolve, applyMarks, planAt, replyText };
   },
 };

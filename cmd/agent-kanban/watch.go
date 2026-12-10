@@ -38,7 +38,7 @@ func watch(args []string) error {
 		return fmt.Errorf("--agent: need a name like claude")
 	}
 	w := watcher{base: "http://" + addr, name: name, project: *project, mention: mentionRe(name), only: map[string]bool{}, printed: map[int64]bool{},
-		since: time.Now().UnixMilli()}
+		seen: map[string]map[int64]bool{}}
 	if w.project == "" {
 		w.home, _ = currentProject() // looked up on each connect and whenever the project list changes
 	}
@@ -64,9 +64,9 @@ func watch(args []string) error {
 
 type watcher struct {
 	base, name, project string
-	home                string // when set, project is the one registered from this folder
-	warned              bool   // said once that home has no project
-	since               int64  // catch-up reads comments from here; moved on each catch-up
+	home                string                    // when set, project is the one registered from this folder
+	warned              bool                      // said once that home has no project
+	seen                map[string]map[int64]bool // project -> comment ids catch-up has looked at (by id, not time: synced comments keep their remote time)
 	mention             *regexp.Regexp
 	only                map[string]bool // task numbers; empty = all
 	printed             map[int64]bool  // comment ids already printed
@@ -164,11 +164,11 @@ func (w *watcher) resolve() error {
 	return nil
 }
 
-// catchUp prints matching comments by people since the last catch-up, from the boards (the stream is live-only).
+// catchUp prints matching comments by people that it hasn't looked at yet, from the boards (the stream is live-only).
+// The first look at a project only notes its comments: mentions from before the watch started don't fire.
 // ponytail: a burst of 64+ events can still drop a live one (the server's per-subscriber buffer); the next catch-up finds it.
+// ponytail: seen grows with the comment count; fine for a board.
 func (w *watcher) catchUp() {
-	since := w.since
-	w.since = time.Now().Add(-5 * time.Second).UnixMilli() // overlap; printed dedupes
 	ps := []store.Project{{ID: w.project}}
 	var err error
 	if w.project == "" {
@@ -184,16 +184,21 @@ func (w *watcher) catchUp() {
 		for _, m := range b.Members {
 			agents[m.Name] = m.Agent
 		}
+		seen, old := w.seen[pid]
+		if !old {
+			seen = map[int64]bool{}
+			w.seen[pid] = seen
+		}
 		for _, t := range b.Tasks {
 			for _, c := range t.Comments {
-				if c.T >= since && !agents[c.Who] {
+				if !seen[c.ID] && old && !agents[c.Who] {
 					w.emit(pid, t.ID, c.ID, c.Who, c.Quote, c.Text)
 				}
+				seen[c.ID] = true
 			}
 		}
 	}
 	if err != nil {
-		w.since = since
 		fmt.Fprintln(os.Stderr, "watch: catch-up:", err)
 	}
 }

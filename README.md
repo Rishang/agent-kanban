@@ -128,6 +128,7 @@ so it is not a guard against untrusted code on this machine.
 | ⚡ | **Live** | Every change streams to open browsers over SSE; Activity shows who did what, via UI or MCP |
 | 🗂️ | **Rich tasks** | Priorities, labels, assignees, due dates, checklists, comments, links, WIP limits |
 | 📋 | **Plans** | Agents attach an implementation plan (MDX or an html-plan-report page) to a task; you review, edit and **Approve** it on the board before any code is written. Kept in the database, or (Settings → Storage) as specs in `.agent-kanban/plans/` synced both ways |
+| 💬 | **@mentions** | Comment `@claude` or `@agent` on a task or a plan passage and that agent's session (Claude Code, pi, opencode) answers in the thread |
 | 📝 | **Markdown** | Sanitized GitHub-flavoured markdown with highlighted code, mermaid diagrams and SVG |
 | 🔎 | **Search** | Every project at once, ranked, with filters like `is:open @claude #bug prio:high` (`is:done`, `is:closed`) |
 | 📁 | **Multi-project** | Each repo is a project in one shared database; task URLs like `/#my-app/KB-12` |
@@ -155,6 +156,20 @@ Drag cards between columns with WIP limits. Open one for markdown, syntax-highli
 Run `agent-kanban` in a repo and it joins the board, named after the git root. Switch projects in one click.
 
 ![Switching between projects](.github/images/projects.gif)
+
+### 📝 Review the plan before any code
+
+The agent attaches its plan to the task. Highlight any passage, ask `@claude` about it, and the agent answers in
+the thread. Approve on the board when it's right. See [Plans](#plans).
+
+![Highlight a plan passage, ask @claude about it, and the agent replies in the thread](.github/images/plan.gif)
+
+### 💬 @mention an agent, it answers
+
+Write `@claude` (or `@agent`) in a task comment and the agent's session picks it up, does the work and replies in
+the thread. Plain comments stay quiet. See [@mentions](#mentions).
+
+![A plain comment, then an @claude comment that the agent answers in the thread](.github/images/mentions.gif)
 
 ### 🎨 Make it yours, and set the rules
 
@@ -196,8 +211,6 @@ Prompts: **`plan`** breaks a goal into tasks (it does not write an implementatio
 An agent writes the plan, you approve it on the board, then the agent builds. The
 [`kanban-plan`](skills/kanban-plan/SKILL.md) skill teaches agents this loop.
 
-![Highlight a plan passage, ask @claude about it, and the agent replies in the thread](.github/images/plan.gif)
-
 - **Formats:** markdown or MDX (front matter and leading `import`/`export` lines are stripped; mermaid, code and
   SVG render), or a whole html-plan-report page, shown as a page with its `_assets` inlined. Up to 1 MB.
 - **Versions:** every content change is a new numbered version and goes back to **awaiting**. Removing a plan keeps
@@ -229,8 +242,6 @@ file (and Supabase ticket row) also carries its plan's status, version and appro
 ## @mentions
 
 A board comment that mentions `@<agent>` or `@agent` (any case), on a task or on a highlighted plan passage, starts a turn in that agent's session: it reads the task, does what the comment asks and replies in the thread. Plain comments trigger nothing; ask the agent in chat to read them. Only humans' comments trigger, so agents can't wake each other. With [sync](#sync-across-machines-optional), comments written on the other machines trigger too, so share a synced board only with people you'd let instruct your agents.
-
-![A plain comment, then an @claude comment that the agent answers in the thread](.github/images/mentions.gif)
 
 ```sh
 agent-kanban watch --agent claude [--project ID] [--task KB-12,...]
