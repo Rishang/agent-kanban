@@ -196,6 +196,8 @@ Prompts: **`plan`** breaks a goal into tasks (it does not write an implementatio
 An agent writes the plan, you approve it on the board, then the agent builds. The
 [`kanban-plan`](skills/kanban-plan/SKILL.md) skill teaches agents this loop.
 
+![Highlight a plan passage, ask @claude about it, and the agent replies in the thread](.github/images/plan.gif)
+
 - **Formats:** markdown or MDX (front matter and leading `import`/`export` lines are stripped; mermaid, code and
   SVG render), or a whole html-plan-report page, shown as a page with its `_assets` inlined. Up to 1 MB.
 - **Versions:** every content change is a new numbered version and goes back to **awaiting**. Removing a plan keeps
@@ -226,7 +228,9 @@ file (and Supabase ticket row) also carries its plan's status, version and appro
 
 ## @mentions
 
-A board comment that mentions `@<agent>` or `@agent` (any case), on a task or on a highlighted plan passage, starts a turn in that agent's session: it reads the task, does what the comment asks and replies in the thread. Plain comments trigger nothing; ask the agent in chat to read them. Only humans' comments trigger, so agents can't wake each other.
+A board comment that mentions `@<agent>` or `@agent` (any case), on a task or on a highlighted plan passage, starts a turn in that agent's session: it reads the task, does what the comment asks and replies in the thread. Plain comments trigger nothing; ask the agent in chat to read them. Only humans' comments trigger, so agents can't wake each other. With [sync](#sync-across-machines-optional), comments written on the other machines trigger too, so share a synced board only with people you'd let instruct your agents.
+
+![A plain comment, then an @claude comment that the agent answers in the thread](.github/images/mentions.gif)
 
 ```sh
 agent-kanban watch --agent claude [--project ID] [--task KB-12,...]
