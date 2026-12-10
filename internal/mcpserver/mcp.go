@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/Rishang/agent-kanban/internal/store"
+	"github.com/Rishang/agent-kanban/internal/validators"
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -1158,7 +1159,8 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			"or an html-plan-report page (.plan/<task>.plan.html; shown as a page). Pass path to the file in the project (preferred) or body. A new or changed plan becomes a new version with status awaiting: " +
 			"a human reviews and approves it on the board; check get_plan before building. implemented needs exactly the approved version; " +
 			"when the build departs from it, send the deviation-log edit with status=implemented-deviations in the same call to keep the approval. " +
-			"Front matter status: draft, awaiting or superseded is honoured. Needs the edit permission."},
+			"Front matter status: draft, awaiting or superseded is honoured. A plan whose mermaid diagrams won't render is refused with what to fix; " +
+			"style advice comes back with the saved version. Needs the edit permission."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in store.PlanInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -1176,28 +1178,13 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return text("Removed the plan of " + t.ID + " · " + link + t.ID), nil, nil
 			}
 			out := fmt.Sprintf("Plan of %s is v%d %s · %s", t.ID, t.PlanVersion, t.PlanStatus, link+t.ID)
+			if _, w := validators.DiagramProblems(t.Plan); w != "" && !store.IsHTMLPlan(t.Plan) {
+				out += "\nDiagram advice (diagrams.md; fix in the next revision):" + w
+			}
 			if t.PlanPath != "" {
 				out += " · file " + t.PlanPath + " (kept in sync: edit it and the board gets a new version)"
 			}
 			return text(out), nil, nil
-		})
-
-	mcp.AddTool(srv, &mcp.Tool{Name: "validate_diagram", Annotations: ro,
-		Description: "Check mermaid diagrams before putting them in a plan or comment: source=<mermaid>, or id=<task> for every mermaid block in its plan. " +
-			"Flags unknown types, missing flowchart direction, unquoted labels, unbalanced quotes/braces, bad ER relations, %%{init}%% themes and over-large flowcharts; accepts flowchart, sequenceDiagram, stateDiagram-v2, erDiagram, classDiagram and mindmap (rules in the kanban-plan skill's diagrams.md). Heuristic, not a full parse."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in DiagramInput) (*mcp.CallToolResult, any, error) {
-			if in.Source != "" {
-				return text(validateDiagrams(in.Source, true)), nil, nil
-			}
-			b, err := meta()
-			if err != nil {
-				return nil, nil, err
-			}
-			t, err := s.Task(id(b, in.ID))
-			if err != nil {
-				return nil, nil, err
-			}
-			return text(validateDiagrams(t.Plan, false)), nil, nil
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete_task", Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true)},

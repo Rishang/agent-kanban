@@ -195,8 +195,7 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 | `get_task` | Full description, checklist and comments |
 | `list_labels` | Labels with task counts |
 | `list_plans` | Every plan with its title and one-line description; search with `q` (BM25-ranked), `regex` or `status` |
-| `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task, from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to` |
-| `validate_diagram` | Lint mermaid (`source=` or a task `id=` for its plan): type, flowchart direction, quoting, balanced quotes/braces, ER relations, size. Heuristic, not a full parse |
+| `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task, from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to`. An agent's plan is refused, with the list of fixes, when a mermaid diagram won't render (type, quoting, balanced quotes/braces, ER relations); style advice (direction, size, themes) comes back with the saved version |
 | `create_task` / `create_tasks` | Create one task, or up to 50 with per-item errors; `parent` makes a sub-task |
 | `update_task` / `move_task` / `check_item` / `add_comment` | Lower-level edits |
 | `delete_task` | Off by default; enable in Settings → MCP & skill |
@@ -225,7 +224,7 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
   overwriting a newer one.
 - **Find:** the **Plans** rail on the board, and `list_plans` for agents (BM25 over title, description and body,
   `regex`, `status`).
-- **Diagrams:** `validate_diagram` lints mermaid before a plan is attached; [diagrams.md](skills/kanban-plan/diagrams.md)
+- **Diagrams:** `set_plan` lints an agent's mermaid: it refuses a diagram that won't render and returns style advice; [diagrams.md](skills/kanban-plan/diagrams.md)
   says which diagram fits what.
 
 **Where plans and tickets live** (Settings → Data → Storage, one choice per project for both):
