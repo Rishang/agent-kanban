@@ -168,7 +168,7 @@ func TestPlanCommentsText(t *testing.T) {
 		{ID: 3, Who: "claude", Text: "changed", ReplyTo: 2},
 		{ID: 4, Who: "noobi", Text: "done", Resolved: true, Anchor: store.Anchor{Quote: "old"}},
 	}}
-	out := planComments(task)
+	out := openPassages(task.Comments, "plan", task.PlanVersion, "Revise the plan")
 	for _, want := range []string{"(1)", `#2 [Proposed approach] "temp file, rename" (made on v1), noobi: what about Windows?`, "  - claude: changed", "reply_to"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
@@ -177,7 +177,11 @@ func TestPlanCommentsText(t *testing.T) {
 	if strings.Contains(out, "plain") || strings.Contains(out, `"old"`) {
 		t.Fatalf("plain or resolved comment listed:\n%s", out)
 	}
-	if planComments(store.Task{}) != "" {
+	if openPassages(nil, "plan", 0, "Revise the plan") != "" {
 		t.Fatal("no comments should add nothing")
+	}
+	// get_story lists the rest in full: the plain comment, not the passage threads (open or resolved)
+	if got := plainComments(task.Comments); len(got) != 1 || got[0].ID != 1 {
+		t.Fatalf("plainComments = %+v", got)
 	}
 }

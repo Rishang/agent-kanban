@@ -82,7 +82,7 @@ func mentionRe(name string) *regexp.Regexp {
 	return regexp.MustCompile(`(?i)(?:^|[^\w@])@(?:` + regexp.QuoteMeta(name) + `|agent)(?:[^\w-]|$)`)
 }
 
-// emit prints a comment once if it is for this agent (callers pass only comments written by people, so agents can't wake each other): one line, with the highlighted passage if any; get_task/get_plan have it all.
+// emit prints a comment once if it is for this agent (callers pass only comments written by people, so agents can't wake each other): one line, with the highlighted passage if any; get_task/get_plan (get_story when the id is a story's) have it all.
 func (w *watcher) emit(project, task string, id int64, who, quote, text string) {
 	if w.printed[id] || (w.project != "" && project != w.project) ||
 		(len(w.only) > 0 && !w.only[taskNum(task)]) || !w.mention.MatchString(text) {
@@ -189,13 +189,19 @@ func (w *watcher) catchUp() {
 			seen = map[int64]bool{}
 			w.seen[pid] = seen
 		}
-		for _, t := range b.Tasks {
-			for _, c := range t.Comments {
+		emitNew := func(item string, cs []store.Comment) { // item: a task or a story
+			for _, c := range cs {
 				if !seen[c.ID] && old && !agents[c.Who] {
-					w.emit(pid, t.ID, c.ID, c.Who, c.Quote, c.Text)
+					w.emit(pid, item, c.ID, c.Who, c.Quote, c.Text)
 				}
 				seen[c.ID] = true
 			}
+		}
+		for _, t := range b.Tasks {
+			emitNew(t.ID, t.Comments)
+		}
+		for _, st := range b.Stories { // stories take ids from the tasks' counter: --task 9 matches story KB-9 too
+			emitNew(st.ID, st.Comments)
 		}
 	}
 	if err != nil {

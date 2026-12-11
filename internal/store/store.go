@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -11,15 +12,14 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 var Priorities = []string{"urgent", "high", "medium", "low"}
 
 // Perms an agent may be granted; keys match Settings.Perms.
 var PermNames = map[string]string{
-	"create": "create tasks", "edit": "edit tasks", "move": "move tasks between columns",
-	"finish": "move tasks to the done column", "close": "close tasks (won't do)", "comment": "comment", "delete": "delete tasks",
+	"create": "create tasks and stories", "edit": "edit tasks and stories", "move": "move tasks between columns",
+	"finish": "move tasks to the done column", "close": "close tasks (won't do)", "comment": "comment", "delete": "delete tasks and stories",
 }
 
 type Settings struct {
@@ -170,35 +170,6 @@ type Check struct {
 	Done bool   `json:"done"`
 }
 
-type Comment struct {
-	ID   int64  `json:"id"`
-	Who  string `json:"who"`
-	Text string `json:"text"`
-	T    int64  `json:"t"`
-	Anchor
-	ReplyTo  int64 `json:"replyTo,omitempty"`  // the comment this answers (one level: always a top-level comment)
-	Resolved bool  `json:"resolved,omitempty"` // a human marked the point handled (top-level comments)
-}
-
-// Anchor ties a comment to a passage of the task's plan: the selected text with a little context on each
-// side (a web-annotation "text quote" anchor), the ## section it was in and the plan version it was made on.
-// The board finds the passage again in later versions, or shows the comment as outdated.
-type Anchor struct {
-	Quote       string `json:"quote,omitempty"`
-	Prefix      string `json:"prefix,omitempty"`
-	Suffix      string `json:"suffix,omitempty"`
-	Section     string `json:"section,omitempty"`
-	PlanVersion int    `json:"planVersion,omitempty"`
-}
-
-// commentCols is the column list scanComment reads, after task_id when a query selects it.
-const commentCols = `id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved`
-
-func scanComment(r interface{ Scan(...any) error }, extra ...any) (c Comment, err error) {
-	err = r.Scan(append(extra, &c.ID, &c.Who, &c.Text, &c.T, &c.Quote, &c.Prefix, &c.Suffix, &c.Section, &c.PlanVersion, &c.ReplyTo, &c.Resolved)...)
-	return
-}
-
 type Task struct {
 	ID           string    `json:"id"`
 	Title        string    `json:"title"`
@@ -210,6 +181,7 @@ type Task struct {
 	Link         string    `json:"link,omitempty"`
 	Human        bool      `json:"human,omitempty"`
 	Parent       string    `json:"parent,omitempty"`     // parent task id; sub-tasks are one level deep
+	Story        string    `json:"story,omitempty"`      // optional story id; a sub-task has its parent's
 	Plan         string    `json:"plan,omitempty"`       // implementation plan, markdown (see SetPlan)
 	PlanStatus   string    `json:"planStatus,omitempty"` // one of PlanStatuses
 	PlanVersion  int       `json:"planVersion,omitempty"`
@@ -246,6 +218,8 @@ type Board struct {
 	Members    []Member         `json:"members"`
 	Labels     []Label          `json:"labels"`
 	Priorities []string         `json:"priorities"`
+	Statuses   []string         `json:"storyStatuses"` // a story's possible statuses (StoryStatuses)
+	Stories    []Story          `json:"stories"`
 	Tasks      []Task           `json:"tasks"`
 	Events     []Event          `json:"events"`
 	Seen       map[string]int64 `json:"seen"` // agent -> last MCP call (unix ms)
@@ -267,6 +241,7 @@ type TaskInput struct {
 	Labels      []string `json:"labels,omitempty" jsonschema:"existing label names from get_board"`
 	Checklist   []string `json:"checklist,omitempty" jsonschema:"checklist item texts"`
 	Parent      string   `json:"parent,omitempty" jsonschema:"parent task id to create this as its sub-task (one level: the parent can't be a sub-task)"`
+	Story       string   `json:"story,omitempty" jsonschema:"story id to put the task in (list_stories); a sub-task always gets its parent's story"`
 }
 
 type TaskPatch struct {
@@ -281,19 +256,13 @@ type TaskPatch struct {
 	Labels      *[]string `json:"labels,omitempty" jsonschema:"full label list (replaces the old one)"`
 	Checklist   *[]Check  `json:"checklist,omitempty" jsonschema:"full checklist (replaces the old one)"`
 	Parent      *string   `json:"parent,omitempty" jsonschema:"parent task id to make this a sub-task, or empty string to make it top-level"`
+	Story       *string   `json:"story,omitempty" jsonschema:"story id to move the task (and its sub-tasks) to, or empty string to take it out of its story"`
 }
 
 type MoveInput struct {
 	ID     string `json:"id" jsonschema:"task id"`
 	Column string `json:"column" jsonschema:"target column id or name"`
 	Before string `json:"before,omitempty" jsonschema:"place before this task id; omit to append at the bottom"`
-}
-
-type CommentInput struct {
-	ID      string  `json:"id" jsonschema:"task id"`
-	Text    string  `json:"text" jsonschema:"markdown comment"`
-	ReplyTo int64   `json:"reply_to,omitempty"` // the comment this answers (MCP: CommentToolInput)
-	Anchor  *Anchor `json:"anchor,omitempty"`   // board only: the plan passage the comment is about
 }
 
 type RenameInput struct {
@@ -389,12 +358,12 @@ func getLabels(q querier, pid string, tasks []Task) ([]Label, error) {
 	return out, rows.Err()
 }
 
-const taskCols = `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated`
+const taskCols = `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,story`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var labels, checklist string
-	err := sc.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &checklist, &t.Pos, &t.Created, &t.Updated, &t.Link, &t.Human, &t.Parent, &t.Plan, &t.PlanStatus, &t.PlanVersion, &t.PlanPath, &t.PlanApproved, &t.PlanUpdated)
+	err := sc.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &checklist, &t.Pos, &t.Created, &t.Updated, &t.Link, &t.Human, &t.Parent, &t.Plan, &t.PlanStatus, &t.PlanVersion, &t.PlanPath, &t.PlanApproved, &t.PlanUpdated, &t.Story)
 	if err != nil {
 		return t, err
 	}
@@ -413,43 +382,24 @@ func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	return t, nil
 }
 
-// getTasks loads the project's tasks in position order; Comments stays empty unless comments is set.
-func getTasks(q querier, pid string, comments bool) ([]Task, error) {
+// getTasks loads the project's tasks in position order, each with its comments from cm (from commentsByItem;
+// nil leaves Comments empty).
+func getTasks(q querier, pid string, cm map[string][]Comment) ([]Task, error) {
 	rows, err := q.Query(`SELECT `+taskCols+` FROM tasks WHERE project=? ORDER BY pos`, pid)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	out := []Task{} // never null in JSON: the UI maps over it
-	idx := map[string]int{}
 	for rows.Next() {
 		t, err := scanTask(rows)
 		if err != nil {
-			rows.Close()
 			return nil, err
 		}
-		idx[t.ID] = len(out)
+		t.Comments = commentsOf(cm, t.ID)
 		out = append(out, t)
 	}
-	rows.Close()
-	if !comments {
-		return out, nil
-	}
-	crows, err := q.Query(`SELECT task_id,`+commentCols+` FROM comments WHERE project=? ORDER BY id`, pid)
-	if err != nil {
-		return nil, err
-	}
-	defer crows.Close()
-	for crows.Next() {
-		var tid string
-		c, err := scanComment(crows, &tid)
-		if err != nil {
-			return nil, err
-		}
-		if i, ok := idx[tid]; ok {
-			out[i].Comments = append(out[i].Comments, c)
-		}
-	}
-	return out, crows.Err()
+	return out, rows.Err()
 }
 
 func getTask(q querier, pid, id string) (Task, error) {
@@ -460,19 +410,8 @@ func getTask(q querier, pid, id string) (Task, error) {
 	if err != nil {
 		return t, err
 	}
-	rows, err := q.Query(`SELECT `+commentCols+` FROM comments WHERE project=? AND task_id=? ORDER BY id`, pid, id)
-	if err != nil {
-		return t, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		c, err := scanComment(rows)
-		if err != nil {
-			return t, err
-		}
-		t.Comments = append(t.Comments, c)
-	}
-	return t, rows.Err()
+	t.Comments, err = itemComments(q, pid, id)
+	return t, err
 }
 
 // taskLabels loads only each task's id and labels (for label counts and renames).
@@ -518,7 +457,7 @@ func (s *Store) board(full bool) (Board, error) {
 	if b.Members, err = getMembers(s.db); err != nil {
 		return b, err
 	}
-	b.Priorities, b.DB = Priorities, s.path
+	b.Priorities, b.Statuses, b.DB = Priorities, StoryStatuses, s.path
 	if !full {
 		ts, err := taskLabels(s.db, s.pid)
 		if err != nil {
@@ -528,8 +467,21 @@ func (s *Store) board(full bool) (Board, error) {
 		return b, err
 	}
 	s.RefreshPlans() // pick up plan files edited in the repo before showing them
-	if b.Tasks, err = getTasks(s.db, s.pid, true); err != nil {
+	// every comment, read once for both tasks and stories
+	cm, err := commentsByItem(s.db, s.pid)
+	if err != nil {
 		return b, err
+	}
+	if b.Tasks, err = getTasks(s.db, s.pid, cm); err != nil {
+		return b, err
+	}
+	if b.Stories, err = getStories(s.db, s.pid, cm); err != nil {
+		return b, err
+	}
+	grouped, fin := ByStory(b.Tasks), Finished(b.Columns)
+	for i := range b.Stories {
+		r := StoryRollup(grouped[b.Stories[i].ID], fin)
+		b.Stories[i].Progress = &r
 	}
 	if b.Labels, err = getLabels(s.db, s.pid, b.Tasks); err != nil {
 		return b, err
@@ -545,7 +497,7 @@ func (s *Store) board(full bool) (Board, error) {
 }
 
 // Tasks returns the tasks in board order without comments (Comments is empty); see CommentCounts.
-func (s *Store) Tasks() ([]Task, error) { return getTasks(s.db, s.pid, false) }
+func (s *Store) Tasks() ([]Task, error) { return getTasks(s.db, s.pid, nil) }
 
 // CommentCounts maps task id to its number of comments.
 func (s *Store) CommentCounts() (map[string]int, error) {
@@ -768,8 +720,8 @@ func (s *Store) newPos(q querier, col, before, self string) (float64, error) {
 func jsonStr(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 func (s *Store) insertTask(tx *sql.Tx, t Task) error {
-	_, err := tx.Exec(`INSERT INTO tasks(project,`+taskCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.pid, t.ID, t.Title, t.Description, t.Column,
-		t.Priority, t.Assignee, t.Due, jsonStr(t.Labels), jsonStr(t.Checklist), t.Pos, t.Created, t.Updated, t.Link, t.Human, t.Parent, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated)
+	_, err := tx.Exec(`INSERT INTO tasks(project,`+taskCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.pid, t.ID, t.Title, t.Description, t.Column,
+		t.Priority, t.Assignee, t.Due, jsonStr(t.Labels), jsonStr(t.Checklist), t.Pos, t.Created, t.Updated, t.Link, t.Human, t.Parent, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Story)
 	return err
 }
 
@@ -799,6 +751,18 @@ func (s *Store) checkParent(q querier, self, parent string) error {
 		}
 	}
 	return nil
+}
+
+// nextID takes the project's next number (seq:<project>, shared by tasks and stories) and returns it as an id.
+// Writes are serialised (and queued on Postgres), so two writers never get the same number.
+func (s *Store) nextID(tx *sql.Tx, prefix string) (string, error) {
+	var seq int
+	var raw string
+	if tx.QueryRow(`SELECT value FROM meta WHERE key=?`, "seq:"+s.pid).Scan(&raw) == nil {
+		json.Unmarshal([]byte(raw), &seq)
+	}
+	seq++
+	return fmt.Sprintf("%s-%d", prefix, seq), putMeta(tx, "seq:"+s.pid, seq)
 }
 
 func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
@@ -833,20 +797,24 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 		if in.Labels == nil {
 			in.Labels = []string{}
 		}
-		in.Parent = strings.TrimSpace(in.Parent)
+		in.Parent, in.Story = strings.TrimSpace(in.Parent), strings.TrimSpace(in.Story)
 		for _, e := range []error{d.checkCol(in.Column), checkPriority(in.Priority), d.checkAssignee(in.Assignee), d.checkLabels(in.Labels), checkDue(in.Due), checkLink(in.Link),
 			s.checkParent(tx, "", in.Parent)} {
 			if e != nil {
 				return Event{}, e
 			}
 		}
-		var seq int
-		var raw string
-		if tx.QueryRow(`SELECT value FROM meta WHERE key=?`, "seq:"+s.pid).Scan(&raw) == nil {
-			json.Unmarshal([]byte(raw), &seq)
+		if in.Parent != "" { // a sub-task is in its parent's story
+			p, _ := getTask(tx, s.pid, in.Parent)
+			if in.Story != "" && in.Story != p.Story {
+				return Event{}, fmt.Errorf("a sub-task is always in its parent's story; %s is in %s", p.ID, cmp.Or(p.Story, "no story"))
+			}
+			in.Story = p.Story
+		} else if err := checkStory(tx, s.pid, in.Story); err != nil {
+			return Event{}, err
 		}
-		seq++
-		if err := putMeta(tx, "seq:"+s.pid, seq); err != nil {
+		id, err := s.nextID(tx, d.st.Prefix)
+		if err != nil {
 			return Event{}, err
 		}
 		pos, err := s.newPos(tx, in.Column, "", "")
@@ -860,7 +828,7 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 			}
 		}
 		now := time.Now().UnixMilli()
-		t = Task{ID: fmt.Sprintf("%s-%d", d.st.Prefix, seq), Title: in.Title, Description: in.Description, Column: in.Column,
+		t = Task{ID: id, Story: in.Story, Title: in.Title, Description: in.Description, Column: in.Column,
 			Priority: in.Priority, Assignee: in.Assignee, Due: in.Due, Link: in.Link, Human: in.Human, Parent: in.Parent, Labels: in.Labels, Checklist: checks, Comments: []Comment{},
 			Pos: pos, Created: now, Updated: now}
 		return Event{Action: "created", TaskID: t.ID, Detail: t.Title}, s.insertTask(tx, t)
@@ -930,6 +898,7 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 		if p.Checklist != nil {
 			t.Checklist, changed = *p.Checklist, append(changed, "checklist")
 		}
+		story := t.Story
 		if p.Parent != nil {
 			np := strings.TrimSpace(*p.Parent)
 			if err := s.checkParent(tx, t.ID, np); err != nil {
@@ -938,14 +907,38 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 			if np != t.Parent {
 				t.Parent = np
 				changed = append(changed, map[bool]string{true: "parent → " + np, false: "made top-level"}[np != ""])
+				if np != "" {
+					pt, err := getTask(tx, s.pid, np)
+					if err != nil {
+						return Event{}, err
+					}
+					story = pt.Story // a sub-task is in its parent's story
+				}
 			}
+		}
+		if p.Story != nil {
+			ns := strings.TrimSpace(*p.Story)
+			if t.Parent != "" && ns != story {
+				return Event{}, fmt.Errorf("%s is a sub-task: it is always in its parent's story (%s); change the story of %s instead", t.ID, cmp.Or(story, "none"), t.Parent)
+			}
+			if err := checkStory(tx, s.pid, ns); err != nil {
+				return Event{}, err
+			}
+			story = ns
+		}
+		if story != t.Story {
+			changed = append(changed, map[bool]string{true: "story → " + story, false: "removed from story " + t.Story}[story != ""])
+			t.Story = story
 		}
 		if len(changed) == 0 {
 			return Event{}, errors.New("nothing to update")
 		}
 		t.Updated = time.Now().UnixMilli()
-		_, err = tx.Exec(`UPDATE tasks SET title=?,descr=?,priority=?,assignee=?,due=?,link=?,human=?,labels=?,checklist=?,parent=?,updated=? WHERE project=? AND id=?`,
-			t.Title, t.Description, t.Priority, t.Assignee, t.Due, t.Link, t.Human, jsonStr(t.Labels), jsonStr(t.Checklist), t.Parent, t.Updated, s.pid, t.ID)
+		_, err = tx.Exec(`UPDATE tasks SET title=?,descr=?,priority=?,assignee=?,due=?,link=?,human=?,labels=?,checklist=?,parent=?,story=?,updated=? WHERE project=? AND id=?`,
+			t.Title, t.Description, t.Priority, t.Assignee, t.Due, t.Link, t.Human, jsonStr(t.Labels), jsonStr(t.Checklist), t.Parent, t.Story, t.Updated, s.pid, t.ID)
+		if err == nil && t.Parent == "" { // sub-tasks follow their parent's story
+			_, err = tx.Exec(`UPDATE tasks SET story=? WHERE project=? AND parent=? AND story<>?`, t.Story, s.pid, t.ID, t.Story)
+		}
 		return Event{Action: "updated", TaskID: t.ID, Detail: strings.Join(changed, ", ")}, err
 	})
 	return
@@ -1007,134 +1000,6 @@ func (s *Store) DeleteTask(who, via, id string) error {
 			detail += fmt.Sprintf(" and %d sub-task(s)", n)
 		}
 		return Event{Action: "deleted", TaskID: id, Detail: detail}, nil
-	})
-}
-
-func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err error) {
-	err = s.write(who, via, func(tx *sql.Tx) (Event, error) {
-		if strings.TrimSpace(in.Text) == "" {
-			return Event{}, errors.New("comment text is required")
-		}
-		t, err := getTask(tx, s.pid, in.ID)
-		if err != nil {
-			return Event{}, err
-		}
-		c = Comment{Who: who, Text: in.Text, T: time.Now().UnixMilli()}
-		if in.ReplyTo != 0 {
-			i := slices.IndexFunc(t.Comments, func(x Comment) bool { return x.ID == in.ReplyTo })
-			if i < 0 {
-				return Event{}, fmt.Errorf("comment %d not found on %s", in.ReplyTo, in.ID)
-			}
-			if c.ReplyTo = t.Comments[i].ReplyTo; c.ReplyTo == 0 { // one level: a reply to a reply joins the same thread
-				c.ReplyTo = in.ReplyTo
-			}
-		} else if in.Anchor != nil {
-			if t.Plan == "" {
-				return Event{}, fmt.Errorf("%s has no plan to comment on", in.ID)
-			}
-			if c.Anchor, err = cleanAnchor(*in.Anchor); err != nil {
-				return Event{}, err
-			}
-			c.PlanVersion = t.PlanVersion // the version on screen when it was made
-		}
-		if c.ID, err = s.insertComment(tx, in.ID, c); err != nil {
-			return Event{}, err
-		}
-		return Event{Action: "commented on", TaskID: in.ID, CommentID: c.ID, Text: in.Text, Quote: c.Quote}, s.touchTask(tx, in.ID)
-	})
-	return
-}
-
-func (s *Store) insertComment(tx *sql.Tx, taskID string, c Comment) (int64, error) {
-	// Ids are never reused, even after a delete: a client's reply_to or an @mention watcher's last-seen id
-	// must not land on a different comment. SQLite's rowid would hand the newest deleted id out again, so
-	// the next id is past both the current max and the high-water mark in meta. Writes are serialised, so
-	// this read-then-insert can't race.
-	var id int64
-	err := tx.QueryRow(`SELECT coalesce(max(v),0) FROM (SELECT max(id) AS v FROM comments UNION ALL SELECT CAST(value AS BIGINT) FROM meta WHERE key=?) t`, boardMeta).Scan(&id)
-	if err != nil {
-		return 0, err
-	}
-	id++
-	if _, err := tx.Exec(`INSERT INTO comments(id,project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		id, s.pid, taskID, c.Who, c.Text, c.T, c.Quote, c.Prefix, c.Suffix, c.Section, c.PlanVersion, c.ReplyTo, c.Resolved); err != nil {
-		return 0, err
-	}
-	return id, putMeta(tx, boardMeta, id)
-}
-
-// touchTask bumps a task's updated time after a change to its comments.
-func (s *Store) touchTask(tx *sql.Tx, id string) error {
-	_, err := tx.Exec(`UPDATE tasks SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, id)
-	return err
-}
-
-// cleanAnchor normalises a passage anchor: whitespace collapsed, quote at most 500 characters, context 64.
-func cleanAnchor(a Anchor) (Anchor, error) {
-	norm := func(s string, n int, tail bool) string {
-		r := []rune(strings.Join(strings.Fields(s), " "))
-		if len(r) <= n {
-			return string(r)
-		}
-		if tail {
-			return string(r[len(r)-n:])
-		}
-		return string(r[:n])
-	}
-	q := strings.Join(strings.Fields(a.Quote), " ")
-	if q == "" {
-		return Anchor{}, errors.New("anchor needs the quoted text")
-	}
-	if utf8.RuneCountInString(q) > 500 {
-		return Anchor{}, errors.New("the selected passage is too long (500 characters at most): select less")
-	}
-	return Anchor{Quote: q, Prefix: norm(a.Prefix, 64, true), Suffix: norm(a.Suffix, 64, false), Section: norm(a.Section, 200, false)}, nil
-}
-
-// ResolveComment marks a top-level comment handled, or open again. Only people on the board resolve: an agent
-// answers with a reply instead, so it can't close a reviewer's point it only partly fixed.
-func (s *Store) ResolveComment(who, via, taskID string, id int64, resolved bool) error {
-	if via != "ui" {
-		return errors.New("only people on the board resolve comments; reply instead (add_comment reply_to)")
-	}
-	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
-		res, err := tx.Exec(`UPDATE comments SET resolved=? WHERE project=? AND task_id=? AND id=? AND reply_to=0`, resolved, s.pid, taskID, id)
-		if err != nil {
-			return Event{}, err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return Event{}, fmt.Errorf("comment %d not found on %s (replies can't be resolved)", id, taskID)
-		}
-		action := "resolved a comment on"
-		if !resolved {
-			action = "reopened a comment on"
-		}
-		return Event{Action: action, TaskID: taskID, Detail: fmt.Sprint("#", id)}, s.touchTask(tx, taskID)
-	})
-}
-
-// DeleteComment removes a comment, and its replies when it starts a thread. People on the board only: agents
-// can't remove what a reviewer wrote.
-func (s *Store) DeleteComment(who, via, taskID string, id int64) error {
-	if via != "ui" {
-		return errors.New("only people on the board delete comments")
-	}
-	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
-		res, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id=? AND (id=? OR reply_to=?)`, s.pid, taskID, id, id)
-		if err != nil {
-			return Event{}, err
-		}
-		n, _ := res.RowsAffected()
-		if n == 0 {
-			return Event{}, fmt.Errorf("comment %d not found on %s", id, taskID)
-		}
-		detail := fmt.Sprint("#", id)
-		if replies := n - 1; replies == 1 {
-			detail += " and its reply"
-		} else if replies > 1 {
-			detail += fmt.Sprintf(" and %d replies", replies)
-		}
-		return Event{Action: "deleted a comment on", TaskID: taskID, Detail: detail}, s.touchTask(tx, taskID)
 	})
 }
 
@@ -1241,6 +1106,26 @@ func checkImportParents(ts []Task) error {
 	return nil
 }
 
+// checkImportStories checks an import file's stories: unique ids, and every task's story among them.
+func checkImportStories(b Board) error {
+	ids := map[string]bool{}
+	for _, st := range b.Stories {
+		if st.ID == "" || ids[st.ID] || strings.TrimSpace(st.Title) == "" {
+			return fmt.Errorf("story %q: missing or duplicate id, or no title", st.ID)
+		}
+		ids[st.ID] = true
+	}
+	for _, t := range b.Tasks {
+		if ids[t.ID] {
+			return fmt.Errorf("%s is both a task and a story", t.ID)
+		}
+		if t.Story != "" && !ids[t.Story] {
+			return fmt.Errorf("task %s: story %s is not in the import", t.ID, t.Story)
+		}
+	}
+	return nil
+}
+
 // checkRoles allows at most one done and one closed column.
 func checkRoles(cols []Column) error {
 	seen := map[string]string{}
@@ -1321,24 +1206,38 @@ func (s *Store) JoinAgent(name string) error {
 	return err
 }
 
-// rewriteLabels applies fn to every task's label list in this project.
+// rewriteLabels applies fn to every task's and story's label list in this project.
 func (s *Store) rewriteLabels(tx *sql.Tx, fn func([]string) []string) error {
 	tasks, err := taskLabels(tx, s.pid)
 	if err != nil {
 		return err
 	}
+	stories, err := getStories(tx, s.pid, nil)
+	if err != nil {
+		return err
+	}
+	set := func(table, id string, old []string) error {
+		nl := fn(slices.Clone(old))
+		if slices.Equal(nl, old) {
+			return nil
+		}
+		_, err := tx.Exec(`UPDATE `+table+` SET labels=? WHERE project=? AND id=?`, jsonStr(nl), s.pid, id)
+		return err
+	}
 	for _, t := range tasks {
-		nl := fn(slices.Clone(t.Labels))
-		if !slices.Equal(nl, t.Labels) {
-			if _, err := tx.Exec(`UPDATE tasks SET labels=? WHERE project=? AND id=?`, jsonStr(nl), s.pid, t.ID); err != nil {
-				return err
-			}
+		if err := set("tasks", t.ID, t.Labels); err != nil {
+			return err
+		}
+	}
+	for _, st := range stories {
+		if err := set("stories", st.ID, st.Labels); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// SaveLabels replaces the label list (names + colors); removed labels are stripped from tasks.
+// SaveLabels replaces the label list (names + colors); removed labels are stripped from tasks and stories.
 func (s *Store) SaveLabels(who string, ls []Label) error {
 	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
 		keep := map[string]bool{}
@@ -1413,8 +1312,11 @@ func (s *Store) Import(who string, b Board) error {
 	if err := checkImportParents(b.Tasks); err != nil {
 		return err
 	}
+	if err := checkImportStories(b); err != nil {
+		return err
+	}
 	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
-		for _, t := range []string{"comments", "tasks", "columns", "labels"} {
+		for _, t := range []string{"comments", "tasks", "columns", "labels", "stories"} {
 			if _, err := tx.Exec(`DELETE FROM `+t+` WHERE project=?`, s.pid); err != nil {
 				return Event{}, err
 			}
@@ -1436,6 +1338,28 @@ func (s *Store) Import(who string, b Board) error {
 			}
 		}
 		maxSeq := 0
+		seqOf := func(id string) int {
+			var n int
+			if i := strings.LastIndex(id, "-"); i >= 0 {
+				fmt.Sscan(id[i+1:], &n)
+			}
+			return n
+		}
+		for _, st := range b.Stories {
+			if st.Labels == nil {
+				st.Labels = []string{}
+			}
+			if checkStoryStatus(st.Status) != nil {
+				st.Status = storyOpen
+			}
+			if err := insertStory(tx, s.pid, st); err != nil {
+				return Event{}, fmt.Errorf("story %s: %w", st.ID, err)
+			}
+			if err := s.importComments(tx, st.ID, st.Comments); err != nil {
+				return Event{}, err
+			}
+			maxSeq = max(maxSeq, seqOf(st.ID))
+		}
 		for _, t := range b.Tasks {
 			if t.Labels == nil {
 				t.Labels = []string{}
@@ -1449,21 +1373,10 @@ func (s *Store) Import(who string, b Board) error {
 			if err := s.insertTask(tx, t); err != nil {
 				return Event{}, fmt.Errorf("task %s: %w", t.ID, err)
 			}
-			ids := map[int64]int64{} // exported comment id → new id, for replies
-			for _, c := range t.Comments {
-				old := c.ID
-				c.ReplyTo = ids[c.ReplyTo]
-				id, err := s.insertComment(tx, t.ID, c)
-				if err != nil {
-					return Event{}, err
-				}
-				ids[old] = id
+			if err := s.importComments(tx, t.ID, t.Comments); err != nil {
+				return Event{}, err
 			}
-			var n int
-			if i := strings.LastIndex(t.ID, "-"); i >= 0 {
-				fmt.Sscan(t.ID[i+1:], &n)
-			}
-			maxSeq = max(maxSeq, n)
+			maxSeq = max(maxSeq, seqOf(t.ID))
 		}
 		if err := putMeta(tx, "seq:"+s.pid, maxSeq); err != nil {
 			return Event{}, err

@@ -34,6 +34,7 @@ type planRow struct {
 	TaskID       string    `json:"task_id"`
 	ProjectName  string    `json:"project_name"`
 	Title        string    `json:"title"`
+	Story        string    `json:"story"` // the plan's task's story; empty when it has none
 	Plan         string    `json:"plan"`
 	PlanFormat   string    `json:"plan_format"`
 	PlanStatus   string    `json:"plan_status"`
@@ -48,6 +49,7 @@ type ticketRow struct {
 	TaskID      string    `json:"task_id"`
 	ProjectName string    `json:"project_name"`
 	Title       string    `json:"title"`
+	Story       string    `json:"story"`
 	Ticket      string    `json:"ticket"`
 	Updated     time.Time `json:"updated"`
 }
@@ -94,13 +96,13 @@ func (s *Store) projectName() string {
 }
 
 func (s *Store) planRow(name string, t Task) planRow {
-	return planRow{s.pid, t.ID, name, t.Title, t.Plan, t.PlanFormat, t.PlanStatus, t.PlanVersion, t.PlanApproved, time.UnixMilli(cmp.Or(t.PlanUpdated, t.Updated)).UTC()}
+	return planRow{s.pid, t.ID, name, t.Title, t.Story, t.Plan, t.PlanFormat, t.PlanStatus, t.PlanVersion, t.PlanApproved, time.UnixMilli(cmp.Or(t.PlanUpdated, t.Updated)).UTC()}
 }
 
 // mirrorRows is what the mirror should hold for the project now: table → task id → row as JSON. A table that
 // can't be read is left out and err says why, so a ticket that fails to render doesn't hold back the plans.
 func (s *Store) mirrorRows(sink *supabaseSink) (map[string]map[string]string, error) {
-	tasks, err := getTasks(s.db, s.pid, false)
+	tasks, err := getTasks(s.db, s.pid, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +126,7 @@ func (s *Store) mirrorRows(sink *supabaseSink) (map[string]map[string]string, er
 	tickets := map[string]string{}
 	for _, t := range tasks {
 		if f, ok := files[t.ID+".yml"]; ok {
-			b, _ := json.Marshal(ticketRow{s.pid, t.ID, name, t.Title, string(f), time.UnixMilli(latest[t.ID]).UTC()})
+			b, _ := json.Marshal(ticketRow{s.pid, t.ID, name, t.Title, t.Story, string(f), time.UnixMilli(latest[t.ID]).UTC()})
 			tickets[t.ID] = string(b)
 		}
 	}

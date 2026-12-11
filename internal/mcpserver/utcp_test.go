@@ -31,6 +31,13 @@ func TestMain(m *testing.M) {
 
 func testServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	ts, _ := testBoard(t)
+	return ts
+}
+
+// testBoard is testServer plus the project's store, for a test to change what a human would on the board.
+func testBoard(t *testing.T) (*httptest.Server, *store.Store) {
+	t.Helper()
 	dir := t.TempDir()
 	d, err := store.Open(filepath.Join(dir, "k.db"), "me", nil)
 	if err != nil {
@@ -43,7 +50,11 @@ func testServer(t *testing.T) *httptest.Server {
 	}
 	ts := httptest.NewServer(Handler(d, func() string { return p.ID }, "test", "http://x"))
 	t.Cleanup(ts.Close)
-	return ts
+	s, err := d.Project(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ts, s
 }
 
 // do sends a request and returns its status and body; hdr is "Key: value" pairs.
@@ -158,5 +169,83 @@ func TestToken(t *testing.T) {
 	}
 	if code, _ := do(t, "POST", ts.URL+"/mcp", list, append(mcpHdr, "Authorization: Bearer s3cret")...); code != 200 {
 		t.Errorf("/mcp with token = %d, want 200", code)
+	}
+}
+
+// The story tools end to end: stories are created and read over MCP, and agents can't set a
+// story's status or (by default) delete one.
+func TestStoryTools(t *testing.T) {
+	ts, s := testBoard(t)
+	call := func(tool, body string) (int, string) {
+		t.Helper()
+		return do(t, "POST", ts.URL+"/utcp/"+tool+"?agent=bot", body, "Content-Type: application/json")
+	}
+	if code, out := call("create_story", `{"title":"Search"}`); code != 200 || !strings.Contains(out, "Created story KB-1") {
+		t.Fatalf("create_story = %d %s", code, out)
+	}
+	if code, out := call("create_task", `{"title":"index","story":"1"}`); code != 200 || !strings.Contains(out, "KB-2") {
+		t.Fatalf("create_task in a story = %d %s", code, out)
+	}
+	if code, out := call("set_plan", `{"id":"2","body":"# p"}`); code != 200 || !strings.Contains(out, "v1 awaiting") {
+		t.Errorf("set_plan = %d %s", code, out)
+	}
+	if code, out := call("get_story", `{"id":"KB-1"}`); code != 200 || !strings.Contains(out, "0/1 plans implemented") || !strings.Contains(out, `KB-2 [todo]`) || !strings.Contains(out, "⊂KB-1") {
+		t.Errorf("get_story = %d %s", code, out)
+	}
+	// comments on a story: an agent replies to a passage of its description, get_story lists the thread
+	s.UpdateStory("me", "ui", store.StoryPatch{ID: "KB-1", Description: new("## Goal\nfast search")})
+	c, err := s.AddComment("me", "ui", store.CommentInput{ID: "KB-1", Text: "how fast?", Anchor: &store.Anchor{Quote: "fast search", Section: "Goal"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := call("add_comment", fmt.Sprintf(`{"id":"1","text":"under 100 ms","reply_to":%d}`, c.ID)); code != 200 || !strings.Contains(out, "/#"+s.ProjectID()+"/stories/KB-1") {
+		t.Errorf("add_comment on a story = %d %s", code, out)
+	}
+	s.AddComment("me", "ui", store.CommentInput{ID: "KB-1", Text: "ship it"})
+	// as get_plan does: the open passage threads with what to do, plain comments in full
+	if code, out := call("get_story", `{"id":"1"}`); code != 200 || !strings.Contains(out, "Revise the description (update_story) for each") ||
+		!strings.Contains(out, fmt.Sprintf(`- #%d [Goal] "fast search", me: how fast?`+"\n  - bot: under 100 ms", c.ID)) || !strings.Contains(out, " me:\nship it") {
+		t.Errorf("get_story comments = %d %s", code, out)
+	}
+	s.ResolveComment("me", "ui", "KB-1", c.ID, true)
+	if _, out := call("get_story", `{"id":"1"}`); strings.Contains(out, "[Goal]") || strings.Contains(out, "under 100 ms") {
+		t.Errorf("get_story lists a resolved thread: %s", out)
+	}
+	if code, out := call("list_stories", ""); code != 200 || !strings.Contains(out, `story KB-1 [open] "Search"`) {
+		t.Errorf("list_stories = %d %s", code, out)
+	}
+	if code, out := call("update_story", `{"id":"1","status":"done"}`); code != 400 || !strings.Contains(out, "human") {
+		t.Errorf("update_story status = %d %s", code, out)
+	}
+	if code, out := call("update_story", `{"id":"1","title":"Search v2"}`); code != 200 || !strings.Contains(out, "Search v2") {
+		t.Errorf("update_story = %d %s", code, out)
+	}
+	if code, out := call("delete_story", `{"id":"1"}`); code != 400 || !strings.Contains(out, "permission denied") {
+		t.Errorf("delete_story without the delete permission = %d %s", code, out)
+	}
+
+	// with the permission: a human-only task is hidden from get_story and stops an agent's delete
+	b, _ := s.Board()
+	b.Settings.Perms["delete"] = true
+	if err := s.SaveSettings("me", b.Settings); err != nil {
+		t.Fatal(err)
+	}
+	human := true
+	if _, err := s.UpdateTask("me", "ui", store.TaskPatch{ID: "KB-2", Human: &human}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := call("get_story", `{"id":"1"}`); code != 200 || strings.Contains(out, "KB-2 [") || !strings.Contains(out, "1 human-only task(s) hidden") {
+		t.Errorf("get_story with a human-only task = %d %s", code, out)
+	}
+	if code, out := call("delete_story", `{"id":"1"}`); code != 400 || !strings.Contains(out, "human-only") {
+		t.Errorf("delete_story over a human-only task = %d %s", code, out)
+	}
+	human = false
+	s.UpdateTask("me", "ui", store.TaskPatch{ID: "KB-2", Human: &human})
+	if code, out := call("delete_story", `{"id":"1"}`); code != 200 || !strings.Contains(out, "Deleted story KB-1") {
+		t.Errorf("delete_story = %d %s", code, out)
+	}
+	if t2, _ := s.Task("KB-2"); t2.Plan == "" || t2.Story != "" {
+		t.Errorf("task after delete_story: %+v", t2)
 	}
 }

@@ -83,6 +83,9 @@ var schema = []string{
 		labels TEXT NOT NULL DEFAULT '[]', checklist TEXT NOT NULL DEFAULT '[]', pos REAL NOT NULL, created INTEGER NOT NULL,
 		updated INTEGER NOT NULL, link TEXT NOT NULL DEFAULT '', human INTEGER NOT NULL DEFAULT 0, parent TEXT NOT NULL DEFAULT '',
 		plan TEXT NOT NULL DEFAULT '', plan_status TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, plan_path TEXT NOT NULL DEFAULT '', plan_approved INTEGER NOT NULL DEFAULT 0, plan_updated INTEGER NOT NULL DEFAULT 0,
+		story TEXT NOT NULL DEFAULT '', PRIMARY KEY (project, id))`,
+	`CREATE TABLE IF NOT EXISTS stories (project TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'open', labels TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, updated INTEGER NOT NULL,
 		PRIMARY KEY (project, id))`,
 	`CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, project TEXT NOT NULL, task_id TEXT NOT NULL, who TEXT NOT NULL,
 		text TEXT NOT NULL, t INTEGER NOT NULL, quote TEXT NOT NULL DEFAULT '', prefix TEXT NOT NULL DEFAULT '', suffix TEXT NOT NULL DEFAULT '',
@@ -208,6 +211,8 @@ func (d *DB) migrate() error {
 		{`SELECT plan_approved FROM tasks LIMIT 0`, []string{add("plan_approved", `INTEGER NOT NULL DEFAULT 0`)}},
 		// when the plan last changed (the task's own `updated` also moves on comments and column moves); existing plans start from it.
 		{`SELECT plan_updated FROM tasks LIMIT 0`, []string{add("plan_updated", `INTEGER NOT NULL DEFAULT 0`), `UPDATE tasks SET plan_updated=updated WHERE plan<>''`}},
+		// the story a task is in (optional).
+		{`SELECT story FROM tasks LIMIT 0`, []string{add("story", `TEXT NOT NULL DEFAULT ''`)}},
 		// comments on a passage of a plan (quote anchor), replies and resolving; defaults leave old comments plain.
 		{`SELECT quote FROM comments LIMIT 0`, []string{cadd("quote", `TEXT NOT NULL DEFAULT ''`), cadd("prefix", `TEXT NOT NULL DEFAULT ''`),
 			cadd("suffix", `TEXT NOT NULL DEFAULT ''`), cadd("section", `TEXT NOT NULL DEFAULT ''`), cadd("plan_version", `INTEGER NOT NULL DEFAULT 0`),
@@ -983,7 +988,6 @@ func searchTasks(q querier, pid string, text bool) ([]Task, error) {
 		return nil, err
 	}
 	var out []Task
-	idx := map[string]int{}
 	for rows.Next() {
 		var t Task
 		var labels string
@@ -995,29 +999,20 @@ func searchTasks(q querier, pid string, text bool) ([]Task, error) {
 		if t.Labels == nil {
 			t.Labels = []string{}
 		}
-		idx[t.ID] = len(out)
 		out = append(out, t)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil || !text {
 		return out, err
 	}
-	crows, err := q.Query(`SELECT task_id,who,text FROM comments WHERE project=? ORDER BY id`, pid)
+	cm, err := commentsByItem(q, pid)
 	if err != nil {
 		return nil, err
 	}
-	defer crows.Close()
-	for crows.Next() {
-		var c Comment
-		var tid string
-		if err := crows.Scan(&tid, &c.Who, &c.Text); err != nil {
-			return nil, err
-		}
-		if i, ok := idx[tid]; ok {
-			out[i].Comments = append(out[i].Comments, c)
-		}
+	for i := range out {
+		out[i].Comments = cm[out[i].ID]
 	}
-	return out, crows.Err()
+	return out, nil
 }
 
 func putMeta(q querier, key string, v any) error {

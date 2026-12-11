@@ -33,11 +33,15 @@ type IDInput struct {
 	ID string `json:"id" jsonschema:"task id, e.g. KB-12 (or just 12)"`
 }
 
-// CommentToolInput is add_comment's input: agents reply to passage comments but don't anchor new ones.
+// CommentToolInput is add_comment's input: agents reply to passage comments (on a plan or a story) but don't anchor new ones.
 type CommentToolInput struct {
-	ID      string `json:"id" jsonschema:"task id"`
+	ID      string `json:"id" jsonschema:"task or story id"`
 	Text    string `json:"text" jsonschema:"markdown comment"`
 	ReplyTo int64  `json:"reply_to,omitempty" jsonschema:"comment id to answer, e.g. #41 from get_plan's open comments: say what you changed (or why not)"`
+}
+
+type StoryDeleteInput struct {
+	ID string `json:"id" jsonschema:"story id"`
 }
 
 type CheckInput struct {
@@ -402,6 +406,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			"A task that should not be done at all (duplicate, obsolete, won't fix) is closed with close_task and a reason, not finished.\n" +
 			"Tasks can have sub-tasks one level deep (parent on create_task/update_task). Work on the sub-tasks; a parent can't be finished while any is open.\n" +
 			"For non-trivial work, attach an implementation plan with set_plan before coding; a human approves it on the board, so build only once get_plan says approved.\n" +
+			"Stories (optional) group tasks: create_task/update_task story=, list_stories, create_story.\n" +
 			"Every result includes the task url; share it with the user. Columns and labels accept names in any case; ids accept 12 or KB-12. " +
 			"Tasks marked human-only are not yours: they are hidden from list_tasks and read-only. If a call returns permission denied, don't retry; tell the user.",
 	})
@@ -415,6 +420,9 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		st := fmt.Sprintf("%s [%s] %s %q", t.ID, t.Column, t.Priority, t.Title)
 		if t.Parent != "" {
 			st += " ↳" + t.Parent
+		}
+		if t.Story != "" {
+			st += " ⊂" + t.Story
 		}
 		if t.Assignee != "" {
 			st += " @" + t.Assignee
@@ -727,19 +735,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.Description != "" {
 				o.WriteString("\n\n" + t.Description)
 			}
-			for _, c := range t.Comments {
-				fmt.Fprintf(&o, "\n\n-- #%d %s", c.ID, c.Who)
-				switch {
-				case c.ReplyTo != 0:
-					fmt.Fprintf(&o, " (reply to #%d)", c.ReplyTo)
-				case c.Quote != "":
-					fmt.Fprintf(&o, " on the plan [%s] %q", c.Section, c.Quote)
-					if c.Resolved {
-						o.WriteString(" (resolved)")
-					}
-				}
-				o.WriteString(":\n" + c.Text)
-			}
+			writeComments(&o, t.Comments)
 			return text(o.String()), nil, nil
 		})
 
@@ -756,6 +752,9 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		in.Priority = strings.ToLower(strings.TrimSpace(in.Priority))
 		if strings.TrimSpace(in.Parent) != "" {
 			in.Parent = id(b, in.Parent)
+		}
+		if strings.TrimSpace(in.Story) != "" {
+			in.Story = id(b, in.Story)
 		}
 		if strings.EqualFold(in.Assignee, "me") {
 			in.Assignee = agent
@@ -838,6 +837,10 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if in.Parent != nil && strings.TrimSpace(*in.Parent) != "" {
 				p := id(b, *in.Parent)
 				in.Parent = &p
+			}
+			if in.Story != nil && strings.TrimSpace(*in.Story) != "" {
+				p := id(b, *in.Story)
+				in.Story = &p
 			}
 			t, err := s.UpdateTask(agent, "mcp", in)
 			if err != nil {
@@ -1088,8 +1091,8 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return text(taskStatus("Closed", t, b)), nil, nil
 		})
 
-	mcp.AddTool(srv, &mcp.Tool{Name: "add_comment", Description: "Add a markdown comment to a task: progress notes, questions for the user, findings. Code blocks, mermaid and svg render in the UI. " +
-		"reply_to answers a comment (one level of threads), e.g. a reviewer's comment on a passage of the plan."},
+	mcp.AddTool(srv, &mcp.Tool{Name: "add_comment", Description: "Add a markdown comment to a task or a story: progress notes, questions for the user, findings. Code blocks, mermaid and svg render in the UI. " +
+		"reply_to answers a comment (one level of threads), e.g. a reviewer's comment on a passage of a plan or a story's description."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, tin CommentToolInput) (*mcp.CallToolResult, any, error) {
 			in := store.CommentInput{ID: tin.ID, Text: tin.Text, ReplyTo: tin.ReplyTo}
 			b, err := meta()
@@ -1104,7 +1107,11 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
-			return text(fmt.Sprintf("Commented on %s (#%d) · %s%s", in.ID, c.ID, link, in.ID)), nil, nil
+			at := link + in.ID
+			if _, err := s.Story(in.ID); err == nil {
+				at = link + "stories/" + in.ID
+			}
+			return text(fmt.Sprintf("Commented on %s (#%d) · %s", in.ID, c.ID, at)), nil, nil
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_plans", Annotations: ro,
@@ -1151,7 +1158,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.PlanPath != "" {
 				file = " · file " + t.PlanPath
 			}
-			return text(fmt.Sprintf("plan of %s %q: v%d %s%s · %s\n\n%s%s", t.ID, t.Title, t.PlanVersion, t.PlanStatus, file, link+t.ID, body, planComments(t))), nil, nil
+			return text(fmt.Sprintf("plan of %s %q: v%d %s%s · %s\n\n%s%s", t.ID, t.Title, t.PlanVersion, t.PlanStatus, file, link+t.ID, body, openPassages(t.Comments, "plan", t.PlanVersion, "Revise the plan"))), nil, nil
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_plan",
@@ -1204,6 +1211,137 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return text("Deleted " + tid), nil, nil
 		})
 
+	// ---- stories: a story groups tasks (optional), and shows their plans
+
+	storyLine := func(st store.Story, tasks []store.Task, finished map[string]bool) string {
+		l := fmt.Sprintf("story %s [%s] %q · %s", st.ID, st.Status, st.Title, store.StoryRollup(tasks, finished))
+		if len(st.Labels) > 0 {
+			l += " #" + strings.Join(st.Labels, " #")
+		}
+		return l
+	}
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_stories", Annotations: ro,
+		Description: "Stories on this board, one line each: id, status (set by a human), title and progress (tasks done, plans implemented). Then get_story id."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			stories, err := s.Stories()
+			if err != nil {
+				return nil, nil, err
+			}
+			tasks, err := s.Tasks()
+			if err != nil {
+				return nil, nil, err
+			}
+			tasksByStory, finished := store.ByStory(tasks), store.Finished(b.Columns)
+			lines := make([]string, len(stories))
+			for i, st := range stories {
+				lines[i] = storyLine(st, tasksByStory[st.ID], finished)
+			}
+			return text(fmt.Sprintf("%d story(ies)\n%s", len(stories), strings.Join(lines, "\n"))), nil, nil
+		})
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "get_story", Annotations: ro,
+		Description: "A story: description, progress, its tasks with their plans' status and version (human-only tasks are left out), its comments (with ids for reply_to) " +
+			"and reviewers' open comments on passages of the description (revise it with update_story, then answer each with add_comment reply_to). id accepts 9 or KB-9."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, any, error) {
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			st, err := s.Story(id(b, in.ID))
+			if err != nil {
+				return nil, nil, err
+			}
+			all, err := s.Tasks()
+			if err != nil {
+				return nil, nil, err
+			}
+			tasks := store.ByStory(all)[st.ID]
+			var o strings.Builder
+			o.WriteString(storyLine(st, tasks, store.Finished(b.Columns)))
+			if st.Description != "" {
+				o.WriteString("\n\n" + st.Description + "\n")
+			}
+			fmt.Fprintf(&o, "\n%sstories/%s\ntasks (%d); %s", link, st.ID, len(tasks), urlNote)
+			hidden := 0
+			for _, t := range tasks {
+				if t.Human { // not yours, as in list_tasks
+					hidden++
+					continue
+				}
+				o.WriteString("\n- " + line(t, 0))
+			}
+			if hidden > 0 {
+				fmt.Fprintf(&o, "\n(%d human-only task(s) hidden)", hidden)
+			}
+			writeComments(&o, plainComments(st.Comments))
+			o.WriteString(openPassages(st.Comments, "description", 0, "Revise the description (update_story)"))
+			return text(o.String()), nil, nil
+		})
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "create_story", InputSchema: agentSchema[store.StoryInput](),
+		Description: "Create an empty story: a larger piece of work that groups tasks, and their plans. Check list_stories first. " +
+			"Then put tasks in it with create_task / update_task story=<id>. Needs the create permission."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in store.StoryInput) (*mcp.CallToolResult, any, error) {
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := guard(b, "", "create"); err != nil {
+				return nil, nil, err
+			}
+			in.Labels = resolveLabels(b.Labels, in.Labels)
+			st, err := s.CreateStory(agent, "mcp", in)
+			if err != nil {
+				return nil, nil, err
+			}
+			return text(fmt.Sprintf("Created story %s %q · %sstories/%s", st.ID, st.Title, link, st.ID)), nil, nil
+		})
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "update_story", InputSchema: agentSchema[store.StoryPatch](),
+		Description: "Change a story's title, description or labels. Its status is set by a human on the board; its progress follows its tasks and plans. Needs the edit permission."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in store.StoryPatch) (*mcp.CallToolResult, any, error) {
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := guard(b, "", "edit"); err != nil {
+				return nil, nil, err
+			}
+			if in.Labels != nil {
+				l := resolveLabels(b.Labels, *in.Labels)
+				in.Labels = &l
+			}
+			in.ID = id(b, in.ID)
+			st, err := s.UpdateStory(agent, "mcp", in)
+			if err != nil {
+				return nil, nil, err
+			}
+			return text(fmt.Sprintf("Updated story %s %q", st.ID, st.Title)), nil, nil
+		})
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "delete_story", Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true)},
+		Description: "Delete a story and its comments. Its tasks stay, with their plans, and leave it. " +
+			"Only when the user explicitly asks. Needs the delete permission."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in StoryDeleteInput) (*mcp.CallToolResult, any, error) {
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := guard(b, "", "delete"); err != nil {
+				return nil, nil, err
+			}
+			sid := id(b, in.ID)
+			if err := s.DeleteStory(agent, "mcp", sid); err != nil {
+				return nil, nil, err
+			}
+			return text("Deleted story " + sid), nil, nil
+		})
+
 	// ---- prompts
 
 	srv.AddPrompt(&mcp.Prompt{Name: "plan", Description: "Break a goal into kanban tasks on this board (tasks only; an implementation plan for one task is set_plan and the kanban-plan skill)",
@@ -1223,18 +1361,41 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 	return srv
 }
 
-// planComments lists a plan's open passage comments with their replies, for get_plan: what the reviewer
-// wants changed, and where.
-func planComments(t store.Task) string {
+// writeComments appends an item's comments with their ids, for reply_to. Only a task's list holds passage comments
+// (get_story leaves them to openPassages), so they quote "the plan".
+func writeComments(o *strings.Builder, cs []store.Comment) {
+	for _, c := range cs {
+		fmt.Fprintf(o, "\n\n-- #%d %s", c.ID, c.Who)
+		switch {
+		case c.ReplyTo != 0:
+			fmt.Fprintf(o, " (reply to #%d)", c.ReplyTo)
+		case c.Quote != "":
+			o.WriteString(" on the plan")
+			if c.Section != "" {
+				fmt.Fprintf(o, " [%s]", c.Section)
+			}
+			fmt.Fprintf(o, " %q", c.Quote)
+			if c.Resolved {
+				o.WriteString(" (resolved)")
+			}
+		}
+		o.WriteString(":\n" + c.Text)
+	}
+}
+
+// openPassages lists the open comments on passages of an item's text, with their replies, for get_plan and
+// get_story: what a reviewer wants changed, and where. what names the text ("plan", "description"), version is
+// the plan's current version (0: the text has no versions) and revise says how to change it.
+func openPassages(cs []store.Comment, what string, version int, revise string) string {
 	replies := map[int64][]store.Comment{}
-	for _, c := range t.Comments {
+	for _, c := range cs {
 		if c.ReplyTo != 0 {
 			replies[c.ReplyTo] = append(replies[c.ReplyTo], c)
 		}
 	}
 	var o strings.Builder
 	n := 0
-	for _, c := range t.Comments {
+	for _, c := range cs {
 		if c.Quote == "" || c.ReplyTo != 0 || c.Resolved {
 			continue
 		}
@@ -1244,7 +1405,7 @@ func planComments(t store.Task) string {
 			sec = "[" + c.Section + "] "
 		}
 		ver := ""
-		if c.PlanVersion != t.PlanVersion {
+		if c.PlanVersion != version {
 			ver = fmt.Sprintf(" (made on v%d)", c.PlanVersion)
 		}
 		fmt.Fprintf(&o, "\n- #%d %s%q%s, %s: %s", c.ID, sec, c.Quote, ver, c.Who, oneLine(c.Text))
@@ -1255,7 +1416,21 @@ func planComments(t store.Task) string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("\n\n---\nOpen comments on passages of this plan (%d). Revise the plan for each, then answer with add_comment reply_to=<#id>; a human resolves them on the board:%s", n, o.String())
+	return fmt.Sprintf("\n\n---\nOpen comments on passages of this %s (%d). %s for each, then answer with add_comment reply_to=<#id>; a human resolves them on the board:%s", what, n, revise, o.String())
+}
+
+// plainComments leaves out the passage threads (each passage comment and its replies): openPassages lists the open ones.
+func plainComments(cs []store.Comment) []store.Comment {
+	passage := map[int64]bool{}
+	var out []store.Comment
+	for _, c := range cs {
+		if c.Quote != "" && c.ReplyTo == 0 {
+			passage[c.ID] = true
+		} else if !passage[c.ReplyTo] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

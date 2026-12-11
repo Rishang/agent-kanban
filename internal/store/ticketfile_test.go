@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestRenderTicketRoundTrip(t *testing.T) {
+func TestRenderYAMLRoundTrip(t *testing.T) {
 	desc := "Intro: with colons, # not a comment\n\n---\n\n```go\nfunc x() {}\n```\n\ttabbed line   \nlast line  "
 	f := TicketFile{
 		ID: "KB-1", Title: "Fix: the \"thing\" #1", Status: "open", Column: "QA", Priority: "high",
@@ -17,12 +17,12 @@ func TestRenderTicketRoundTrip(t *testing.T) {
 		Subtasks:  []TicketSubtask{{"KB-2", "child", RoleDone}},
 		Plan:      &TicketPlan{"approved", 3, 3},
 		Checklist: []TicketCheck{{"one: two", true}},
-		Comments: []TicketComment{
+		Comments: []FileComment{
 			{ID: 7, Who: "noobi", At: "2026-11-28T10:04:00Z", Quote: "temp file, rename", Section: "Proposed approach", PlanVersion: 2, Resolved: true, Text: "Windows?"},
 			{ID: 8, Who: "claude", At: "2026-11-28T10:05:00Z", ReplyTo: 7, Text: "line one\nline two"},
 		},
 	}
-	b, err := RenderTicket(f)
+	b, err := renderYAML(f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestRenderTicketRoundTrip(t *testing.T) {
 	if got.Description != "Intro: with colons, # not a comment\n\n---\n\n```go\nfunc x() {}\n```\n\ttabbed line\nlast line" {
 		t.Fatalf("description: %q", got.Description)
 	}
-	b2, _ := RenderTicket(f)
+	b2, _ := renderYAML(f)
 	if !bytes.Equal(b, b2) {
 		t.Fatal("same ticket rendered differently twice")
 	}
