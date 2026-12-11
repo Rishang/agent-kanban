@@ -156,14 +156,18 @@ func saveSetup(envPath string, realEnv map[string]string, in map[string]string) 
 		if !changed || u == "" || u == file[url] || (url == "AGENT_KANBAN_STATE" && !isS3) {
 			continue // unchanged, removed, or a URL that doesn't use these secrets
 		}
-		custom := url == "AGENT_KANBAN_STATE" && pu.Query().Get("endpoint") != "" // not AWS: never the server's AWS_* keys
 		for _, s := range secrets {
 			typed := in[s] != ""
 			if !typed && (file[s] != "" || realEnv[s] != "") {
 				return false, fmt.Errorf("the URL changed: enter %s again (a saved secret only goes to the URL it was saved with)", s)
 			}
-			// A custom endpoint would otherwise get the server's own AWS_* credentials at the next start.
-			if !typed && custom {
+		}
+	}
+	// On the settings as saved, not only on a URL change: a custom (non-AWS) endpoint must have its own keys,
+	// else the server would sign its requests with its own AWS_* credentials at the next start.
+	if pu, _ := neturl.Parse(next("AGENT_KANBAN_STATE")); pu != nil && strings.EqualFold(pu.Scheme, "s3") && pu.Query().Get("endpoint") != "" {
+		for _, s := range urlSecrets["AGENT_KANBAN_STATE"] {
+			if next(s) == "" && realEnv[s] == "" {
 				return false, fmt.Errorf("an S3 endpoint other than AWS needs its own keys: enter %s", s)
 			}
 		}

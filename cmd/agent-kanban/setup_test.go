@@ -100,3 +100,12 @@ func TestSaveSetupEnvSecretAndEndpoint(t *testing.T) {
 		t.Fatalf("AWS S3 with the server's AWS credentials: %v", err)
 	}
 }
+
+// Removing the keys of a saved custom endpoint is refused too: the URL didn't change, but it would fall back to AWS_*.
+func TestSaveSetupKeepsEndpointKeys(t *testing.T) {
+	p := filepath.Join(t.TempDir(), ".env")
+	os.WriteFile(p, []byte("AGENT_KANBAN_STATE=s3://b/x?endpoint=http://minio:9000\nAGENT_KANBAN_S3_ACCESS_KEY_ID=a\nAGENT_KANBAN_S3_SECRET_ACCESS_KEY=s\n"), 0o600)
+	if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_S3_SECRET_ACCESS_KEY": ""}); err == nil {
+		t.Fatal("removed the key of a custom endpoint")
+	}
+}
