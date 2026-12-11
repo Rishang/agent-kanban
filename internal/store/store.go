@@ -181,7 +181,7 @@ type Task struct {
 	Link         string    `json:"link,omitempty"`
 	Human        bool      `json:"human,omitempty"`
 	Parent       string    `json:"parent,omitempty"`     // parent task id; sub-tasks are one level deep
-	Story        string    `json:"story,omitempty"`      // story id; a task with a plan always has one, a sub-task has its parent's
+	Story        string    `json:"story,omitempty"`      // optional story id; a sub-task has its parent's
 	Plan         string    `json:"plan,omitempty"`       // implementation plan, markdown (see SetPlan)
 	PlanStatus   string    `json:"planStatus,omitempty"` // one of PlanStatuses
 	PlanVersion  int       `json:"planVersion,omitempty"`
@@ -908,7 +908,10 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 				t.Parent = np
 				changed = append(changed, map[bool]string{true: "parent → " + np, false: "made top-level"}[np != ""])
 				if np != "" {
-					pt, _ := getTask(tx, s.pid, np)
+					pt, err := getTask(tx, s.pid, np)
+					if err != nil {
+						return Event{}, err
+					}
 					story = pt.Story // a sub-task is in its parent's story
 				}
 			}

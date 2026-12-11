@@ -267,7 +267,7 @@ func StoryRollup(tasks []Task, finished map[string]bool) Rollup {
 		if finished[t.Column] {
 			r.TasksDone++
 		}
-		if t.PlanStatus == "" { // every plan has a status; the board blanks an html plan's body
+		if t.PlanStatus == "" { // no plan on this task
 			continue
 		}
 		r.Plans++
