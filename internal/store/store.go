@@ -212,20 +212,20 @@ type Event struct {
 }
 
 type Board struct {
-	Project       Project          `json:"project"`
-	Settings      Settings         `json:"settings"`
-	Columns       []Column         `json:"columns"`
-	Members       []Member         `json:"members"`
-	Labels        []Label          `json:"labels"`
-	Priorities    []string         `json:"priorities"`
-	StoryStatuses []string         `json:"storyStatuses"`
-	Stories       []Story          `json:"stories"`
-	Tasks         []Task           `json:"tasks"`
-	Events        []Event          `json:"events"`
-	Seen          map[string]int64 `json:"seen"` // agent -> last MCP call (unix ms)
-	DB            string           `json:"db"`
-	Sync          *SyncStatus      `json:"sync,omitempty"`
-	Supabase      string           `json:"supabase,omitempty"` // what the Supabase mirror still needs ("" when it is set up)
+	Project    Project          `json:"project"`
+	Settings   Settings         `json:"settings"`
+	Columns    []Column         `json:"columns"`
+	Members    []Member         `json:"members"`
+	Labels     []Label          `json:"labels"`
+	Priorities []string         `json:"priorities"`
+	Statuses   []string         `json:"storyStatuses"` // a story's possible statuses (StoryStatuses)
+	Stories    []Story          `json:"stories"`
+	Tasks      []Task           `json:"tasks"`
+	Events     []Event          `json:"events"`
+	Seen       map[string]int64 `json:"seen"` // agent -> last MCP call (unix ms)
+	DB         string           `json:"db"`
+	Sync       *SyncStatus      `json:"sync,omitempty"`
+	Supabase   string           `json:"supabase,omitempty"` // what the Supabase mirror still needs ("" when it is set up)
 }
 
 // Inputs shared by the web API and MCP tools.
@@ -382,35 +382,24 @@ func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	return t, nil
 }
 
-// getTasks loads the project's tasks in position order; Comments stays empty unless comments is set.
-func getTasks(q querier, pid string, comments bool) ([]Task, error) {
+// getTasks loads the project's tasks in position order, each with its comments from cm (from commentsByItem;
+// nil leaves Comments empty).
+func getTasks(q querier, pid string, cm map[string][]Comment) ([]Task, error) {
 	rows, err := q.Query(`SELECT `+taskCols+` FROM tasks WHERE project=? ORDER BY pos`, pid)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	out := []Task{} // never null in JSON: the UI maps over it
 	for rows.Next() {
 		t, err := scanTask(rows)
 		if err != nil {
-			rows.Close()
 			return nil, err
 		}
+		t.Comments = commentsOf(cm, t.ID)
 		out = append(out, t)
 	}
-	rows.Close()
-	if !comments {
-		return out, nil
-	}
-	cm, err := commentsByItem(q, pid)
-	if err != nil {
-		return nil, err
-	}
-	for i, t := range out {
-		if cs := cm[t.ID]; cs != nil {
-			out[i].Comments = cs
-		}
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
 func getTask(q querier, pid, id string) (Task, error) {
@@ -468,7 +457,7 @@ func (s *Store) board(full bool) (Board, error) {
 	if b.Members, err = getMembers(s.db); err != nil {
 		return b, err
 	}
-	b.Priorities, b.StoryStatuses, b.DB = Priorities, StoryStatuses, s.path
+	b.Priorities, b.Statuses, b.DB = Priorities, StoryStatuses, s.path
 	if !full {
 		ts, err := taskLabels(s.db, s.pid)
 		if err != nil {
@@ -478,10 +467,15 @@ func (s *Store) board(full bool) (Board, error) {
 		return b, err
 	}
 	s.RefreshPlans() // pick up plan files edited in the repo before showing them
-	if b.Tasks, err = getTasks(s.db, s.pid, true); err != nil {
+	// every comment, read once for both tasks and stories
+	cm, err := commentsByItem(s.db, s.pid)
+	if err != nil {
 		return b, err
 	}
-	if b.Stories, err = getStories(s.db, s.pid, true); err != nil {
+	if b.Tasks, err = getTasks(s.db, s.pid, cm); err != nil {
+		return b, err
+	}
+	if b.Stories, err = getStories(s.db, s.pid, cm); err != nil {
 		return b, err
 	}
 	grouped, fin := ByStory(b.Tasks), Finished(b.Columns)
@@ -503,7 +497,7 @@ func (s *Store) board(full bool) (Board, error) {
 }
 
 // Tasks returns the tasks in board order without comments (Comments is empty); see CommentCounts.
-func (s *Store) Tasks() ([]Task, error) { return getTasks(s.db, s.pid, false) }
+func (s *Store) Tasks() ([]Task, error) { return getTasks(s.db, s.pid, nil) }
 
 // CommentCounts maps task id to its number of comments.
 func (s *Store) CommentCounts() (map[string]int, error) {
@@ -1222,7 +1216,7 @@ func (s *Store) rewriteLabels(tx *sql.Tx, fn func([]string) []string) error {
 	if err != nil {
 		return err
 	}
-	stories, err := getStories(tx, s.pid, false)
+	stories, err := getStories(tx, s.pid, nil)
 	if err != nil {
 		return err
 	}

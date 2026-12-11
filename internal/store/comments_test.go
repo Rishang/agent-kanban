@@ -210,6 +210,9 @@ func TestStoryComments(t *testing.T) {
 	if n, _ := s.CommentCounts(); n[st.ID] != 0 {
 		t.Fatal("story comments survived its delete")
 	}
+	if ev, _ := s.Events(1); !strings.Contains(ev[0].Detail, "3 comment(s) deleted") {
+		t.Fatalf("delete event: %+v", ev[0])
+	}
 }
 
 func readFile(t *testing.T, path string) string {

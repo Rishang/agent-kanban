@@ -34,7 +34,7 @@ Stories take comments as tasks do. On the board, people select text in a story's
 
 ## Deleting a story
 
-Only when the user explicitly asks. The tasks stay on the board and leave the story, but **plans of its tasks are deleted with it**, and so are the story's own comments (their files in `.agent-kanban/plans/` stay in the repo, unlinked).
+Only when the user explicitly asks. The tasks stay on the board and leave the story, but **plans of its tasks are deleted with it** (the plan files in `.agent-kanban/plans/` stay in the repo, unlinked). The story's own comments are deleted too.
 1. Call `delete_story id` without `confirm`. If its tasks have plans, nothing changes and the reply lists them.
 2. Show that list to the user and ask whether to delete those plans too.
 3. Only if they agree, call `delete_story id confirm=[…]` with the task ids the reply gave. If a plan was added or removed in between, it is refused with the new list: show that and ask again. A story without plans is deleted by the first call.

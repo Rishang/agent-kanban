@@ -736,7 +736,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.Description != "" {
 				o.WriteString("\n\n" + t.Description)
 			}
-			writeComments(&o, t.Comments, "plan")
+			writeComments(&o, t.Comments)
 			return text(o.String()), nil, nil
 		})
 
@@ -1159,7 +1159,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.PlanPath != "" {
 				file = " · file " + t.PlanPath
 			}
-			return text(fmt.Sprintf("plan of %s %q: v%d %s%s · %s\n\n%s%s", t.ID, t.Title, t.PlanVersion, t.PlanStatus, file, link+t.ID, body, planComments(t))), nil, nil
+			return text(fmt.Sprintf("plan of %s %q: v%d %s%s · %s\n\n%s%s", t.ID, t.Title, t.PlanVersion, t.PlanStatus, file, link+t.ID, body, openPassages(t.Comments, "plan", t.PlanVersion, "Revise the plan"))), nil, nil
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_plan",
@@ -1247,7 +1247,8 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_story", Annotations: ro,
-		Description: "A story: description, progress, its tasks with their plans' status and version (human-only tasks are left out) and comments (with ids for reply_to). id accepts 9 or KB-9."},
+		Description: "A story: description, progress, its tasks with their plans' status and version (human-only tasks are left out), its comments (with ids for reply_to) " +
+			"and reviewers' open comments on passages of the description (revise it with update_story, then answer each with add_comment reply_to). id accepts 9 or KB-9."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -1257,10 +1258,11 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
-			tasks, err := s.StoryTasks(st.ID)
+			all, err := s.Tasks()
 			if err != nil {
 				return nil, nil, err
 			}
+			tasks := store.ByStory(all)[st.ID]
 			var o strings.Builder
 			o.WriteString(storyLine(st, tasks, store.Finished(b.Columns)))
 			if st.Description != "" {
@@ -1278,7 +1280,8 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if hidden > 0 {
 				fmt.Fprintf(&o, "\n(%d human-only task(s) hidden)", hidden)
 			}
-			writeComments(&o, st.Comments, "description")
+			writeComments(&o, plainComments(st.Comments))
+			o.WriteString(openPassages(st.Comments, "description", 0, "Revise the description (update_story)"))
 			return text(o.String()), nil, nil
 		})
 
@@ -1364,16 +1367,16 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 	return srv
 }
 
-// writeComments appends an item's comments with their ids, for reply_to. what names the text a passage comment
-// quotes: a task's "plan", a story's "description".
-func writeComments(o *strings.Builder, cs []store.Comment, what string) {
+// writeComments appends an item's comments with their ids, for reply_to. Only a task's list holds passage comments
+// (get_story leaves them to openPassages), so they quote "the plan".
+func writeComments(o *strings.Builder, cs []store.Comment) {
 	for _, c := range cs {
 		fmt.Fprintf(o, "\n\n-- #%d %s", c.ID, c.Who)
 		switch {
 		case c.ReplyTo != 0:
 			fmt.Fprintf(o, " (reply to #%d)", c.ReplyTo)
 		case c.Quote != "":
-			fmt.Fprintf(o, " on the %s", what)
+			o.WriteString(" on the plan")
 			if c.Section != "" {
 				fmt.Fprintf(o, " [%s]", c.Section)
 			}
@@ -1386,18 +1389,19 @@ func writeComments(o *strings.Builder, cs []store.Comment, what string) {
 	}
 }
 
-// planComments lists a plan's open passage comments with their replies, for get_plan: what the reviewer
-// wants changed, and where.
-func planComments(t store.Task) string {
+// openPassages lists the open comments on passages of an item's text, with their replies, for get_plan and
+// get_story: what a reviewer wants changed, and where. what names the text ("plan", "description"), version is
+// the plan's current version (0: the text has no versions) and revise says how to change it.
+func openPassages(cs []store.Comment, what string, version int, revise string) string {
 	replies := map[int64][]store.Comment{}
-	for _, c := range t.Comments {
+	for _, c := range cs {
 		if c.ReplyTo != 0 {
 			replies[c.ReplyTo] = append(replies[c.ReplyTo], c)
 		}
 	}
 	var o strings.Builder
 	n := 0
-	for _, c := range t.Comments {
+	for _, c := range cs {
 		if c.Quote == "" || c.ReplyTo != 0 || c.Resolved {
 			continue
 		}
@@ -1407,7 +1411,7 @@ func planComments(t store.Task) string {
 			sec = "[" + c.Section + "] "
 		}
 		ver := ""
-		if c.PlanVersion != t.PlanVersion {
+		if c.PlanVersion != version {
 			ver = fmt.Sprintf(" (made on v%d)", c.PlanVersion)
 		}
 		fmt.Fprintf(&o, "\n- #%d %s%q%s, %s: %s", c.ID, sec, c.Quote, ver, c.Who, oneLine(c.Text))
@@ -1418,7 +1422,21 @@ func planComments(t store.Task) string {
 	if n == 0 {
 		return ""
 	}
-	return fmt.Sprintf("\n\n---\nOpen comments on passages of this plan (%d). Revise the plan for each, then answer with add_comment reply_to=<#id>; a human resolves them on the board:%s", n, o.String())
+	return fmt.Sprintf("\n\n---\nOpen comments on passages of this %s (%d). %s for each, then answer with add_comment reply_to=<#id>; a human resolves them on the board:%s", what, n, revise, o.String())
+}
+
+// plainComments leaves out the passage threads (each passage comment and its replies): openPassages lists the open ones.
+func plainComments(cs []store.Comment) []store.Comment {
+	passage := map[int64]bool{}
+	var out []store.Comment
+	for _, c := range cs {
+		if c.Quote != "" && c.ReplyTo == 0 {
+			passage[c.ID] = true
+		} else if !passage[c.ReplyTo] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

@@ -60,8 +60,8 @@ func TestStoryOps(t *testing.T) {
 		json.NewDecoder(r.Body).Decode(&b)
 		r.Body.Close()
 	}
-	if len(b.Stories) != 1 || b.Stories[0].Progress == nil || b.Stories[0].Progress.Plans != 1 || len(b.StoryStatuses) != 4 {
-		t.Fatalf("board stories: %+v %v", b.Stories, b.StoryStatuses)
+	if len(b.Stories) != 1 || b.Stories[0].Progress == nil || b.Stories[0].Progress.Plans != 1 || len(b.Statuses) != 4 {
+		t.Fatalf("board stories: %+v %v", b.Stories, b.Statuses)
 	}
 	if code, out := op("delete_story", `{"id":"KB-1","confirm":[]}`, nil); code != 400 || !strings.Contains(out, task.ID) {
 		t.Fatalf("delete_story without the plan confirmed = %d %s", code, out)

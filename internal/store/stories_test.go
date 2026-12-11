@@ -88,9 +88,9 @@ func storyScenario(t *testing.T, d *DB) {
 	if _, err := s.UpdateTask("me", "ui", TaskPatch{ID: a.ID, Story: &st.ID}); err != nil {
 		t.Fatal(err)
 	}
-	ts, _ := s.StoryTasks(st.ID)
-	if len(ts) != 2 {
-		t.Fatalf("story tasks: %d", len(ts))
+	all, _ := s.Tasks()
+	if ts := ByStory(all)[st.ID]; len(ts) != 2 {
+		t.Fatalf("story tasks: %d", len(ByStory(all)[st.ID]))
 	}
 
 	// only people set the status

@@ -292,7 +292,7 @@ func (d *DB) linkPlanFiles(pid string) {
 	if d.writable() != nil {
 		return // read-only: the plan_path links below would never reach the shared state; the writer links them
 	}
-	tasks, err := getTasks(d.db, pid, true)
+	tasks, err := getTasks(d.db, pid, nil)
 	if err != nil {
 		return
 	}

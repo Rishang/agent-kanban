@@ -39,7 +39,7 @@ type TicketFile struct {
 	Plan        *TicketPlan     `yaml:"plan,omitempty"`
 	Description string          `yaml:"description"`
 	Checklist   []TicketCheck   `yaml:"checklist,omitempty"`
-	Comments    []TicketComment `yaml:"comments,omitempty"`
+	Comments    []FileComment   `yaml:"comments,omitempty"`
 }
 
 type TicketSubtask struct {
@@ -59,10 +59,10 @@ type TicketCheck struct {
 	Done bool   `yaml:"done"`
 }
 
-// TicketComment is one comment of a ticket or story file. Replies point at their thread's first comment
+// FileComment is one comment of a ticket or story file. Replies point at their thread's first comment
 // (reply_to); a comment on a passage (of a task's plan or a story's description) carries the quoted text, its
 // ## section, the plan version it was made on (plans only) and whether a human resolved it.
-type TicketComment struct {
+type FileComment struct {
 	ID          int64  `yaml:"id"`
 	Who         string `yaml:"who"`
 	At          string `yaml:"at"`
@@ -136,10 +136,10 @@ func ticketFileOf(t Task, cols map[string]ticketCol, subs []Task) TicketFile {
 }
 
 // fileComments is the comments of a ticket or story file.
-func fileComments(cs []Comment) []TicketComment {
-	var out []TicketComment
+func fileComments(cs []Comment) []FileComment {
+	var out []FileComment
 	for _, c := range cs {
-		out = append(out, TicketComment{ID: c.ID, Who: c.Who, At: fileTime(c.T), ReplyTo: c.ReplyTo, Quote: c.Quote,
+		out = append(out, FileComment{ID: c.ID, Who: c.Who, At: fileTime(c.T), ReplyTo: c.ReplyTo, Quote: c.Quote,
 			Section: c.Section, PlanVersion: c.PlanVersion, Resolved: c.Resolved, Text: fileText(c.Text)})
 	}
 	return out
@@ -182,15 +182,15 @@ const StoryDir = ".agent-kanban/stories"
 
 // StoryFile is the content of one story file: a one-way export like ticket files, for every story.
 type StoryFile struct {
-	ID          string          `yaml:"id"`
-	Title       string          `yaml:"title"`
-	Status      string          `yaml:"status"` // set by a human on the board
-	Labels      []string        `yaml:"labels"`
-	Created     string          `yaml:"created"`
-	Progress    string          `yaml:"progress"` // the rollup, derived from the tasks and plans below
-	Tasks       []StoryFileRef  `yaml:"tasks,omitempty"`
-	Description string          `yaml:"description"`
-	Comments    []TicketComment `yaml:"comments,omitempty"`
+	ID          string         `yaml:"id"`
+	Title       string         `yaml:"title"`
+	Status      string         `yaml:"status"` // set by a human on the board
+	Labels      []string       `yaml:"labels"`
+	Created     string         `yaml:"created"`
+	Progress    string         `yaml:"progress"` // the rollup, derived from the tasks and plans below
+	Tasks       []StoryFileRef `yaml:"tasks,omitempty"`
+	Description string         `yaml:"description"`
+	Comments    []FileComment  `yaml:"comments,omitempty"`
 }
 
 type StoryFileRef struct {

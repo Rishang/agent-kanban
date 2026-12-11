@@ -205,9 +205,15 @@ func TestStoryTools(t *testing.T) {
 	if code, out := call("add_comment", fmt.Sprintf(`{"id":"1","text":"under 100 ms","reply_to":%d}`, c.ID)); code != 200 || !strings.Contains(out, "/#"+s.ProjectID()+"/stories/KB-1") {
 		t.Errorf("add_comment on a story = %d %s", code, out)
 	}
-	if code, out := call("get_story", `{"id":"1"}`); code != 200 || !strings.Contains(out, fmt.Sprintf(`-- #%d me on the description [Goal] "fast search":`, c.ID)) ||
-		!strings.Contains(out, fmt.Sprintf("bot (reply to #%d):\nunder 100 ms", c.ID)) {
+	s.AddComment("me", "ui", store.CommentInput{ID: "KB-1", Text: "ship it"})
+	// as get_plan does: the open passage threads with what to do, plain comments in full
+	if code, out := call("get_story", `{"id":"1"}`); code != 200 || !strings.Contains(out, "Revise the description (update_story) for each") ||
+		!strings.Contains(out, fmt.Sprintf(`- #%d [Goal] "fast search", me: how fast?`+"\n  - bot: under 100 ms", c.ID)) || !strings.Contains(out, " me:\nship it") {
 		t.Errorf("get_story comments = %d %s", code, out)
+	}
+	s.ResolveComment("me", "ui", "KB-1", c.ID, true)
+	if _, out := call("get_story", `{"id":"1"}`); strings.Contains(out, "[Goal]") || strings.Contains(out, "under 100 ms") {
+		t.Errorf("get_story lists a resolved thread: %s", out)
 	}
 	if code, out := call("list_stories", ""); code != 200 || !strings.Contains(out, `story KB-1 [open] "Search"`) {
 		t.Errorf("list_stories = %d %s", code, out)

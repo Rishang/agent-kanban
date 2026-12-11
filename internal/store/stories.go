@@ -61,35 +61,24 @@ func scanStory(sc interface{ Scan(...any) error }) (Story, error) {
 	return st, err
 }
 
-// getStories loads the project's stories, oldest first; Comments stays empty unless comments is set.
-func getStories(q querier, pid string, comments bool) ([]Story, error) {
+// getStories loads the project's stories, oldest first, each with its comments from cm (from commentsByItem;
+// nil leaves Comments empty).
+func getStories(q querier, pid string, cm map[string][]Comment) ([]Story, error) {
 	rows, err := q.Query(`SELECT `+storyCols+` FROM stories WHERE project=? ORDER BY created, id`, pid)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	out := []Story{}
 	for rows.Next() {
 		st, err := scanStory(rows)
 		if err != nil {
-			rows.Close()
 			return nil, err
 		}
+		st.Comments = commentsOf(cm, st.ID)
 		out = append(out, st)
 	}
-	rows.Close()
-	if !comments || len(out) == 0 {
-		return out, rows.Err()
-	}
-	cm, err := commentsByItem(q, pid)
-	if err != nil {
-		return nil, err
-	}
-	for i, st := range out {
-		if cs := cm[st.ID]; cs != nil {
-			out[i].Comments = cs
-		}
-	}
-	return out, nil
+	return out, rows.Err()
 }
 
 // getStory loads one story with its comments.
@@ -110,8 +99,11 @@ func checkStory(q querier, pid, id string) error {
 	if id == "" {
 		return nil
 	}
-	_, err := getStory(q, pid, id)
-	return err
+	var x int
+	if q.QueryRow(`SELECT 1 FROM stories WHERE project=? AND id=?`, pid, id).Scan(&x) != nil {
+		return fmt.Errorf("story %q not found (list_stories shows them)", id)
+	}
+	return nil
 }
 
 func checkStoryStatus(st string) error {
@@ -122,15 +114,9 @@ func checkStoryStatus(st string) error {
 }
 
 // Stories lists the project's stories, oldest first.
-func (s *Store) Stories() ([]Story, error) { return getStories(s.db, s.pid, false) }
+func (s *Store) Stories() ([]Story, error) { return getStories(s.db, s.pid, nil) }
 
 func (s *Store) Story(id string) (Story, error) { return getStory(s.db, s.pid, id) }
-
-// StoryTasks is the story's tasks in board order, sub-tasks included.
-func (s *Store) StoryTasks(id string) ([]Task, error) {
-	ts, err := getTasks(s.db, s.pid, false)
-	return ByStory(ts)[id], err
-}
 
 // ByStory groups tasks by their story, keeping their order; tasks without one are left out.
 func ByStory(tasks []Task) map[string][]Task {
@@ -246,7 +232,7 @@ func (s *Store) DeleteStory(who, via, id string, confirmed []string) error {
 		if err != nil {
 			return Event{}, err
 		}
-		tasks, err := getTasks(tx, s.pid, false)
+		tasks, err := getTasks(tx, s.pid, nil)
 		if err != nil {
 			return Event{}, err
 		}
@@ -285,12 +271,16 @@ func (s *Store) DeleteStory(who, via, id string, confirmed []string) error {
 		if _, err := tx.Exec(`DELETE FROM stories WHERE project=? AND id=?`, s.pid, id); err != nil {
 			return Event{}, err
 		}
-		if _, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id=?`, s.pid, id); err != nil {
+		res, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id=?`, s.pid, id)
+		if err != nil {
 			return Event{}, err
 		}
 		detail := fmt.Sprintf("%s (%d task(s) unlinked", st.Title, n)
 		if len(planned) > 0 {
 			detail += fmt.Sprintf(", %d plan(s) removed", len(planned))
+		}
+		if c, _ := res.RowsAffected(); c > 0 {
+			detail += fmt.Sprintf(", %d comment(s) deleted", c)
 		}
 		return Event{Action: "deleted story", TaskID: id, Detail: detail + ")"}, nil
 	})
@@ -357,7 +347,7 @@ func (r Rollup) String() string {
 // its top-level task, given to that task and all its sub-tasks. Sub-tasks whose story differs from their parent's
 // get the parent's. A second run finds nothing to do. It records no event. Reports whether it changed anything.
 func (s *Store) adoptPlans(tx *sql.Tx) (bool, error) {
-	tasks, err := getTasks(tx, s.pid, false)
+	tasks, err := getTasks(tx, s.pid, nil)
 	if err != nil {
 		return false, err
 	}

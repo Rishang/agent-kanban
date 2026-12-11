@@ -128,7 +128,7 @@ so it is not a guard against untrusted code on this machine.
 | ⚡ | **Live** | Every change streams to open browsers over SSE; Activity shows who did what, via UI or MCP |
 | 🗂️ | **Rich tasks** | Priorities, labels, assignees, due dates, checklists, comments, links, WIP limits |
 | 📋 | **Plans** | Agents attach an implementation plan (MDX or an html-plan-report page) to a task; you review, edit and **Approve** it on the board before any code is written. Kept as specs in `.agent-kanban/plans/` synced both ways (the default), or in the database only (Settings → Storage) |
-| 💬 | **@mentions** | Comment `@claude` or `@agent` on a task or a plan passage and that agent's session (Claude Code, pi, opencode) answers in the thread |
+| 💬 | **@mentions** | Comment `@claude` or `@agent` on a task, a story or a highlighted passage and that agent's session (Claude Code, pi, opencode) answers in the thread |
 | 📝 | **Markdown** | Sanitized GitHub-flavoured markdown with highlighted code, mermaid diagrams and SVG |
 | 🔎 | **Search** | Every project at once, ranked, with filters like `is:open @claude #bug prio:high` (`is:done`, `is:closed`) |
 | 📁 | **Multi-project** | Each repo is a project in one shared database; task URLs like `/#my-app/KB-12` |
@@ -242,7 +242,7 @@ belongs to the task's story, so a story with three planned tasks has three plans
 - **Status and progress:** a story's status (`open`, `in-progress`, `done`, `closed`) is set by a person on the
   board. Its progress (tasks done, plans implemented, plans awaiting review) is derived and never changes the status.
 - **Board:** the **Stories** rail lists every story with its progress. Open one to edit its title and description,
-  set its status, add tasks and open their plans. A task's drawer has a **Story** field, and cards show their story.
+  set its status and open its tasks' plans. A task's drawer has a **Story** field (that is how a task joins a story), and cards show their story.
 - **Comments:** a story takes comments like a task's plan: select text in its description to comment on that
   passage (threads, resolve, outdated when the text changes), or add a comment on the whole story. Agents read them
   with `get_story` and answer with `add_comment reply_to`; only a person resolves one. Deleting a story deletes its comments.
@@ -269,7 +269,7 @@ file (and Supabase ticket row) also carries its plan's status, version and appro
 
 ## @mentions
 
-A board comment that mentions `@<agent>` or `@agent` (any case), on a task or on a highlighted plan passage, starts a turn in that agent's session: it reads the task, does what the comment asks and replies in the thread. Plain comments trigger nothing; ask the agent in chat to read them. Only humans' comments trigger, so agents can't wake each other. With [sync](#sync-across-machines-optional), comments written on the other machines trigger too, so share a synced board only with people you'd let instruct your agents.
+A board comment that mentions `@<agent>` or `@agent` (any case), on a task, a story or a highlighted passage of a plan or story description, starts a turn in that agent's session: it reads the task or story, does what the comment asks and replies in the thread. Plain comments trigger nothing; ask the agent in chat to read them. Only humans' comments trigger, so agents can't wake each other. With [sync](#sync-across-machines-optional), comments written on the other machines trigger too, so share a synced board only with people you'd let instruct your agents.
 
 ```sh
 agent-kanban watch --agent claude [--project ID] [--task KB-12,...]

@@ -86,31 +86,51 @@ func commentsByItem(q querier, pid string) (map[string][]Comment, error) {
 	return out, rows.Err()
 }
 
-// item is what a comment is on, as AddComment, ResolveComment and DeleteComment need it.
-type item struct {
-	table   string // tasks or stories: whose updated time a comment moves
-	text    string // what a passage comment quotes: the task's plan, the story's description
-	version int    // the plan's version; 0 on a story
-	what    string // "plan" or "description", for messages
+// commentsOf is id's comments in cm (from commentsByItem); never nil, the UI maps over it.
+func commentsOf(cm map[string][]Comment, id string) []Comment {
+	if cs := cm[id]; cs != nil {
+		return cs
+	}
+	return []Comment{}
 }
 
-// item finds the task or story id names.
-func (s *Store) item(q querier, id string) (item, error) {
-	it := item{table: "tasks", what: "plan"}
-	err := q.QueryRow(`SELECT plan,plan_version FROM tasks WHERE project=? AND id=?`, s.pid, id).Scan(&it.text, &it.version)
+// subject is what a comment is on: a task or a story, as AddComment, ResolveComment and DeleteComment need it.
+type subject struct {
+	id      string
+	story   bool   // a story; else a task
+	text    string // what a passage comment quotes: the task's plan, the story's description
+	version int    // the plan's version; 0 on a story
+}
+
+// what names the text a passage comment quotes, for messages.
+func (sj subject) what() string {
+	if sj.story {
+		return "description"
+	}
+	return "plan"
+}
+
+// findSubject looks up the task or story id names.
+func (s *Store) findSubject(q querier, id string) (subject, error) {
+	sj := subject{id: id}
+	err := q.QueryRow(`SELECT plan,plan_version FROM tasks WHERE project=? AND id=?`, s.pid, id).Scan(&sj.text, &sj.version)
 	if errors.Is(err, sql.ErrNoRows) {
-		it = item{table: "stories", what: "description"}
-		err = q.QueryRow(`SELECT descr FROM stories WHERE project=? AND id=?`, s.pid, id).Scan(&it.text)
+		sj = subject{id: id, story: true}
+		err = q.QueryRow(`SELECT descr FROM stories WHERE project=? AND id=?`, s.pid, id).Scan(&sj.text)
 		if errors.Is(err, sql.ErrNoRows) {
 			err = fmt.Errorf("task or story %q not found", id)
 		}
 	}
-	return it, err
+	return sj, err
 }
 
-// touch bumps the item's updated time after a change to its comments.
-func (s *Store) touch(tx *sql.Tx, it item, id string) error {
-	_, err := tx.Exec(`UPDATE `+it.table+` SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, id)
+// touch bumps the subject's updated time after a change to its comments.
+func (s *Store) touch(tx *sql.Tx, sj subject) error {
+	table := "tasks"
+	if sj.story {
+		table = "stories"
+	}
+	_, err := tx.Exec(`UPDATE `+table+` SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, sj.id)
 	return err
 }
 
@@ -121,7 +141,7 @@ func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err err
 		if strings.TrimSpace(in.Text) == "" {
 			return Event{}, errors.New("comment text is required")
 		}
-		it, err := s.item(tx, in.ID)
+		sj, err := s.findSubject(tx, in.ID)
 		if err != nil {
 			return Event{}, err
 		}
@@ -139,18 +159,18 @@ func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err err
 				c.ReplyTo = in.ReplyTo
 			}
 		} else if in.Anchor != nil {
-			if it.text == "" {
-				return Event{}, fmt.Errorf("%s has no %s to comment on", in.ID, it.what)
+			if sj.text == "" {
+				return Event{}, fmt.Errorf("%s has no %s to comment on", in.ID, sj.what())
 			}
 			if c.Anchor, err = cleanAnchor(*in.Anchor); err != nil {
 				return Event{}, err
 			}
-			c.PlanVersion = it.version // the version on screen when it was made
+			c.PlanVersion = sj.version // the version on screen when it was made
 		}
 		if c.ID, err = s.insertComment(tx, in.ID, c); err != nil {
 			return Event{}, err
 		}
-		return Event{Action: "commented on", TaskID: in.ID, CommentID: c.ID, Text: in.Text, Quote: c.Quote}, s.touch(tx, it, in.ID)
+		return Event{Action: "commented on", TaskID: in.ID, CommentID: c.ID, Text: in.Text, Quote: c.Quote}, s.touch(tx, sj)
 	})
 	return
 }
@@ -217,7 +237,7 @@ func (s *Store) ResolveComment(who, via, itemID string, id int64, resolved bool)
 		return errors.New("only people on the board resolve comments; reply instead (add_comment reply_to)")
 	}
 	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
-		it, err := s.item(tx, itemID)
+		sj, err := s.findSubject(tx, itemID)
 		if err != nil {
 			return Event{}, err
 		}
@@ -232,7 +252,7 @@ func (s *Store) ResolveComment(who, via, itemID string, id int64, resolved bool)
 		if !resolved {
 			action = "reopened a comment on"
 		}
-		return Event{Action: action, TaskID: itemID, Detail: fmt.Sprint("#", id)}, s.touch(tx, it, itemID)
+		return Event{Action: action, TaskID: itemID, Detail: fmt.Sprint("#", id)}, s.touch(tx, sj)
 	})
 }
 
@@ -243,7 +263,7 @@ func (s *Store) DeleteComment(who, via, itemID string, id int64) error {
 		return errors.New("only people on the board delete comments")
 	}
 	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
-		it, err := s.item(tx, itemID)
+		sj, err := s.findSubject(tx, itemID)
 		if err != nil {
 			return Event{}, err
 		}
@@ -261,6 +281,6 @@ func (s *Store) DeleteComment(who, via, itemID string, id int64) error {
 		} else if replies > 1 {
 			detail += fmt.Sprintf(" and %d replies", replies)
 		}
-		return Event{Action: "deleted a comment on", TaskID: itemID, Detail: detail}, s.touch(tx, it, itemID)
+		return Event{Action: "deleted a comment on", TaskID: itemID, Detail: detail}, s.touch(tx, sj)
 	})
 }

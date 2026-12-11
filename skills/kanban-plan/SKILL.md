@@ -12,10 +12,9 @@ For a feature, refactor, migration or any change the user would want to see befo
 - `plans: repo files in .agent-kanban/plans/` → the `.mdx` in the repo is the spec, synced both ways. Edit it directly; the board picks up every change as a new version. Call `set_plan id path=…` to link a new file to its task, and again after each edit: it checks the plan's diagrams. Never send `body=`, and never edit the front matter `status:` line: the board writes it.
 - `plans: on the board` → write the file anywhere (`.agent-kanban/plans/` is a good home) and send it with `set_plan id path=…` after every revision; the board keeps its own copy.
 
-1. **Investigate** the code and earlier plans: `list_plans q=<topic>` (BM25-ranked, with each plan's one-line description) or `list_plans regex=…` finds related or superseded plans. Note real paths, symbols and consumers of anything you change. For anything outside the repo (a library, a service, an API), read its current docs instead of recalling them, and note the version you checked and what you could not confirm. Then list the plan's decisions (see **Decisions** below); anything that is not a real judgment call becomes a stated assumption.
-2. **Grill the user on each decision before writing.** If your harness has an ask-user tool (a structured question dialog such as `ask_user_question` or `AskUserQuestion`), put every decision to the user through it now, in this session: one question per decision, your pick first and marked recommended, each option with its one-line trade-off. Do not answer a decision yourself, and do not skip the tool because you are confident in your pick. Each answer the user gives becomes `decided=` in version 1; a question the user skips or dismisses stays open (no `decided=`). Without such a tool, ask in chat only the one or two decisions that change the plan's shape, and leave the rest open for the board.
-3. **Write** the plan for one task. If the work has no task yet, create it first (`list_tasks q=…` to check, then `create_task`); a plan always hangs off a task id, and that task must be in a story (every plan belongs to one): if `set_plan` says it isn't, `list_stories` and `update_task id story=<id>` the fitting one, or `create_story` titled after the work (ask the user when unsure which story fits). Write `.agent-kanban/plans/<task-id>-<kebab-title>.mdx` using the outline below, then `set_plan id path=.agent-kanban/plans/…` (`body=` only if you can't write files). It becomes a version with status `awaiting`.
-4. **Ask for review:** give the user the task url and a three-line summary (goal, approach, biggest risk). Don't paste the plan.
+1. **Investigate** the code and earlier plans: `list_plans q=<topic>` (BM25-ranked, with each plan's one-line description) or `list_plans regex=…` finds related or superseded plans. Note real paths, symbols and consumers of anything you change. For anything outside the repo (a library, a service, an API), read its current docs instead of recalling them, and note the version you checked and what you could not confirm. Ask the user at most two questions, only ones that change the plan's shape; everything else becomes a stated assumption.
+2. **Write** the plan for one task. If the work has no task yet, create it first (`list_tasks q=…` to check, then `create_task`); a plan always hangs off a task id, and that task must be in a story (every plan belongs to one): if `set_plan` says it isn't, `list_stories` and `update_task id story=<id>` the fitting one, or `create_story` titled after the work (ask the user when unsure which story fits). Write `.agent-kanban/plans/<task-id>-<kebab-title>.mdx` using the outline below, then `set_plan id path=.agent-kanban/plans/…` (`body=` only if you can't write files). It becomes a version with status `awaiting`.
+3. **Ask for review:** give the user the task url and a three-line summary (goal, approach, biggest risk). Don't paste the plan.
 
 ```
 write ─► set_plan ─► awaiting ──human clicks Approve──► approved ─► Breakdown ─► build ─► implemented
@@ -25,10 +24,10 @@ write ─► set_plan ─► awaiting ──human clicks Approve──► approv
 draft: not ready for review (you or the human set it). superseded: replaced by a new plan.
 ```
 
-5. **Wait.** Build nothing until `get_plan` says `approved`; only a human sets it, with Approve on the board (a human's edit there is a new version, awaiting again). When the user replies in chat, call `get_plan` again: they may have edited it, set it back to `draft`, or commented on the task (`get_task`) or on passages. Approved in chat but not on the board? Ask them to click Approve. While you wait, start the task's comment watch where your harness and release support it (kanban skill, **@mentions wake you**) if it isn't running, so a reviewer's `@<you>` comment wakes you to answer or revise.
-6. **Revise** by editing the file (board mode: `set_plan path=` again). Before your first revision read [revising.md](revising.md): from version 2 the plan needs a `## Changelog` line per version, and each passage comment `get_plan` lists needs a reply.
-7. **Build.** First turn the `Breakdown:` line into board items, only now that the steps are final, so no unwanted sub-tasks are made: one sub-task per listed step (`create_task parent=<task> title=<step title>`, its description the step's text), the other steps as checklist items (`update_progress add`). If a later approved version changes the steps, close, rename or add sub-tasks to match. On a departure, add a deviation log row and right away call `set_plan id path=… status=implemented-deviations`: a build status sent with the change keeps the approval.
-8. **Finish:** `set_plan id status=implemented` (or `implemented-deviations`), then `finish_task`. A never-approved plan can't be marked implemented. Mark a replaced plan `superseded`.
+4. **Wait.** Build nothing until `get_plan` says `approved`; only a human sets it, with Approve on the board (a human's edit there is a new version, awaiting again). When the user replies in chat, call `get_plan` again: they may have edited it, set it back to `draft`, or commented on the task (`get_task`) or on passages. Approved in chat but not on the board? Ask them to click Approve. While you wait, start the task's comment watch where your harness and release support it (kanban skill, **@mentions wake you**) if it isn't running, so a reviewer's `@<you>` comment wakes you to answer or revise.
+5. **Revise** by editing the file (board mode: `set_plan path=` again). Before your first revision read [revising.md](revising.md): from version 2 the plan needs a `## Changelog` line per version, and each passage comment `get_plan` lists needs a reply.
+6. **Build.** First turn the `Breakdown:` line into board items, only now that the steps are final, so no unwanted sub-tasks are made: one sub-task per listed step (`create_task parent=<task> title=<step title>`, its description the step's text), the other steps as checklist items (`update_progress add`). If a later approved version changes the steps, close, rename or add sub-tasks to match. On a departure, add a deviation log row and right away call `set_plan id path=… status=implemented-deviations`: a build status sent with the change keeps the approval.
+7. **Finish:** `set_plan id status=implemented` (or `implemented-deviations`), then `finish_task`. A never-approved plan can't be marked implemented. Mark a replaced plan `superseded`.
 
 If `set_plan` says the file changed in the repo, re-read the file and redo your edit.
 
@@ -112,7 +111,7 @@ Breakdown: checklist (one PR) | sub-tasks S1, S3 (ship separately); checklist S2
 <!-- The plan as it stands now, for a reader who skips everything above: 3–6 short bullets, plain words, no history.
      What gets built, each decision as decided (or "D2 open"), the main risk, what's out of scope. Rewrite it every version. -->
 - **Building:** …
-- **Decided:** D1 SQLite queue (user's pick); D2 open, recommending X
+- **Decided:** D1 SQLite queue; D2 open
 - **Watch out:** …
 - **Not doing:** …
 
@@ -128,14 +127,14 @@ Breakdown: checklist (one PR) | sub-tasks S1, S3 (ship separately); checklist S2
 | Component | Use |
 |---|---|
 | `<Stats>` with `<Stat label value note />` | The size/files/risk strip under the lede |
-| `<Decisions>`, `<Decision id title decided?>`, `<Option label recommended?>` | The decisions card. Your pick first, with `recommended`. Add `decided="…"` only with the user's own answer (ask-user tool, chat, or board), never your recommendation |
+| `<Decisions>`, `<Decision id title decided?>`, `<Option label recommended?>` | The decisions card. Your pick first, with `recommended`; once the user picks, add `decided="Skip. Keep the default…"` |
 | `<Callout kind title>` | `kind`: `changed` (what changed since the last version), `weak` (weakest part), `risk`, `ok`, `info` |
 | `<Steps>` with `<Step id size title>` | Numbered implementation steps with S/M/L sizes |
 | `<Badge kind>` | Inline `ok`, `warn`, `risk` or `info` pill, e.g. likelihood and impact |
 
 Keep a blank line between a component's opening tag and any markdown block inside it.
 
-**Decisions:** zero to four (more means split the task), each with 2–4 options, your pick first with `recommended`. Alternatives say "Pick this if: …". The user decides, not you: ask through the harness's ask-user tool before writing (step 2), and record each answer with `decided=`. A decision the user hasn't answered stays open, shown as "D2 open, recommending X" in the TL;DR, and can still be answered on the board (comment or edit); record a later answer with `decided=` as a new version. Never write `decided=` from your own recommendation or from an assumption about what the user would pick.
+**Decisions:** zero to four (more means split the task), each with 2–4 options, your pick first with `recommended`. Alternatives say "Pick this if: …". The user answers on the board (comment or edit), not in the terminal; record the answer with `decided=` as a new version.
 
 **Small fixes** (about three files, no real design choice): keep only the lede, current vs expected behaviour, the fix as a ```` ```diff ````, tests (including unchanged behaviour), risks, the TL;DR and, once revised, the Changelog. **Optional sections** when they earn their place: Phases, Rollout and rollback (migrations, flags, anything a revert won't undo), and Sources, which is required as soon as the plan relies on anything outside the repo (link, version checked).
 
@@ -145,4 +144,4 @@ Keep a blank line between a component's opening tag and any markdown block insid
 
 **HTML instead of MDX:** only if the user asks for HTML pages and the html-plan-report skill is installed; then follow [html-plans.md](html-plans.md).
 
-Write real paths and plain words, say which claims you verified, and include at least one risk the user wouldn't have thought of. Before asking for review, check that every decision is a real judgment call, every `decided=` is an answer the user actually gave, every area the change touches has its diagram (and no untouched area has one), every rejected option says when it would come back, non-goals are things someone might reasonably expect, steps are small enough to verify one at a time, and Key changes match the size of the change (signatures for a module; an impact map and at most three risky snippets for 15+ files).
+Write real paths and plain words, say which claims you verified, and include at least one risk the user wouldn't have thought of. Before asking for review, check that every decision is a real judgment call, every area the change touches has its diagram (and no untouched area has one), every rejected option says when it would come back, non-goals are things someone might reasonably expect, steps are small enough to verify one at a time, and Key changes match the size of the change (signatures for a module; an impact map and at most three risky snippets for 15+ files).

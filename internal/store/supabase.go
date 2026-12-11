@@ -102,7 +102,7 @@ func (s *Store) planRow(name string, t Task) planRow {
 // mirrorRows is what the mirror should hold for the project now: table → task id → row as JSON. A table that
 // can't be read is left out and err says why, so a ticket that fails to render doesn't hold back the plans.
 func (s *Store) mirrorRows(sink *supabaseSink) (map[string]map[string]string, error) {
-	tasks, err := getTasks(s.db, s.pid, false)
+	tasks, err := getTasks(s.db, s.pid, nil)
 	if err != nil {
 		return nil, err
 	}

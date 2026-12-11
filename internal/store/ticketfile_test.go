@@ -17,7 +17,7 @@ func TestRenderYAMLRoundTrip(t *testing.T) {
 		Subtasks:  []TicketSubtask{{"KB-2", "child", RoleDone}},
 		Plan:      &TicketPlan{"approved", 3, 3},
 		Checklist: []TicketCheck{{"one: two", true}},
-		Comments: []TicketComment{
+		Comments: []FileComment{
 			{ID: 7, Who: "noobi", At: "2026-11-28T10:04:00Z", Quote: "temp file, rename", Section: "Proposed approach", PlanVersion: 2, Resolved: true, Text: "Windows?"},
 			{ID: 8, Who: "claude", At: "2026-11-28T10:05:00Z", ReplyTo: 7, Text: "line one\nline two"},
 		},

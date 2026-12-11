@@ -498,10 +498,8 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .rollup .rbar span { display: block; height: 100%; background: var(--ok); }
 .story-tasks .sub { padding: 6px 8px; font-size: 13px; }
 .story-tasks .sub.kid { margin-left: 20px; }
-.story-add { display: flex; gap: 8px; align-items: center; }
 .story-labels { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .story-labels select.inp { width: auto; padding: 2px 6px; font-size: 12px; }
-.story-add select { max-width: 320px; }
 .plan-sum { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin: 0 0 12px; }
 .plan-file { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .plan-acts { display: flex; align-items: center; gap: 8px; }
@@ -784,7 +782,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <span class="pc-state" :class="c.resolved ? 'done' : isOut(c) ? 'out' : 'open'">{{ c.resolved ? 'resolved' : isOut(c) ? 'outdated' : 'open' }}</span>
         <span v-if="c.section" class="pc-where">{{ c.section }}</span>
         <template v-if="version"><span class="pc-ver">made on v{{ c.planVersion }}</span>
-        <span v-if="!c.resolved && c.planVersion < version" class="pc-rev" :title="'The plan is at v' + version + ' now: check the change, then resolve'">plan revised since · v{{ version }}</span></template>
+        <span v-if="!c.resolved && c.planVersion < version" class="pc-rev" :title="'The ' + what + ' is at v' + version + ' now: check the change, then resolve'">{{ what }} revised since · v{{ version }}</span></template>
       </div>
       <blockquote :class="{ jump: !isOut(c) && !c.resolved }" @click="!isOut(c) && !c.resolved && jumpTo(c)"
         :title="(isOut(c) ? 'This passage is no longer in the ' : 'Show in the ') + what">{{ c.quote }}</blockquote>
@@ -825,9 +823,9 @@ mark.pc.flash { animation: pcflash 1.4s; }
   <div class="thread">
     <comment v-for="c in list" :key="c.id" :c="c" :task="item.id" :replies="item.comments.filter(x => x.replyTo === c.id).length">
       <template #tags><small v-if="c.replyTo">· reply</small><small v-if="c.resolved">· resolved</small></template>
-      <blockquote v-if="c.quote" class="c-quote" :title="'On the ' + what + (c.section ? ', ' + c.section : '')">“{{ c.quote }}”</blockquote></comment>
+      <blockquote v-if="c.quote" class="c-quote" :title="'On the plan' + (c.section ? ', ' + c.section : '')">“{{ c.quote }}”</blockquote></comment>
     <p v-if="!list.length && !plain" class="ph" style="margin:0 0 8px">No comments yet.</p>
-    <div class="compose"><textarea v-model="text" :placeholder="plain ? 'Comment on the whole ' + (what === 'plan' ? 'task' : 'story') + '… (markdown supported)' : 'Write a comment… (markdown supported)'"
+    <div class="compose"><textarea v-model="text" placeholder="Write a comment… (markdown supported)"
         @keydown.enter.ctrl.prevent.stop="send" @keydown.enter.meta.prevent.stop="send" @keydown.esc.stop="$event.target.blur()"></textarea>
       <div class="row"><span class="hint" style="margin:0">Ctrl+Enter to send</span><button class="btn" @click="send">Comment</button></div></div>
   </div>
@@ -844,7 +842,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <div class="meta"><span>{{ roll(x).tasksDone }}/{{ roll(x).tasks }} tasks</span>
           <span v-if="roll(x).plans">{{ roll(x).plansImplemented }}/{{ roll(x).plans }} plans</span>
           <span v-if="roll(x).plansAwaiting" class="plan-badge" :style="{ '--plc': PLAN_COLOR.awaiting }">{{ roll(x).plansAwaiting }} awaiting</span>
-          <span v-for="l in x.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}</span></div>
+          <span v-for="l in x.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}</span>
+          <span v-if="x.comments.length">💬 {{ x.comments.length }}</span></div>
         <div v-if="roll(x).tasks" class="progress"><span :style="{ width: roll(x).tasksDone / roll(x).tasks * 100 + '%' }"></span></div>
       </article>
       <p v-if="!all.length" class="ph" style="padding:0 4px">No stories{{ S.q ? ' match the filter' : ' yet. A story groups tasks, and every plan belongs to its task’s story' }}.</p>
@@ -874,12 +873,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
             <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span>
             <span v-if="k.planStatus" class="plan-badge" :data-plan="k.id" :style="{ '--plc': PLAN_COLOR[k.planStatus] }" :title="'Open the plan (v' + k.planVersion + ')'">plan v{{ k.planVersion }} · {{ k.planStatus }}</span>
             <avatar v-if="k.assignee" :who="k.assignee" /></div>
-          <p v-if="!tasksOf(cur).length" class="ph">No tasks yet. Add one below, or pick this story on a task.</p></div>
-        <div class="story-add" style="margin-top:10px"><select class="inp" v-model="pick" aria-label="Add a task to this story">
-            <option value="">Add an existing task…</option>
-            <option v-for="x in free" :key="x.id" :value="x.id">{{ x.id }} · {{ x.title }}{{ x.story ? ' (in ' + x.story + ')' : '' }}</option></select>
-          <button class="btn ghost" :disabled="!pick" @click="link">Add</button></div></div>
-      <kb-passages ref="pc" :item="cur" :art="descEl" what="description"><kb-thread :item="cur" what="description" plain /></kb-passages>
+          <p v-if="!tasksOf(cur).length" class="ph">No tasks yet: pick this story in a task’s Story field.</p></div></div>
+      <kb-passages ref="pc" :item="cur" :art="descEl" what="description"><kb-thread :item="cur" plain /></kb-passages>
     </div></div>
 </script>
 <!-- Board (Vue): columns, cards, drag and drop, quick add. -->
@@ -1018,7 +1013,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <input class="add-line" v-model="subText" placeholder="+ Add sub-task" @keydown.enter="addSub" @keydown.esc.stop="subText = ''; $event.target.blur()"></div>
 
       <div class="d-sec"><h4>Comments · {{ t.comments.length }}</h4>
-        <kb-thread :item="t" what="plan" /></div>
+        <kb-thread :item="t" /></div>
     </div>
     <div class="d-side"><div class="props">
       <label class="prop"><span>Status</span><select :value="t.column" @change="move($event.target.value)"><button><selectedcontent></selectedcontent></button>
@@ -1121,7 +1116,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
 
       <section class="s-sec" id="s-data"><h3>Data</h3><p v-if="!S.B.sync">Everything lives in one Turso (SQLite-compatible) file. Back it up like any other file while the server is stopped.</p>
         <p v-else>The board lives at the remote below; this server works on <code>{{ S.B.db }}</code>. Back it up with <code>agent-kanban state export</code>.</p>
-        <div class="field"><span>Database</span><span><code>{{ S.B.db }}</code> · {{ S.B.tasks.length }} tasks · {{ S.B.tasks.reduce((n, t) => n + t.comments.length, 0) }} comments</span></div>
+        <div class="field"><span>Database</span><span><code>{{ S.B.db }}</code> · {{ S.B.tasks.length }} tasks · {{ [...S.B.tasks, ...S.B.stories].reduce((n, x) => n + x.comments.length, 0) }} comments</span></div>
         <div class="field"><span>Cloud sync<small>Share the board between machines or with a team. Saved to <code>{{ setup.path }}</code>; applies when the server restarts.</small></span>
           <div class="hrow"><input type="checkbox" class="toggle" v-model="setup.syncOn" :disabled="syncEnv">
             <span v-if="S.B.sync">Remote <code>{{ S.B.sync.remote }}</code> ·
@@ -2286,11 +2281,11 @@ const Passages = {
   },
 };
 
-// <kb-thread :item what plain>: an item's comments and a box to add one. plain leaves out passage threads (their
+// <kb-thread :item plain>: an item's comments and a box to add one. plain leaves out passage threads (their
 // comment and replies), which a <kb-passages> beside it shows.
 const Thread = {
   template: '#tpl-thread',
-  props: { item: Object, what: String, plain: Boolean },
+  props: { item: Object, plain: Boolean },
   setup(props) {
     const text = Vue.ref('');
     Vue.watch(() => props.item?.id, () => { text.value = ''; });
@@ -2320,18 +2315,16 @@ const Stories = {
     // A story's tasks: top-level ones in board order, each followed by its sub-tasks.
     const tasksOf = x => S.B.tasks.filter(t => t.story === x.id && isTop(t)).flatMap(t => [t, ...subsOf(t.id).filter(k => k.story === x.id)]);
     // Progress is counted by the server (StoryRollup), so the board and the agents' list_stories agree.
-    const roll = x => x.progress || { tasks: 0, tasksDone: 0, plans: 0, plansImplemented: 0, plansAwaiting: 0 };
+    const roll = x => x.progress;
     const freeLabels = Vue.computed(() => cur.value ? S.B.labels.map(l => l.name).filter(l => !cur.value.labels.includes(l)) : []);
-    const newTitle = Vue.ref(''), pick = Vue.ref(''), title = draft(), desc = draft();
+    const newTitle = Vue.ref(''), title = draft(), desc = draft();
     // The description shows rendered (descEl: passage comments select in it) until Edit swaps in a box (descBox).
     const editingDesc = Vue.ref(false), descEl = Vue.ref(null), descBox = Vue.ref(null), pc = Vue.ref(null);
-    Vue.watch(() => cur.value?.id, () => { title.end(); desc.end(); pick.value = ''; editingDesc.value = false; });
+    Vue.watch(() => cur.value?.id, () => { title.end(); desc.end(); editingDesc.value = false; });
     async function editDesc() {
       desc.start(cur.value.description); editingDesc.value = true; await Vue.nextTick();
       const d = descBox.value; if (d) { grow(d); d.focus(); }
     }
-    // Top-level tasks not in this story; picking one in another story moves it (and its sub-tasks).
-    const free = Vue.computed(() => cur.value ? S.B.tasks.filter(t => isTop(t) && t.story !== cur.value.id && !finished(t)) : []);
     async function add() {
       const v = newTitle.value.trim();
       if (!v) return;
@@ -2349,10 +2342,6 @@ const Stories = {
       const v = desc.draft; desc.end(); editingDesc.value = false;
       if (v != null && v !== cur.value.description) update({ description: v });
     }
-    async function link() {
-      const id = pick.value; pick.value = '';
-      if (id) await save('update_task', { id, story: cur.value.id });
-    }
     async function remove() {
       const x = cur.value, ts = tasksOf(x), planned = ts.filter(t => t.planStatus);
       let msg = `Delete story ${x.id} “${x.title}”?` + (ts.length ? ` Its ${ts.length} task(s) stay on the board and leave the story.` : '');
@@ -2365,7 +2354,7 @@ const Stories = {
       await load();
       if (ok) { S.storyId = null; setHash(S.proj, 'stories'); } // refused (the toast says why): stay on it, now up to date
     }
-    return { all, cur, tasksOf, roll, freeLabels, newTitle, pick, title, desc, free, add, update, saveTitle, saveDesc, link, remove, grow,
+    return { all, cur, tasksOf, roll, freeLabels, newTitle, title, desc, add, update, saveTitle, saveDesc, remove, grow,
       editingDesc, descEl, descBox, pc, editDesc };
   },
 };

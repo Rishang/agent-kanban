@@ -18,7 +18,7 @@ export default function (pi) {
       pi.sendMessage(
         {
           customType: "agent-kanban-comment",
-          content: `Board comment for you: ${line}\nIf the task is yours, read it (get_task; get_plan when it quotes a plan passage), do what the comment asks, and reply in its thread with reply_to. Otherwise ignore it.`,
+          content: `Board comment for you: ${line}\nIf the task is yours, read it (get_task; get_plan when it quotes a plan passage; get_story when the id is a story's), do what the comment asks, and reply in its thread with reply_to. Otherwise ignore it.`,
           display: true,
         },
         { triggerTurn: true, deliverAs: "followUp" },

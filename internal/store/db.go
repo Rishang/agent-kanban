@@ -1015,7 +1015,6 @@ func searchTasks(q querier, pid string, text bool) ([]Task, error) {
 		return nil, err
 	}
 	var out []Task
-	idx := map[string]int{}
 	for rows.Next() {
 		var t Task
 		var labels string
@@ -1027,29 +1026,20 @@ func searchTasks(q querier, pid string, text bool) ([]Task, error) {
 		if t.Labels == nil {
 			t.Labels = []string{}
 		}
-		idx[t.ID] = len(out)
 		out = append(out, t)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil || !text {
 		return out, err
 	}
-	crows, err := q.Query(`SELECT task_id,who,text FROM comments WHERE project=? ORDER BY id`, pid)
+	cm, err := commentsByItem(q, pid)
 	if err != nil {
 		return nil, err
 	}
-	defer crows.Close()
-	for crows.Next() {
-		var c Comment
-		var tid string
-		if err := crows.Scan(&tid, &c.Who, &c.Text); err != nil {
-			return nil, err
-		}
-		if i, ok := idx[tid]; ok {
-			out[i].Comments = append(out[i].Comments, c)
-		}
+	for i := range out {
+		out[i].Comments = cm[out[i].ID]
 	}
-	return out, crows.Err()
+	return out, nil
 }
 
 func putMeta(q querier, key string, v any) error {
