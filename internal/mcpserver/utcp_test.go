@@ -196,6 +196,19 @@ func TestStoryTools(t *testing.T) {
 	if code, out := call("get_story", `{"id":"KB-1"}`); code != 200 || !strings.Contains(out, "0/1 plans implemented") || !strings.Contains(out, `KB-2 [todo]`) || !strings.Contains(out, "⊂KB-1") {
 		t.Errorf("get_story = %d %s", code, out)
 	}
+	// comments on a story: an agent replies to a passage of its description, get_story lists the thread
+	s.UpdateStory("me", "ui", store.StoryPatch{ID: "KB-1", Description: new("## Goal\nfast search")})
+	c, err := s.AddComment("me", "ui", store.CommentInput{ID: "KB-1", Text: "how fast?", Anchor: &store.Anchor{Quote: "fast search", Section: "Goal"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := call("add_comment", fmt.Sprintf(`{"id":"1","text":"under 100 ms","reply_to":%d}`, c.ID)); code != 200 || !strings.Contains(out, "/#"+s.ProjectID()+"/stories/KB-1") {
+		t.Errorf("add_comment on a story = %d %s", code, out)
+	}
+	if code, out := call("get_story", `{"id":"1"}`); code != 200 || !strings.Contains(out, fmt.Sprintf(`-- #%d me on the description [Goal] "fast search":`, c.ID)) ||
+		!strings.Contains(out, fmt.Sprintf("bot (reply to #%d):\nunder 100 ms", c.ID)) {
+		t.Errorf("get_story comments = %d %s", code, out)
+	}
 	if code, out := call("list_stories", ""); code != 200 || !strings.Contains(out, `story KB-1 [open] "Search"`) {
 		t.Errorf("list_stories = %d %s", code, out)
 	}

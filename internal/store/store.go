@@ -12,7 +12,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 var Priorities = []string{"urgent", "high", "medium", "low"}
@@ -171,35 +170,6 @@ type Check struct {
 	Done bool   `json:"done"`
 }
 
-type Comment struct {
-	ID   int64  `json:"id"`
-	Who  string `json:"who"`
-	Text string `json:"text"`
-	T    int64  `json:"t"`
-	Anchor
-	ReplyTo  int64 `json:"replyTo,omitempty"`  // the comment this answers (one level: always a top-level comment)
-	Resolved bool  `json:"resolved,omitempty"` // a human marked the point handled (top-level comments)
-}
-
-// Anchor ties a comment to a passage of the task's plan: the selected text with a little context on each
-// side (a web-annotation "text quote" anchor), the ## section it was in and the plan version it was made on.
-// The board finds the passage again in later versions, or shows the comment as outdated.
-type Anchor struct {
-	Quote       string `json:"quote,omitempty"`
-	Prefix      string `json:"prefix,omitempty"`
-	Suffix      string `json:"suffix,omitempty"`
-	Section     string `json:"section,omitempty"`
-	PlanVersion int    `json:"planVersion,omitempty"`
-}
-
-// commentCols is the column list scanComment reads, after task_id when a query selects it.
-const commentCols = `id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved`
-
-func scanComment(r interface{ Scan(...any) error }, extra ...any) (c Comment, err error) {
-	err = r.Scan(append(extra, &c.ID, &c.Who, &c.Text, &c.T, &c.Quote, &c.Prefix, &c.Suffix, &c.Section, &c.PlanVersion, &c.ReplyTo, &c.Resolved)...)
-	return
-}
-
 type Task struct {
 	ID           string    `json:"id"`
 	Title        string    `json:"title"`
@@ -293,13 +263,6 @@ type MoveInput struct {
 	ID     string `json:"id" jsonschema:"task id"`
 	Column string `json:"column" jsonschema:"target column id or name"`
 	Before string `json:"before,omitempty" jsonschema:"place before this task id; omit to append at the bottom"`
-}
-
-type CommentInput struct {
-	ID      string  `json:"id" jsonschema:"task id"`
-	Text    string  `json:"text" jsonschema:"markdown comment"`
-	ReplyTo int64   `json:"reply_to,omitempty"` // the comment this answers (MCP: CommentToolInput)
-	Anchor  *Anchor `json:"anchor,omitempty"`   // board only: the plan passage the comment is about
 }
 
 type RenameInput struct {
@@ -426,36 +389,28 @@ func getTasks(q querier, pid string, comments bool) ([]Task, error) {
 		return nil, err
 	}
 	out := []Task{} // never null in JSON: the UI maps over it
-	idx := map[string]int{}
 	for rows.Next() {
 		t, err := scanTask(rows)
 		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		idx[t.ID] = len(out)
 		out = append(out, t)
 	}
 	rows.Close()
 	if !comments {
 		return out, nil
 	}
-	crows, err := q.Query(`SELECT task_id,`+commentCols+` FROM comments WHERE project=? ORDER BY id`, pid)
+	cm, err := commentsByItem(q, pid)
 	if err != nil {
 		return nil, err
 	}
-	defer crows.Close()
-	for crows.Next() {
-		var tid string
-		c, err := scanComment(crows, &tid)
-		if err != nil {
-			return nil, err
-		}
-		if i, ok := idx[tid]; ok {
-			out[i].Comments = append(out[i].Comments, c)
+	for i, t := range out {
+		if cs := cm[t.ID]; cs != nil {
+			out[i].Comments = cs
 		}
 	}
-	return out, crows.Err()
+	return out, nil
 }
 
 func getTask(q querier, pid, id string) (Task, error) {
@@ -466,19 +421,8 @@ func getTask(q querier, pid, id string) (Task, error) {
 	if err != nil {
 		return t, err
 	}
-	rows, err := q.Query(`SELECT `+commentCols+` FROM comments WHERE project=? AND task_id=? ORDER BY id`, pid, id)
-	if err != nil {
-		return t, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		c, err := scanComment(rows)
-		if err != nil {
-			return t, err
-		}
-		t.Comments = append(t.Comments, c)
-	}
-	return t, rows.Err()
+	t.Comments, err = itemComments(q, pid, id)
+	return t, err
 }
 
 // taskLabels loads only each task's id and labels (for label counts and renames).
@@ -537,7 +481,7 @@ func (s *Store) board(full bool) (Board, error) {
 	if b.Tasks, err = getTasks(s.db, s.pid, true); err != nil {
 		return b, err
 	}
-	if b.Stories, err = getStories(s.db, s.pid); err != nil {
+	if b.Stories, err = getStories(s.db, s.pid, true); err != nil {
 		return b, err
 	}
 	grouped, fin := ByStory(b.Tasks), Finished(b.Columns)
@@ -1069,134 +1013,6 @@ func (s *Store) DeleteTask(who, via, id string) error {
 	})
 }
 
-func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err error) {
-	err = s.write(who, via, func(tx *sql.Tx) (Event, error) {
-		if strings.TrimSpace(in.Text) == "" {
-			return Event{}, errors.New("comment text is required")
-		}
-		t, err := getTask(tx, s.pid, in.ID)
-		if err != nil {
-			return Event{}, err
-		}
-		c = Comment{Who: who, Text: in.Text, T: time.Now().UnixMilli()}
-		if in.ReplyTo != 0 {
-			i := slices.IndexFunc(t.Comments, func(x Comment) bool { return x.ID == in.ReplyTo })
-			if i < 0 {
-				return Event{}, fmt.Errorf("comment %d not found on %s", in.ReplyTo, in.ID)
-			}
-			if c.ReplyTo = t.Comments[i].ReplyTo; c.ReplyTo == 0 { // one level: a reply to a reply joins the same thread
-				c.ReplyTo = in.ReplyTo
-			}
-		} else if in.Anchor != nil {
-			if t.Plan == "" {
-				return Event{}, fmt.Errorf("%s has no plan to comment on", in.ID)
-			}
-			if c.Anchor, err = cleanAnchor(*in.Anchor); err != nil {
-				return Event{}, err
-			}
-			c.PlanVersion = t.PlanVersion // the version on screen when it was made
-		}
-		if c.ID, err = s.insertComment(tx, in.ID, c); err != nil {
-			return Event{}, err
-		}
-		return Event{Action: "commented on", TaskID: in.ID, CommentID: c.ID, Text: in.Text, Quote: c.Quote}, s.touchTask(tx, in.ID)
-	})
-	return
-}
-
-func (s *Store) insertComment(tx *sql.Tx, taskID string, c Comment) (int64, error) {
-	// Ids are never reused, even after a delete: a client's reply_to or an @mention watcher's last-seen id
-	// must not land on a different comment. SQLite's rowid would hand the newest deleted id out again, so
-	// the next id is past both the current max and the high-water mark in meta. Writes are serialised, so
-	// this read-then-insert can't race.
-	var id int64
-	err := tx.QueryRow(`SELECT coalesce(max(v),0) FROM (SELECT max(id) AS v FROM comments UNION ALL SELECT CAST(value AS BIGINT) FROM meta WHERE key=?) t`, boardMeta).Scan(&id)
-	if err != nil {
-		return 0, err
-	}
-	id++
-	if _, err := tx.Exec(`INSERT INTO comments(id,project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		id, s.pid, taskID, c.Who, c.Text, c.T, c.Quote, c.Prefix, c.Suffix, c.Section, c.PlanVersion, c.ReplyTo, c.Resolved); err != nil {
-		return 0, err
-	}
-	return id, putMeta(tx, boardMeta, id)
-}
-
-// touchTask bumps a task's updated time after a change to its comments.
-func (s *Store) touchTask(tx *sql.Tx, id string) error {
-	_, err := tx.Exec(`UPDATE tasks SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, id)
-	return err
-}
-
-// cleanAnchor normalises a passage anchor: whitespace collapsed, quote at most 500 characters, context 64.
-func cleanAnchor(a Anchor) (Anchor, error) {
-	norm := func(s string, n int, tail bool) string {
-		r := []rune(strings.Join(strings.Fields(s), " "))
-		if len(r) <= n {
-			return string(r)
-		}
-		if tail {
-			return string(r[len(r)-n:])
-		}
-		return string(r[:n])
-	}
-	q := strings.Join(strings.Fields(a.Quote), " ")
-	if q == "" {
-		return Anchor{}, errors.New("anchor needs the quoted text")
-	}
-	if utf8.RuneCountInString(q) > 500 {
-		return Anchor{}, errors.New("the selected passage is too long (500 characters at most): select less")
-	}
-	return Anchor{Quote: q, Prefix: norm(a.Prefix, 64, true), Suffix: norm(a.Suffix, 64, false), Section: norm(a.Section, 200, false)}, nil
-}
-
-// ResolveComment marks a top-level comment handled, or open again. Only people on the board resolve: an agent
-// answers with a reply instead, so it can't close a reviewer's point it only partly fixed.
-func (s *Store) ResolveComment(who, via, taskID string, id int64, resolved bool) error {
-	if via != "ui" {
-		return errors.New("only people on the board resolve comments; reply instead (add_comment reply_to)")
-	}
-	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
-		res, err := tx.Exec(`UPDATE comments SET resolved=? WHERE project=? AND task_id=? AND id=? AND reply_to=0`, resolved, s.pid, taskID, id)
-		if err != nil {
-			return Event{}, err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return Event{}, fmt.Errorf("comment %d not found on %s (replies can't be resolved)", id, taskID)
-		}
-		action := "resolved a comment on"
-		if !resolved {
-			action = "reopened a comment on"
-		}
-		return Event{Action: action, TaskID: taskID, Detail: fmt.Sprint("#", id)}, s.touchTask(tx, taskID)
-	})
-}
-
-// DeleteComment removes a comment, and its replies when it starts a thread. People on the board only: agents
-// can't remove what a reviewer wrote.
-func (s *Store) DeleteComment(who, via, taskID string, id int64) error {
-	if via != "ui" {
-		return errors.New("only people on the board delete comments")
-	}
-	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
-		res, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id=? AND (id=? OR reply_to=?)`, s.pid, taskID, id, id)
-		if err != nil {
-			return Event{}, err
-		}
-		n, _ := res.RowsAffected()
-		if n == 0 {
-			return Event{}, fmt.Errorf("comment %d not found on %s", id, taskID)
-		}
-		detail := fmt.Sprint("#", id)
-		if replies := n - 1; replies == 1 {
-			detail += " and its reply"
-		} else if replies > 1 {
-			detail += fmt.Sprintf(" and %d replies", replies)
-		}
-		return Event{Action: "deleted a comment on", TaskID: taskID, Detail: detail}, s.touchTask(tx, taskID)
-	})
-}
-
 // ---------- board configuration (UI only) ----------
 
 func (s *Store) SaveSettings(who string, st Settings) error {
@@ -1406,7 +1222,7 @@ func (s *Store) rewriteLabels(tx *sql.Tx, fn func([]string) []string) error {
 	if err != nil {
 		return err
 	}
-	stories, err := getStories(tx, s.pid)
+	stories, err := getStories(tx, s.pid, false)
 	if err != nil {
 		return err
 	}
@@ -1549,6 +1365,9 @@ func (s *Store) Import(who string, b Board) error {
 			if err := insertStory(tx, s.pid, st); err != nil {
 				return Event{}, fmt.Errorf("story %s: %w", st.ID, err)
 			}
+			if err := s.importComments(tx, st.ID, st.Comments); err != nil {
+				return Event{}, err
+			}
 			maxSeq = max(maxSeq, seqOf(st.ID))
 		}
 		for _, t := range b.Tasks {
@@ -1564,15 +1383,8 @@ func (s *Store) Import(who string, b Board) error {
 			if err := s.insertTask(tx, t); err != nil {
 				return Event{}, fmt.Errorf("task %s: %w", t.ID, err)
 			}
-			ids := map[int64]int64{} // exported comment id → new id, for replies
-			for _, c := range t.Comments {
-				old := c.ID
-				c.ReplyTo = ids[c.ReplyTo]
-				id, err := s.insertComment(tx, t.ID, c)
-				if err != nil {
-					return Event{}, err
-				}
-				ids[old] = id
+			if err := s.importComments(tx, t.ID, t.Comments); err != nil {
+				return Event{}, err
 			}
 			maxSeq = max(maxSeq, seqOf(t.ID))
 		}

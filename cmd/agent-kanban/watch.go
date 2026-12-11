@@ -189,13 +189,19 @@ func (w *watcher) catchUp() {
 			seen = map[int64]bool{}
 			w.seen[pid] = seen
 		}
-		for _, t := range b.Tasks {
-			for _, c := range t.Comments {
+		look := func(item string, cs []store.Comment) {
+			for _, c := range cs {
 				if !seen[c.ID] && old && !agents[c.Who] {
-					w.emit(pid, t.ID, c.ID, c.Who, c.Quote, c.Text)
+					w.emit(pid, item, c.ID, c.Who, c.Quote, c.Text)
 				}
 				seen[c.ID] = true
 			}
+		}
+		for _, t := range b.Tasks {
+			look(t.ID, t.Comments)
+		}
+		for _, st := range b.Stories { // stories take ids from the tasks' counter: --task 9 matches story KB-9 too
+			look(st.ID, st.Comments)
 		}
 	}
 	if err != nil {

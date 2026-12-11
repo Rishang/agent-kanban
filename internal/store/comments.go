@@ -1,0 +1,266 @@
+package store
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// Comments hang off an item: a task or a story. Both take their ids from the project's one counter, so the
+// comments table's task_id names either without ambiguity, and so does Event.TaskID. A passage comment quotes
+// the item's text: a task's plan, or a story's description.
+
+type Comment struct {
+	ID   int64  `json:"id"`
+	Who  string `json:"who"`
+	Text string `json:"text"`
+	T    int64  `json:"t"`
+	Anchor
+	ReplyTo  int64 `json:"replyTo,omitempty"`  // the comment this answers (one level: always a top-level comment)
+	Resolved bool  `json:"resolved,omitempty"` // a human marked the point handled (top-level comments)
+}
+
+// Anchor ties a comment to a passage of a task's plan or a story's description: the selected text with a little
+// context on each side (a web-annotation "text quote" anchor), the ## section it was in and, on a plan, the plan
+// version it was made on. The board finds the passage again after a change, or shows the comment as outdated.
+type Anchor struct {
+	Quote       string `json:"quote,omitempty"`
+	Prefix      string `json:"prefix,omitempty"`
+	Suffix      string `json:"suffix,omitempty"`
+	Section     string `json:"section,omitempty"`
+	PlanVersion int    `json:"planVersion,omitempty"` // 0 on a story: its description has no versions
+}
+
+type CommentInput struct {
+	ID      string  `json:"id" jsonschema:"task or story id"`
+	Text    string  `json:"text" jsonschema:"markdown comment"`
+	ReplyTo int64   `json:"reply_to,omitempty"` // the comment this answers (MCP: CommentToolInput)
+	Anchor  *Anchor `json:"anchor,omitempty"`   // board only: the passage of the plan or story description the comment is about
+}
+
+// commentCols is the column list scanComment reads, after task_id when a query selects it.
+const commentCols = `id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved`
+
+func scanComment(r interface{ Scan(...any) error }, extra ...any) (c Comment, err error) {
+	err = r.Scan(append(extra, &c.ID, &c.Who, &c.Text, &c.T, &c.Quote, &c.Prefix, &c.Suffix, &c.Section, &c.PlanVersion, &c.ReplyTo, &c.Resolved)...)
+	return
+}
+
+// itemComments is one item's comments, oldest first; never nil.
+func itemComments(q querier, pid, id string) ([]Comment, error) {
+	rows, err := q.Query(`SELECT `+commentCols+` FROM comments WHERE project=? AND task_id=? ORDER BY id`, pid, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Comment{}
+	for rows.Next() {
+		c, err := scanComment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// commentsByItem is every comment of the project by item id, oldest first.
+func commentsByItem(q querier, pid string) (map[string][]Comment, error) {
+	rows, err := q.Query(`SELECT task_id,`+commentCols+` FROM comments WHERE project=? ORDER BY id`, pid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]Comment{}
+	for rows.Next() {
+		var id string
+		c, err := scanComment(rows, &id)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], c)
+	}
+	return out, rows.Err()
+}
+
+// item is what a comment is on, as AddComment, ResolveComment and DeleteComment need it.
+type item struct {
+	table   string // tasks or stories: whose updated time a comment moves
+	text    string // what a passage comment quotes: the task's plan, the story's description
+	version int    // the plan's version; 0 on a story
+	what    string // "plan" or "description", for messages
+}
+
+// item finds the task or story id names.
+func (s *Store) item(q querier, id string) (item, error) {
+	it := item{table: "tasks", what: "plan"}
+	err := q.QueryRow(`SELECT plan,plan_version FROM tasks WHERE project=? AND id=?`, s.pid, id).Scan(&it.text, &it.version)
+	if errors.Is(err, sql.ErrNoRows) {
+		it = item{table: "stories", what: "description"}
+		err = q.QueryRow(`SELECT descr FROM stories WHERE project=? AND id=?`, s.pid, id).Scan(&it.text)
+		if errors.Is(err, sql.ErrNoRows) {
+			err = fmt.Errorf("task or story %q not found", id)
+		}
+	}
+	return it, err
+}
+
+// touch bumps the item's updated time after a change to its comments.
+func (s *Store) touch(tx *sql.Tx, it item, id string) error {
+	_, err := tx.Exec(`UPDATE `+it.table+` SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, id)
+	return err
+}
+
+// AddComment adds a comment to a task or a story: a reply (reply_to), a passage comment (anchor, board only)
+// or a plain one.
+func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err error) {
+	err = s.write(who, via, func(tx *sql.Tx) (Event, error) {
+		if strings.TrimSpace(in.Text) == "" {
+			return Event{}, errors.New("comment text is required")
+		}
+		it, err := s.item(tx, in.ID)
+		if err != nil {
+			return Event{}, err
+		}
+		c = Comment{Who: who, Text: in.Text, T: time.Now().UnixMilli()}
+		if in.ReplyTo != 0 {
+			var thread int64
+			err := tx.QueryRow(`SELECT reply_to FROM comments WHERE project=? AND task_id=? AND id=?`, s.pid, in.ID, in.ReplyTo).Scan(&thread)
+			if errors.Is(err, sql.ErrNoRows) {
+				return Event{}, fmt.Errorf("comment %d not found on %s", in.ReplyTo, in.ID)
+			}
+			if err != nil {
+				return Event{}, err
+			}
+			if c.ReplyTo = thread; c.ReplyTo == 0 { // one level: a reply to a reply joins the same thread
+				c.ReplyTo = in.ReplyTo
+			}
+		} else if in.Anchor != nil {
+			if it.text == "" {
+				return Event{}, fmt.Errorf("%s has no %s to comment on", in.ID, it.what)
+			}
+			if c.Anchor, err = cleanAnchor(*in.Anchor); err != nil {
+				return Event{}, err
+			}
+			c.PlanVersion = it.version // the version on screen when it was made
+		}
+		if c.ID, err = s.insertComment(tx, in.ID, c); err != nil {
+			return Event{}, err
+		}
+		return Event{Action: "commented on", TaskID: in.ID, CommentID: c.ID, Text: in.Text, Quote: c.Quote}, s.touch(tx, it, in.ID)
+	})
+	return
+}
+
+func (s *Store) insertComment(tx *sql.Tx, itemID string, c Comment) (int64, error) {
+	// Ids are never reused, even after a delete: a client's reply_to or an @mention watcher's last-seen id
+	// must not land on a different comment. SQLite's rowid would hand the newest deleted id out again, so
+	// the next id is past both the current max and the high-water mark in meta. Writes are serialised, so
+	// this read-then-insert can't race.
+	var id int64
+	err := tx.QueryRow(`SELECT coalesce(max(v),0) FROM (SELECT max(id) AS v FROM comments UNION ALL SELECT CAST(value AS BIGINT) FROM meta WHERE key=?) t`, boardMeta).Scan(&id)
+	if err != nil {
+		return 0, err
+	}
+	id++
+	if _, err := tx.Exec(`INSERT INTO comments(id,project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		id, s.pid, itemID, c.Who, c.Text, c.T, c.Quote, c.Prefix, c.Suffix, c.Section, c.PlanVersion, c.ReplyTo, c.Resolved); err != nil {
+		return 0, err
+	}
+	return id, putMeta(tx, boardMeta, id)
+}
+
+// importComments adds an imported item's comments with new ids, keeping each reply on its thread.
+func (s *Store) importComments(tx *sql.Tx, itemID string, cs []Comment) error {
+	ids := map[int64]int64{} // exported comment id → new id
+	for _, c := range cs {
+		old := c.ID
+		c.ReplyTo = ids[c.ReplyTo]
+		id, err := s.insertComment(tx, itemID, c)
+		if err != nil {
+			return err
+		}
+		ids[old] = id
+	}
+	return nil
+}
+
+// cleanAnchor normalises a passage anchor: whitespace collapsed, quote at most 500 characters, context 64.
+func cleanAnchor(a Anchor) (Anchor, error) {
+	norm := func(s string, n int, tail bool) string {
+		r := []rune(strings.Join(strings.Fields(s), " "))
+		if len(r) <= n {
+			return string(r)
+		}
+		if tail {
+			return string(r[len(r)-n:])
+		}
+		return string(r[:n])
+	}
+	q := strings.Join(strings.Fields(a.Quote), " ")
+	if q == "" {
+		return Anchor{}, errors.New("anchor needs the quoted text")
+	}
+	if utf8.RuneCountInString(q) > 500 {
+		return Anchor{}, errors.New("the selected passage is too long (500 characters at most): select less")
+	}
+	return Anchor{Quote: q, Prefix: norm(a.Prefix, 64, true), Suffix: norm(a.Suffix, 64, false), Section: norm(a.Section, 200, false)}, nil
+}
+
+// ResolveComment marks a top-level comment handled, or open again. Only people on the board resolve: an agent
+// answers with a reply instead, so it can't close a reviewer's point it only partly fixed.
+func (s *Store) ResolveComment(who, via, itemID string, id int64, resolved bool) error {
+	if via != "ui" {
+		return errors.New("only people on the board resolve comments; reply instead (add_comment reply_to)")
+	}
+	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
+		it, err := s.item(tx, itemID)
+		if err != nil {
+			return Event{}, err
+		}
+		res, err := tx.Exec(`UPDATE comments SET resolved=? WHERE project=? AND task_id=? AND id=? AND reply_to=0`, resolved, s.pid, itemID, id)
+		if err != nil {
+			return Event{}, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return Event{}, fmt.Errorf("comment %d not found on %s (replies can't be resolved)", id, itemID)
+		}
+		action := "resolved a comment on"
+		if !resolved {
+			action = "reopened a comment on"
+		}
+		return Event{Action: action, TaskID: itemID, Detail: fmt.Sprint("#", id)}, s.touch(tx, it, itemID)
+	})
+}
+
+// DeleteComment removes a comment, and its replies when it starts a thread. People on the board only: agents
+// can't remove what a reviewer wrote.
+func (s *Store) DeleteComment(who, via, itemID string, id int64) error {
+	if via != "ui" {
+		return errors.New("only people on the board delete comments")
+	}
+	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
+		it, err := s.item(tx, itemID)
+		if err != nil {
+			return Event{}, err
+		}
+		res, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id=? AND (id=? OR reply_to=?)`, s.pid, itemID, id, id)
+		if err != nil {
+			return Event{}, err
+		}
+		n, _ := res.RowsAffected()
+		if n == 0 {
+			return Event{}, fmt.Errorf("comment %d not found on %s", id, itemID)
+		}
+		detail := fmt.Sprint("#", id)
+		if replies := n - 1; replies == 1 {
+			detail += " and its reply"
+		} else if replies > 1 {
+			detail += fmt.Sprintf(" and %d replies", replies)
+		}
+		return Event{Action: "deleted a comment on", TaskID: itemID, Detail: detail}, s.touch(tx, it, itemID)
+	})
+}

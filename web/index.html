@@ -487,6 +487,10 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .story-doc .story-body { padding: 14px 18px 40px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
 .story-doc .story-title { font-size: 18px; font-weight: 600; background: none; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; margin-left: -6px; width: 100%; color: inherit; outline: none; }
 .story-doc .story-title:focus, .story-doc textarea:focus { border-color: var(--accent); }
+.story-doc .story-desc { display: flex; align-items: flex-start; gap: 8px; }
+.story-doc .story-desc .md { flex: 1; min-width: 0; }
+.story-doc .pc-sec { margin-top: 6px; font-size: 14px; }
+.story-doc .pc-sec h2 { font-size: 16px; }
 .story-doc textarea { width: 100%; min-height: 70px; background: var(--col); border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; outline: none; resize: vertical; color: inherit; font: inherit; line-height: 1.5; }
 .rollup { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--muted); }
 .rollup b { color: var(--text); font-weight: 600; }
@@ -759,38 +763,43 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <a v-if="cur.planFormat === 'html'" class="icon-btn" :href="pageURL" target="_blank" rel="noopener" title="Open the original HTML page in a new tab">↗</a></div>
     <div class="plan-body" ref="bodyEl" @scroll.passive="spy">
       <div class="plan-main">
-      <article class="md pv" ref="artEl" @rendered="applyMarks" @mouseup="onSelect" @keyup="onSelect" @click="onMarkClick"></article>
-      <section class="pc-sec" ref="secEl" aria-label="Comments on this plan">
-        <h2>Comments <span class="pc-count">{{ openPcs.length }} open{{ resolvedPcs.length ? ' · ' + resolvedPcs.length + ' resolved' : '' }}</span></h2>
-        <p class="pc-help">Select any text in the plan to comment on it. The agent revises the plan for each open comment and replies;
-          once the plan reflects it, mark the comment resolved.</p>
-        <div v-for="c in sectionPcs" :key="c.id" class="pc-card" :class="{ out: isOut(c), done: c.resolved }" :data-pc="c.id">
-          <div class="pc-top">
-            <span class="pc-state" :class="c.resolved ? 'done' : isOut(c) ? 'out' : 'open'">{{ c.resolved ? 'resolved' : isOut(c) ? 'outdated' : 'open' }}</span>
-            <span v-if="c.section" class="pc-where">{{ c.section }}</span>
-            <span class="pc-ver">made on v{{ c.planVersion }}</span>
-            <span v-if="!c.resolved && c.planVersion < cur.planVersion" class="pc-rev" :title="'The plan is at v' + cur.planVersion + ' now: check the change, then resolve'">plan revised since · v{{ cur.planVersion }}</span>
-          </div>
-          <blockquote :class="{ jump: !isOut(c) && !c.resolved }" @click="!isOut(c) && !c.resolved && jumpTo(c)"
-            :title="isOut(c) ? 'This passage is no longer in the plan' : 'Show in the plan'">{{ c.quote }}</blockquote>
-          <comment v-for="x in [c, ...repliesOf(c.id)]" :key="x.id" :c="x" :task="cur.id" :replies="x.replyTo ? 0 : repliesOf(x.id).length" />
-          <div v-if="replyFor === c.id" class="pc-reply">
-            <textarea ref="replyText" v-model="replyDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendInline(c)" @keydown.enter.meta.prevent="sendInline(c)" @keydown.esc.stop="replyFor = null"></textarea>
-            <div class="row"><span class="hint">Ctrl+Enter to reply</span><button class="btn ghost" @click="replyFor = null">Cancel</button>
-              <button class="btn" :disabled="!replyDraft.trim()" @click="sendInline(c)">Reply</button></div></div>
-          <div v-else class="pc-acts">
-            <button class="btn ghost" @click="startReply(c)">Reply</button>
-            <button class="btn" :class="{ ghost: c.resolved }" @click="resolve(c)">{{ c.resolved ? 'Reopen' : 'Mark resolved' }}</button></div>
-        </div>
-        <a v-if="resolvedPcs.length" class="pc-more" @click="showResolved = !showResolved">{{ showResolved ? 'Hide' : 'Show' }} resolved comments ({{ resolvedPcs.length }})</a>
-        <p v-if="!pcs.length" class="ph">No comments yet.</p>
-      </section>
+      <article class="md pv" ref="artEl" @rendered="restore"></article>
+      <kb-passages ref="pc" :item="cur" :art="artEl" :version="cur.planVersion" what="plan" />
       </div>
       <nav class="plan-toc" aria-label="On this page">
         <span class="plan-date" :title="planAt.toLocaleString()">Updated {{ planAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }} · {{ ago(+planAt) }}</span>
         <h5>On this page</h5>
         <a v-for="(h, i) in toc" :key="i" :class="{ on: i === active }" @click="jump(i)">{{ h }}</a>
-        <a :class="{ on: active === toc.length }" @click="jumpComments">Comments<span v-if="openPcs.length" class="pc-badge">{{ openPcs.length }}</span></a></nav></div>
+        <a :class="{ on: active === toc.length }" @click="jumpComments">Comments<span v-if="pc?.openCount" class="pc-badge">{{ pc.openCount }}</span></a></nav></div>
+  </div>
+</script>
+<!-- Passage comments (Vue): select text in a plan or a story's description to comment on it; threads, resolve, outdated. -->
+<script type="text/x-template" id="tpl-passages">
+  <section class="pc-sec" :aria-label="'Comments on this ' + what">
+    <h2>Comments <span class="pc-count">{{ openPcs.length }} open{{ resolvedPcs.length ? ' · ' + resolvedPcs.length + ' resolved' : '' }}</span></h2>
+    <p class="pc-help">Select any text in the {{ what }} to comment on it. The agent revises the {{ what }} for each open comment and replies;
+      once the {{ what }} reflects it, mark the comment resolved.</p>
+    <div v-for="c in sectionPcs" :key="c.id" class="pc-card" :class="{ out: isOut(c), done: c.resolved }" :data-pc="c.id">
+      <div class="pc-top">
+        <span class="pc-state" :class="c.resolved ? 'done' : isOut(c) ? 'out' : 'open'">{{ c.resolved ? 'resolved' : isOut(c) ? 'outdated' : 'open' }}</span>
+        <span v-if="c.section" class="pc-where">{{ c.section }}</span>
+        <template v-if="version"><span class="pc-ver">made on v{{ c.planVersion }}</span>
+        <span v-if="!c.resolved && c.planVersion < version" class="pc-rev" :title="'The plan is at v' + version + ' now: check the change, then resolve'">plan revised since · v{{ version }}</span></template>
+      </div>
+      <blockquote :class="{ jump: !isOut(c) && !c.resolved }" @click="!isOut(c) && !c.resolved && jumpTo(c)"
+        :title="(isOut(c) ? 'This passage is no longer in the ' : 'Show in the ') + what">{{ c.quote }}</blockquote>
+      <comment v-for="x in [c, ...repliesOf(c.id)]" :key="x.id" :c="x" :task="item.id" :replies="x.replyTo ? 0 : repliesOf(x.id).length" />
+      <div v-if="replyFor === c.id" class="pc-reply">
+        <textarea ref="replyText" v-model="replyDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendInline(c)" @keydown.enter.meta.prevent="sendInline(c)" @keydown.esc.stop="replyFor = null"></textarea>
+        <div class="row"><span class="hint">Ctrl+Enter to reply</span><button class="btn ghost" @click="replyFor = null">Cancel</button>
+          <button class="btn" :disabled="!replyDraft.trim()" @click="sendInline(c)">Reply</button></div></div>
+      <div v-else class="pc-acts">
+        <button class="btn ghost" @click="startReply(c)">Reply</button>
+        <button class="btn" :class="{ ghost: c.resolved }" @click="resolve(c)">{{ c.resolved ? 'Reopen' : 'Mark resolved' }}</button></div>
+    </div>
+    <a v-if="resolvedPcs.length" class="pc-more" @click="showResolved = !showResolved">{{ showResolved ? 'Hide' : 'Show' }} resolved comments ({{ resolvedPcs.length }})</a>
+    <p v-if="!pcs.length" class="ph">No comments on the {{ what }} yet.</p>
+    <slot />
     <button v-if="sel" class="pc-add" :style="{ left: sel.x + 'px', top: sel.y + 'px' }" @mousedown.prevent @click="startNew" title="Comment on the selected text">
       <icon name="comment" :size="14" />Comment</button>
     <div v-if="pop" class="pc-pop" :style="{ left: pop.x + 'px', top: pop.y + 'px' }" @keydown.esc.stop="pop = null">
@@ -801,14 +810,26 @@ mark.pc.flash { animation: pcflash 1.4s; }
       </template>
       <template v-else-if="popC">
         <blockquote>{{ popC.quote }}</blockquote>
-        <p v-if="isOut(popC)" class="pc-note">Outdated: the plan changed since v{{ popC.planVersion }} and this passage is gone.</p>
-        <comment v-for="c in [popC, ...repliesOf(popC.id)]" :key="c.id" :c="c" :task="cur.id" :replies="c.replyTo ? 0 : repliesOf(c.id).length" @deleted="!c.replyTo && (pop = null)" />
+        <p v-if="isOut(popC)" class="pc-note">Outdated: the {{ what }} changed{{ version ? ' since v' + popC.planVersion : '' }} and this passage is gone.</p>
+        <comment v-for="c in [popC, ...repliesOf(popC.id)]" :key="c.id" :c="c" :task="item.id" :replies="c.replyTo ? 0 : repliesOf(c.id).length" @deleted="!c.replyTo && (pop = null)" />
         <textarea ref="popText" v-model="popDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendReply" @keydown.enter.meta.prevent="sendReply"></textarea>
         <div class="row"><span class="hint">Ctrl+Enter to reply</span>
           <button class="btn ghost" @click="resolve(popC)">{{ popC.resolved ? 'Reopen' : 'Mark resolved' }}</button>
           <button class="btn" :disabled="!popDraft.trim()" @click="sendReply">Reply</button></div>
       </template>
     </div>
+  </section>
+</script>
+<!-- Comments (Vue): an item's comment list and a box to add one; plain hides the passage threads <kb-passages> shows. -->
+<script type="text/x-template" id="tpl-thread">
+  <div class="thread">
+    <comment v-for="c in list" :key="c.id" :c="c" :task="item.id" :replies="item.comments.filter(x => x.replyTo === c.id).length">
+      <template #tags><small v-if="c.replyTo">· reply</small><small v-if="c.resolved">· resolved</small></template>
+      <blockquote v-if="c.quote" class="c-quote" :title="'On the ' + what + (c.section ? ', ' + c.section : '')">“{{ c.quote }}”</blockquote></comment>
+    <p v-if="!list.length && !plain" class="ph" style="margin:0 0 8px">No comments yet.</p>
+    <div class="compose"><textarea v-model="text" :placeholder="plain ? 'Comment on the whole ' + (what === 'plan' ? 'task' : 'story') + '… (markdown supported)' : 'Write a comment… (markdown supported)'"
+        @keydown.enter.ctrl.prevent.stop="send" @keydown.enter.meta.prevent.stop="send" @keydown.esc.stop="$event.target.blur()"></textarea>
+      <div class="row"><span class="hint" style="margin:0">Ctrl+Enter to send</span><button class="btn" @click="send">Comment</button></div></div>
   </div>
 </script>
 <!-- Stories (Vue): the board's third view. A story groups tasks; each task's plan belongs to its story. -->
@@ -833,11 +854,13 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <select class="plan-st" :value="cur.status" title="Set by people; the progress below follows the tasks and plans" @change="update({ status: $event.target.value })">
         <option v-for="st in S.B.storyStatuses" :key="st" :value="st">{{ st }}</option></select>
       <button class="icon-btn" title="Delete story" aria-label="Delete story" @click="remove"><icon name="trash" :size="15" /></button></div>
-    <div class="story-body">
+    <div class="story-body" @scroll.passive="pc?.hideSel()">
       <input class="story-title" :value="title.draft ?? cur.title" aria-label="Story title" @focus="title.start(cur.title)" @input="title.draft = $event.target.value"
         @keydown.enter="$event.target.blur()" @keydown.esc.stop="title.end(); $event.target.blur()" @blur="saveTitle">
-      <textarea :value="desc.draft ?? cur.description" placeholder="What is this story for? (markdown)" @focus="desc.start(cur.description)" @input="desc.draft = $event.target.value; grow($event.target)"
-        @keydown.esc.stop="desc.end(); $event.target.blur()" @blur="saveDesc"></textarea>
+      <textarea v-if="editingDesc" ref="descBox" :value="desc.draft ?? cur.description" placeholder="What is this story for? (markdown)" @input="desc.draft = $event.target.value; grow($event.target)"
+        @keydown.esc.stop="desc.end(); editingDesc = false" @blur="saveDesc"></textarea>
+      <div v-else class="story-desc"><article ref="descEl" class="md" v-md="cur.description || ''" data-ph="What is this story for? (markdown)" @click="!cur.description && editDesc()"></article>
+        <button class="icon-btn" title="Edit the description" @click="editDesc">✎ Edit</button></div>
       <div class="chips story-labels">
         <span v-for="(l, i) in cur.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}<button :aria-label="'Remove ' + l" @click="update({ labels: without(cur.labels, i) })">×</button></span>
         <select v-if="freeLabels.length" class="inp" aria-label="Add a label to this story" :value="''" @change="update({ labels: [...cur.labels, $event.target.value] }); $event.target.value = ''">
@@ -856,6 +879,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
             <option value="">Add an existing task…</option>
             <option v-for="x in free" :key="x.id" :value="x.id">{{ x.id }} · {{ x.title }}{{ x.story ? ' (in ' + x.story + ')' : '' }}</option></select>
           <button class="btn ghost" :disabled="!pick" @click="link">Add</button></div></div>
+      <kb-passages ref="pc" :item="cur" :art="descEl" what="description"><kb-thread :item="cur" what="description" plain /></kb-passages>
     </div></div>
 </script>
 <!-- Board (Vue): columns, cards, drag and drop, quick add. -->
@@ -994,13 +1018,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <input class="add-line" v-model="subText" placeholder="+ Add sub-task" @keydown.enter="addSub" @keydown.esc.stop="subText = ''; $event.target.blur()"></div>
 
       <div class="d-sec"><h4>Comments · {{ t.comments.length }}</h4>
-        <comment v-for="c in t.comments" :key="c.id" :c="c" :task="t.id" :replies="t.comments.filter(x => x.replyTo === c.id).length">
-          <template #tags><small v-if="c.replyTo">· reply</small><small v-if="c.resolved">· resolved</small></template>
-          <blockquote v-if="c.quote" class="c-quote" :title="c.section ? 'On the plan, ' + c.section : 'On the plan'">“{{ c.quote }}”</blockquote></comment>
-        <p v-if="!t.comments.length" class="ph" style="margin:0 0 8px">No comments yet.</p>
-        <div class="compose"><textarea v-model="cmText" placeholder="Write a comment… (markdown supported)"
-            @keydown.enter.ctrl.prevent.stop="sendComment" @keydown.enter.meta.prevent.stop="sendComment" @keydown.esc.stop="$event.target.blur()"></textarea>
-          <div class="row"><span class="hint" style="margin:0">Ctrl+Enter to send</span><button class="btn" @click="sendComment">Comment</button></div></div></div>
+        <kb-thread :item="t" what="plan" /></div>
     </div>
     <div class="d-side"><div class="props">
       <label class="prop"><span>Status</span><select :value="t.column" @change="move($event.target.value)"><button><selectedcontent></selectedcontent></button>
@@ -1340,7 +1358,7 @@ const vMd = { mounted: setMd, updated: setMd };
 const shared = { install(app) {
   Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, storyById, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
   app.config.compilerOptions.isCustomElement = tag => tag === 'selectedcontent'; // native element of the customizable select
-  app.component('avatar', Avatar).component('icon', Icon).component('comment', CommentBubble).directive('md', vMd);
+  app.component('avatar', Avatar).component('icon', Icon).component('comment', CommentBubble).component('kb-passages', Passages).component('kb-thread', Thread).directive('md', vMd);
 } };
 
 // ---------- Header: project name (click to rename), live status, board filters ----------
@@ -1794,9 +1812,9 @@ const Drawer = {
   setup() {
     const t = Vue.computed(() => byId(S.openId));
     const title = draft(), desc = draft();
-    const editingDesc = Vue.ref(false), editingPlan = Vue.ref(false), planEl = Vue.ref(null), ckText = Vue.ref(''), cmText = Vue.ref(''), labelText = Vue.ref(''), copied = Vue.ref(false);
+    const editingDesc = Vue.ref(false), editingPlan = Vue.ref(false), planEl = Vue.ref(null), ckText = Vue.ref(''), labelText = Vue.ref(''), copied = Vue.ref(false);
     const titleEl = Vue.ref(null), descEl = Vue.ref(null);
-    Vue.watch(() => S.openId, () => { editingDesc.value = editingPlan.value = false; title.end(); desc.end(); ckText.value = cmText.value = labelText.value = subText.value = ''; });
+    Vue.watch(() => S.openId, () => { editingDesc.value = editingPlan.value = false; title.end(); desc.end(); ckText.value = labelText.value = subText.value = ''; });
     const done = Vue.computed(() => doneCount(t.value));
     const subs = Vue.computed(() => t.value ? subsOf(t.value.id) : []);
     const parentTask = Vue.computed(() => t.value?.parent ? byId(t.value.parent) : null);
@@ -1856,11 +1874,6 @@ const Drawer = {
       labelText.value = '';
       if (!t.value.labels.includes(v)) await patch({ labels: [...t.value.labels, v] });
     }
-    async function sendComment() {
-      const v = cmText.value.trim(); if (!v) return;
-      await api('add_comment', { id: t.value.id, text: v }).then(() => { cmText.value = ''; }).catch(() => {});
-      load();
-    }
     const move = col => save('move_task', { id: t.value.id, column: col });
     const setHuman = v => save('set_human', { id: t.value.id, human: v });
     const setPlan = body => save('set_plan', { id: t.value.id, version: t.value.planVersion, ...body });
@@ -1890,9 +1903,9 @@ const Drawer = {
       const id = t.value.id; closeTask();
       await api('delete_task', { id }).catch(() => {}); load();
     }
-    return { t, title, desc, editingDesc, ckText, cmText, labelText, copied, titleEl, descEl, done, freeLabels,
+    return { t, title, desc, editingDesc, ckText, labelText, copied, titleEl, descEl, done, freeLabels,
       closeTask, patch, onTitle, endTitle, cancelTitle, editDesc, onDesc, finishDesc, onDescClick, onKey,
-      toggleCheck, removeCheck, addCheck, addLabel, sendComment, move, setHuman, copyLink, toggleWide, wide, deleteTask,
+      toggleCheck, removeCheck, addCheck, addLabel, move, setHuman, copyLink, toggleWide, wide, deleteTask,
       subs, parentTask, parentOpts, subText, addSub, editingPlan, planEl, setPlan, editPlan, finishPlan, grow, openPlan };
   },
 };
@@ -2179,6 +2192,123 @@ function unmarkPassages(root) {
   root.querySelectorAll('mark.pc').forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); });
 }
 
+// <kb-passages :item :art what version>: comments on passages of an item's text (art: the element showing it), a
+// task's plan or a story's description. Select text to comment, click a highlight for its thread; the section lists
+// them, open ones in reading order. version is the plan's (0: the text has no versions). Its slot ends the section.
+const Passages = {
+  template: '#tpl-passages',
+  props: { item: Object, art: null, what: String, version: { type: Number, default: 0 } },
+  setup(props) {
+    const pcs = Vue.computed(() => (props.item?.comments || []).filter(c => c.quote && !c.replyTo));
+    const openPcs = Vue.computed(() => pcs.value.filter(c => !c.resolved));
+    const resolvedPcs = Vue.computed(() => pcs.value.filter(c => c.resolved));
+    const repliesOf = id => (props.item?.comments || []).filter(c => c.replyTo === id);
+    const placed = Vue.ref([]), showResolved = Vue.ref(false); // placed: open comments found in the plan, in reading order
+    // The Comments section: open ones in reading order, then outdated ones, then (on request) resolved ones.
+    const sectionPcs = Vue.computed(() => [
+      ...placed.value.map(id => openPcs.value.find(c => c.id === id)).filter(Boolean),
+      ...openPcs.value.filter(c => !placed.value.includes(c.id)),
+      ...(showResolved.value ? resolvedPcs.value : [])]);
+    const isOut = c => !c.resolved && !placed.value.includes(c.id); // its passage is no longer in the text
+    function applyMarks() {
+      const el = props.art;
+      if (!el) return;
+      unmarkPassages(el);
+      for (const c of pcs.value) if (!c.resolved || showResolved.value) markPassage(el, c, 'pc' + (c.resolved ? ' done' : ''));
+      const open = new Set(openPcs.value.map(c => c.id));
+      placed.value = [...new Set([...el.querySelectorAll('mark.pc')].map(m => +m.dataset.c))].filter(id => open.has(id));
+    }
+    Vue.watch(() => pcs.value.map(c => c.id + (c.resolved ? 'r' : '')).join() + showResolved.value, () => Vue.nextTick(applyMarks));
+
+    const sel = Vue.ref(null), pop = Vue.ref(null), popDraft = Vue.ref(''), popText = Vue.ref(null);
+    const popC = Vue.computed(() => pop.value?.mode === 'thread' ? pcs.value.find(c => c.id === pop.value.id) : null);
+    const place = (x, y) => ({ x: Math.max(16, Math.min(x, innerWidth - 396)), y: Math.max(16, Math.min(y, innerHeight - 260)) });
+    function onSelect() {
+      setTimeout(() => { // after the browser settles the selection
+        const s = getSelection(), el = props.art;
+        if (!s || s.isCollapsed || !s.rangeCount || !el || !el.contains(s.anchorNode) || !el.contains(s.focusNode)) return (sel.value = null);
+        const range = s.getRangeAt(0), anchor = passageAnchor(el, range);
+        if (!anchor) return (sel.value = null);
+        const b = range.getBoundingClientRect();
+        sel.value = { x: Math.max(60, Math.min(b.left + b.width / 2, innerWidth - 60)), y: Math.max(48, b.top), bottom: b.bottom, anchor };
+      });
+    }
+    async function openPop(p) { pop.value = p; popDraft.value = ''; await Vue.nextTick(); popText.value?.focus(); }
+    function startNew() {
+      const s = sel.value;
+      if (!s) return;
+      if (s.anchor.tooLong) return toast('Select less: a passage comment quotes at most 500 characters');
+      sel.value = null;
+      openPop({ mode: 'new', anchor: s.anchor, ...place(s.x - 190, s.bottom + 10) });
+    }
+    function openThread(id, rect) { openPop({ mode: 'thread', id, ...place(rect.left, rect.bottom + 8) }); }
+    function onMarkClick(e) {
+      const m = e.target.closest('mark.pc');
+      if (m && getSelection().isCollapsed) openThread(+m.dataset.c, m.getBoundingClientRect());
+    }
+    // From the Comments section to the passage: scroll it into view and flash it.
+    function jumpTo(c) {
+      const all = props.art?.querySelectorAll(`mark.pc[data-c="${c.id}"]`);
+      if (!all?.length) return;
+      all[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      all.forEach(x => { x.classList.remove('flash'); void x.offsetWidth; x.classList.add('flash'); });
+    }
+    const replyFor = Vue.ref(null), replyDraft = Vue.ref(''), replyText = Vue.ref([]); // replyText: v-for ref, the one open box
+    const startReply = c => { replyFor.value = c.id; replyDraft.value = ''; Vue.nextTick(() => replyText.value[0]?.focus()); };
+    // Post a comment; once it lands run done() and reload (a failure already showed a toast).
+    const postPc = (body, done) => api('add_comment', { id: props.item.id, ...body }).then(() => { done(); load(); }, () => {});
+    function sendInline(c) { const text = replyDraft.value.trim(); if (text) postPc({ text, reply_to: c.id }, () => replyFor.value = null); }
+    function sendNew() {
+      const text = popDraft.value.trim(), p = pop.value;
+      if (text && p) postPc({ text, anchor: p.anchor }, () => { pop.value = null; getSelection().removeAllRanges(); });
+    }
+    function sendReply() {
+      const text = popDraft.value.trim(), c = popC.value;
+      if (text && c) postPc({ text, reply_to: c.id }, () => popDraft.value = '');
+    }
+    async function resolve(c) {
+      try { await api('resolve_comment', { task: props.item.id, id: c.id, resolved: !c.resolved }); } catch { return; }
+      pop.value = null; load();
+    }
+    // Clicking elsewhere closes the popover; scrolling the text (the view calls hideSel) hides the Comment button.
+    const outside = e => { if (pop.value && !e.target.closest('.pc-pop, mark.pc, .pc-add')) pop.value = null; };
+    const hideSel = () => { sel.value = null; };
+    Vue.watch(() => props.item?.id, () => { pop.value = null; sel.value = null; });
+    // The text is the view's element: listen on it while it is the one shown (a re-render or an edit swaps it).
+    const on = { mouseup: onSelect, keyup: onSelect, click: onMarkClick, rendered: applyMarks };
+    const listen = (el, add) => el && Object.entries(on).forEach(([k, f]) => add ? el.addEventListener(k, f) : el.removeEventListener(k, f));
+    Vue.watch(() => props.art, (el, old) => { listen(old, false); listen(el, true); Vue.nextTick(applyMarks); }, { immediate: true });
+    Vue.onMounted(() => document.addEventListener('mousedown', outside));
+    Vue.onUnmounted(() => { document.removeEventListener('mousedown', outside); listen(props.art, false); });
+    const openCount = Vue.computed(() => openPcs.value.length);
+    return { pcs, openPcs, resolvedPcs, sectionPcs, isOut, repliesOf, showResolved, sel, pop, popC, popDraft, popText, openCount, hideSel,
+      startNew, jumpTo, replyFor, replyDraft, startReply, sendInline, sendNew, sendReply, resolve, replyText };
+  },
+};
+
+// <kb-thread :item what plain>: an item's comments and a box to add one. plain leaves out passage threads (their
+// comment and replies), which a <kb-passages> beside it shows.
+const Thread = {
+  template: '#tpl-thread',
+  props: { item: Object, what: String, plain: Boolean },
+  setup(props) {
+    const text = Vue.ref('');
+    Vue.watch(() => props.item?.id, () => { text.value = ''; });
+    const list = Vue.computed(() => {
+      const cs = props.item.comments;
+      if (!props.plain) return cs;
+      const passage = new Set(cs.filter(c => c.quote && !c.replyTo).map(c => c.id));
+      return cs.filter(c => !passage.has(c.id) && !passage.has(c.replyTo));
+    });
+    async function send() {
+      const v = text.value.trim(); if (!v) return;
+      await api('add_comment', { id: props.item.id, text: v }).then(() => { text.value = ''; }).catch(() => {});
+      load();
+    }
+    return { text, list, send };
+  },
+};
+
 const Stories = {
   template: '#tpl-stories',
   setup() {
@@ -2193,7 +2323,13 @@ const Stories = {
     const roll = x => x.progress || { tasks: 0, tasksDone: 0, plans: 0, plansImplemented: 0, plansAwaiting: 0 };
     const freeLabels = Vue.computed(() => cur.value ? S.B.labels.map(l => l.name).filter(l => !cur.value.labels.includes(l)) : []);
     const newTitle = Vue.ref(''), pick = Vue.ref(''), title = draft(), desc = draft();
-    Vue.watch(() => cur.value?.id, () => { title.end(); desc.end(); pick.value = ''; });
+    // The description shows rendered (descEl: passage comments select in it) until Edit swaps in a box (descBox).
+    const editingDesc = Vue.ref(false), descEl = Vue.ref(null), descBox = Vue.ref(null), pc = Vue.ref(null);
+    Vue.watch(() => cur.value?.id, () => { title.end(); desc.end(); pick.value = ''; editingDesc.value = false; });
+    async function editDesc() {
+      desc.start(cur.value.description); editingDesc.value = true; await Vue.nextTick();
+      const d = descBox.value; if (d) { grow(d); d.focus(); }
+    }
     // Top-level tasks not in this story; picking one in another story moves it (and its sub-tasks).
     const free = Vue.computed(() => cur.value ? S.B.tasks.filter(t => isTop(t) && t.story !== cur.value.id && !finished(t)) : []);
     async function add() {
@@ -2210,7 +2346,7 @@ const Stories = {
       if (v && v !== cur.value.title) update({ title: v });
     }
     function saveDesc() {
-      const v = desc.draft; desc.end();
+      const v = desc.draft; desc.end(); editingDesc.value = false;
       if (v != null && v !== cur.value.description) update({ description: v });
     }
     async function link() {
@@ -2229,7 +2365,8 @@ const Stories = {
       await load();
       if (ok) { S.storyId = null; setHash(S.proj, 'stories'); } // refused (the toast says why): stay on it, now up to date
     }
-    return { all, cur, tasksOf, roll, freeLabels, newTitle, pick, title, desc, free, add, update, saveTitle, saveDesc, link, remove, grow };
+    return { all, cur, tasksOf, roll, freeLabels, newTitle, pick, title, desc, free, add, update, saveTitle, saveDesc, link, remove, grow,
+      editingDesc, descEl, descBox, pc, editDesc };
   },
 };
 
@@ -2274,16 +2411,16 @@ const Plans = {
     let restoreTo = null;
     function restore() {
       if (!bodyEl.value?.offsetParent) return; // still hidden (v-show): retried when the view opens
-      const h = restoreTo === 'comments' ? secEl.value : restoreTo && heads().find(h => slug(h.textContent) === restoreTo);
+      const h = restoreTo === 'comments' ? secEl() : restoreTo && heads().find(h => slug(h.textContent) === restoreTo);
       restoreTo = null; h?.scrollIntoView({ block: 'start' });
     }
     Vue.watch(() => S.view, v => v === 'plans' && Vue.nextTick(restore));
     function spy() { // scrolling the plan also hides the Comment button
-      sel.value = null;
+      pc.value?.hideSel();
       const top = bodyEl.value?.getBoundingClientRect().top ?? 0;
       let at = 0;
       heads().forEach((h, i) => { if (h.getBoundingClientRect().top - top < 80) at = i; });
-      if (secEl.value && secEl.value.getBoundingClientRect().top - top < 80) at = toc.value.length; // the Comments section
+      if (secEl()?.getBoundingClientRect().top - top < 80) at = toc.value.length; // the Comments section
       active.value = at;
       // keep the section in the URL, so a reload lands back on it
       if (restoreTo || !cur.value) return;
@@ -2307,96 +2444,18 @@ const Plans = {
       S.planId = null; setHash(S.proj, 'plans');
     }
 
-    // Passage comments: highlights in the plan, a thread popover, and a list in the right rail.
-    const pcs = Vue.computed(() => (cur.value?.comments || []).filter(c => c.quote && !c.replyTo));
-    const openPcs = Vue.computed(() => pcs.value.filter(c => !c.resolved));
-    const resolvedPcs = Vue.computed(() => pcs.value.filter(c => c.resolved));
-    const repliesOf = id => (cur.value?.comments || []).filter(c => c.replyTo === id);
-    const placed = Vue.ref([]), showResolved = Vue.ref(false); // placed: open comments found in the plan, in reading order
-    // The Comments section: open ones in reading order, then outdated ones, then (on request) resolved ones.
-    const sectionPcs = Vue.computed(() => [
-      ...placed.value.map(id => openPcs.value.find(c => c.id === id)).filter(Boolean),
-      ...openPcs.value.filter(c => !placed.value.includes(c.id)),
-      ...(showResolved.value ? resolvedPcs.value : [])]);
-    const isOut = c => !c.resolved && !placed.value.includes(c.id); // its passage is no longer in the plan
-    function applyMarks() {
-      const el = artEl.value;
-      if (!el) return;
-      restore();
-      unmarkPassages(el);
-      for (const c of pcs.value) if (!c.resolved || showResolved.value) markPassage(el, c, 'pc' + (c.resolved ? ' done' : ''));
-      const open = new Set(openPcs.value.map(c => c.id));
-      placed.value = [...new Set([...el.querySelectorAll('mark.pc')].map(m => +m.dataset.c))].filter(id => open.has(id));
-    }
-    Vue.watch(() => pcs.value.map(c => c.id + (c.resolved ? 'r' : '')).join() + showResolved.value, () => Vue.nextTick(applyMarks));
-
-    const sel = Vue.ref(null), pop = Vue.ref(null), popDraft = Vue.ref(''), popText = Vue.ref(null);
-    const popC = Vue.computed(() => pop.value?.mode === 'thread' ? pcs.value.find(c => c.id === pop.value.id) : null);
-    const place = (x, y) => ({ x: Math.max(16, Math.min(x, innerWidth - 396)), y: Math.max(16, Math.min(y, innerHeight - 260)) });
-    function onSelect() {
-      setTimeout(() => { // after the browser settles the selection
-        const s = getSelection(), el = artEl.value;
-        if (!s || s.isCollapsed || !s.rangeCount || !el || !el.contains(s.anchorNode) || !el.contains(s.focusNode)) return (sel.value = null);
-        const range = s.getRangeAt(0), anchor = passageAnchor(el, range);
-        if (!anchor) return (sel.value = null);
-        const b = range.getBoundingClientRect();
-        sel.value = { x: Math.max(60, Math.min(b.left + b.width / 2, innerWidth - 60)), y: Math.max(48, b.top), bottom: b.bottom, anchor };
-      });
-    }
-    async function openPop(p) { pop.value = p; popDraft.value = ''; await Vue.nextTick(); popText.value?.focus(); }
-    function startNew() {
-      const s = sel.value;
-      if (!s) return;
-      if (s.anchor.tooLong) return toast('Select less: a passage comment quotes at most 500 characters');
-      sel.value = null;
-      openPop({ mode: 'new', anchor: s.anchor, ...place(s.x - 190, s.bottom + 10) });
-    }
-    function openThread(id, rect) { openPop({ mode: 'thread', id, ...place(rect.left, rect.bottom + 8) }); }
-    function onMarkClick(e) {
-      const m = e.target.closest('mark.pc');
-      if (m && getSelection().isCollapsed) openThread(+m.dataset.c, m.getBoundingClientRect());
-    }
-    // From the Comments section to the passage: scroll it into view and flash it.
-    function jumpTo(c) {
-      const all = artEl.value?.querySelectorAll(`mark.pc[data-c="${c.id}"]`);
-      if (!all?.length) return;
-      all[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
-      all.forEach(x => { x.classList.remove('flash'); void x.offsetWidth; x.classList.add('flash'); });
-    }
-    const secEl = Vue.ref(null);
-    const jumpComments = () => secEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const replyFor = Vue.ref(null), replyDraft = Vue.ref(''), replyText = Vue.ref([]); // replyText: v-for ref, the one open box
-    const startReply = c => { replyFor.value = c.id; replyDraft.value = ''; Vue.nextTick(() => replyText.value[0]?.focus()); };
-    // Post a plan comment; once it lands run done() and reload (a failure already showed a toast).
-    const postPc = (body, done) => api('add_comment', { id: cur.value.id, ...body }).then(() => { done(); load(); }, () => {});
-    function sendInline(c) { const text = replyDraft.value.trim(); if (text) postPc({ text, reply_to: c.id }, () => replyFor.value = null); }
-    function sendNew() {
-      const text = popDraft.value.trim(), p = pop.value;
-      if (text && p) postPc({ text, anchor: p.anchor }, () => { pop.value = null; getSelection().removeAllRanges(); });
-    }
-    function sendReply() {
-      const text = popDraft.value.trim(), c = popC.value;
-      if (text && c) postPc({ text, reply_to: c.id }, () => popDraft.value = '');
-    }
-    async function resolve(c) {
-      try { await api('resolve_comment', { task: cur.value.id, id: c.id, resolved: !c.resolved }); } catch { return; }
-      pop.value = null; load();
-    }
-    // Clicking elsewhere closes the popover; scrolling the plan hides the Comment button.
-    const outside = e => {
-      if (pop.value && !e.target.closest('.pc-pop, mark.pc, .pc-add')) pop.value = null;
-      if (delEl.value?.open && !e.target.closest('.plan-del')) delEl.value.open = false;
-    };
+    // Passage comments live in <kb-passages>; the view asks it for its section (TOC, scroll spy) and open count.
+    const pc = Vue.ref(null), secEl = () => pc.value?.$el;
+    const outside = e => { if (delEl.value?.open && !e.target.closest('.plan-del')) delEl.value.open = false; };
     Vue.onMounted(() => document.addEventListener('mousedown', outside));
     Vue.onUnmounted(() => document.removeEventListener('mousedown', outside));
-    Vue.watch(() => cur.value?.id, () => { pop.value = null; sel.value = null; });
     // Per-card dropdown: the plan task's sub-tasks and checklist.
     const openWork = Vue.reactive(new Set());
     const toggleWork = id => openWork.has(id) ? openWork.delete(id) : openWork.add(id);
     const hasWork = x => subsOf(x.id).length + x.checklist.length > 0;
+    const jumpComments = () => secEl()?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return { delEl, removePlan, deleteWithPlan, openWork, toggleWork, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy, setPlan, openTask,
-      pcs, openPcs, resolvedPcs, sectionPcs, isOut, repliesOf, showResolved, sel, pop, popC, popDraft, popText,
-      onSelect, startNew, onMarkClick, jumpTo, secEl, jumpComments, replyFor, replyDraft, startReply, sendInline, sendNew, sendReply, resolve, applyMarks, planAt, replyText };
+      pc, jumpComments, restore, planAt };
   },
 };
 

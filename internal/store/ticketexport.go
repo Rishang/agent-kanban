@@ -25,7 +25,7 @@ func (d *DB) exportTickets(pid string) {
 
 // renderStories is the file content of every story of the project, by file name.
 func renderStories(q querier, pid string) (map[string][]byte, error) {
-	stories, err := getStories(q, pid)
+	stories, err := getStories(q, pid, true)
 	if err != nil || len(stories) == 0 {
 		return map[string][]byte{}, err
 	}

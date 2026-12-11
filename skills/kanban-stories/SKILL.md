@@ -20,16 +20,21 @@ If your tools don't include `list_stories`, the server is older than stories: te
 | Want | Call |
 |---|---|
 | See the stories | `list_stories`: id, status, title, progress |
-| One story | `get_story id`: description, progress, its tasks with each plan's status and version (human-only tasks are hidden) |
+| One story | `get_story id`: description, progress, its tasks with each plan's status and version (human-only tasks are hidden), and its comments with ids |
 | Create | `list_stories` first to avoid a duplicate, then `create_story title description? labels?` (needs the create permission). A new story is empty |
 | Put a task in a story | `update_task id story=<story id>` (moves its sub-tasks too), or `create_task … story=<id>` for a new task |
 | Take a task out | `update_task id story=""` (refused while the task or a sub-task has a plan) |
 | Rename / edit | `update_story id title? description? labels?` (needs the edit permission) |
+| Comment | `add_comment id=<story id> text` (needs the comment permission); `reply_to=<#id>` answers a comment |
 | Delete | see below |
+
+## Comments on a story
+
+Stories take comments as tasks do. On the board, people select text in a story's description to comment on that passage; `get_story` shows each one with its quote (`on the description [Section] "…"`). For each open one, revise the description with `update_story` if it needs a change, then answer with `add_comment id=<story> reply_to=<#id>` saying what you changed (or why not). Only a person resolves a comment, on the board.
 
 ## Deleting a story
 
-Only when the user explicitly asks. The tasks stay on the board and leave the story, but **plans of its tasks are deleted with it** (their files in `.agent-kanban/plans/` stay in the repo, unlinked).
+Only when the user explicitly asks. The tasks stay on the board and leave the story, but **plans of its tasks are deleted with it**, and so are the story's own comments (their files in `.agent-kanban/plans/` stay in the repo, unlinked).
 1. Call `delete_story id` without `confirm`. If its tasks have plans, nothing changes and the reply lists them.
 2. Show that list to the user and ask whether to delete those plans too.
 3. Only if they agree, call `delete_story id confirm=[…]` with the task ids the reply gave. If a plan was added or removed in between, it is refused with the new list: show that and ask again. A story without plans is deleted by the first call.

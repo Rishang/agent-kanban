@@ -22,14 +22,15 @@ var StoryStatuses = []string{storyOpen, "in-progress", "done", "closed"}
 const storyOpen = "open"
 
 type Story struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Description string   `json:"description"`
-	Status      string   `json:"status"` // one of StoryStatuses
-	Labels      []string `json:"labels"`
-	Created     int64    `json:"created"`
-	Updated     int64    `json:"updated"`
-	Progress    *Rollup  `json:"progress,omitempty"` // Board only: derived from its tasks, so the UI needn't count again
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Status      string    `json:"status"` // one of StoryStatuses
+	Labels      []string  `json:"labels"`
+	Created     int64     `json:"created"`
+	Updated     int64     `json:"updated"`
+	Comments    []Comment `json:"comments"`           // loaded only where asked for (getStories comments, getStory)
+	Progress    *Rollup   `json:"progress,omitempty"` // Board only: derived from its tasks, so the UI needn't count again
 }
 
 type StoryInput struct {
@@ -56,31 +57,51 @@ func scanStory(sc interface{ Scan(...any) error }) (Story, error) {
 	if st.Labels == nil {
 		st.Labels = []string{}
 	}
+	st.Comments = []Comment{}
 	return st, err
 }
 
-func getStories(q querier, pid string) ([]Story, error) {
+// getStories loads the project's stories, oldest first; Comments stays empty unless comments is set.
+func getStories(q querier, pid string, comments bool) ([]Story, error) {
 	rows, err := q.Query(`SELECT `+storyCols+` FROM stories WHERE project=? ORDER BY created, id`, pid)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []Story{}
 	for rows.Next() {
 		st, err := scanStory(rows)
 		if err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out = append(out, st)
 	}
-	return out, rows.Err()
+	rows.Close()
+	if !comments || len(out) == 0 {
+		return out, rows.Err()
+	}
+	cm, err := commentsByItem(q, pid)
+	if err != nil {
+		return nil, err
+	}
+	for i, st := range out {
+		if cs := cm[st.ID]; cs != nil {
+			out[i].Comments = cs
+		}
+	}
+	return out, nil
 }
 
+// getStory loads one story with its comments.
 func getStory(q querier, pid, id string) (Story, error) {
 	st, err := scanStory(q.QueryRow(`SELECT `+storyCols+` FROM stories WHERE project=? AND id=?`, pid, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return st, fmt.Errorf("story %q not found (list_stories shows them)", id)
 	}
+	if err != nil {
+		return st, err
+	}
+	st.Comments, err = itemComments(q, pid, id)
 	return st, err
 }
 
@@ -101,7 +122,7 @@ func checkStoryStatus(st string) error {
 }
 
 // Stories lists the project's stories, oldest first.
-func (s *Store) Stories() ([]Story, error) { return getStories(s.db, s.pid) }
+func (s *Store) Stories() ([]Story, error) { return getStories(s.db, s.pid, false) }
 
 func (s *Store) Story(id string) (Story, error) { return getStory(s.db, s.pid, id) }
 
@@ -145,7 +166,7 @@ func (s *Store) CreateStory(who, via string, in StoryInput) (st Story, err error
 			return Event{}, err
 		}
 		now := time.Now().UnixMilli()
-		st = Story{ID: id, Title: in.Title, Description: in.Description, Status: storyOpen, Labels: in.Labels, Created: now, Updated: now}
+		st = Story{ID: id, Title: in.Title, Description: in.Description, Status: storyOpen, Labels: in.Labels, Comments: []Comment{}, Created: now, Updated: now}
 		return Event{Action: "created story", TaskID: st.ID, Detail: st.Title}, insertStory(tx, s.pid, st)
 	})
 	return
@@ -262,6 +283,9 @@ func (s *Store) DeleteStory(who, via, id string, confirmed []string) error {
 			return Event{}, err
 		}
 		if _, err := tx.Exec(`DELETE FROM stories WHERE project=? AND id=?`, s.pid, id); err != nil {
+			return Event{}, err
+		}
+		if _, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id=?`, s.pid, id); err != nil {
 			return Event{}, err
 		}
 		detail := fmt.Sprintf("%s (%d task(s) unlinked", st.Title, n)

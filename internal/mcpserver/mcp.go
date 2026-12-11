@@ -33,9 +33,9 @@ type IDInput struct {
 	ID string `json:"id" jsonschema:"task id, e.g. KB-12 (or just 12)"`
 }
 
-// CommentToolInput is add_comment's input: agents reply to passage comments but don't anchor new ones.
+// CommentToolInput is add_comment's input: agents reply to passage comments (on a plan or a story) but don't anchor new ones.
 type CommentToolInput struct {
-	ID      string `json:"id" jsonschema:"task id"`
+	ID      string `json:"id" jsonschema:"task or story id"`
 	Text    string `json:"text" jsonschema:"markdown comment"`
 	ReplyTo int64  `json:"reply_to,omitempty" jsonschema:"comment id to answer, e.g. #41 from get_plan's open comments: say what you changed (or why not)"`
 }
@@ -736,19 +736,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.Description != "" {
 				o.WriteString("\n\n" + t.Description)
 			}
-			for _, c := range t.Comments {
-				fmt.Fprintf(&o, "\n\n-- #%d %s", c.ID, c.Who)
-				switch {
-				case c.ReplyTo != 0:
-					fmt.Fprintf(&o, " (reply to #%d)", c.ReplyTo)
-				case c.Quote != "":
-					fmt.Fprintf(&o, " on the plan [%s] %q", c.Section, c.Quote)
-					if c.Resolved {
-						o.WriteString(" (resolved)")
-					}
-				}
-				o.WriteString(":\n" + c.Text)
-			}
+			writeComments(&o, t.Comments, "plan")
 			return text(o.String()), nil, nil
 		})
 
@@ -1104,8 +1092,8 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return text(taskStatus("Closed", t, b)), nil, nil
 		})
 
-	mcp.AddTool(srv, &mcp.Tool{Name: "add_comment", Description: "Add a markdown comment to a task: progress notes, questions for the user, findings. Code blocks, mermaid and svg render in the UI. " +
-		"reply_to answers a comment (one level of threads), e.g. a reviewer's comment on a passage of the plan."},
+	mcp.AddTool(srv, &mcp.Tool{Name: "add_comment", Description: "Add a markdown comment to a task or a story: progress notes, questions for the user, findings. Code blocks, mermaid and svg render in the UI. " +
+		"reply_to answers a comment (one level of threads), e.g. a reviewer's comment on a passage of a plan or a story's description."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, tin CommentToolInput) (*mcp.CallToolResult, any, error) {
 			in := store.CommentInput{ID: tin.ID, Text: tin.Text, ReplyTo: tin.ReplyTo}
 			b, err := meta()
@@ -1120,7 +1108,11 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
-			return text(fmt.Sprintf("Commented on %s (#%d) · %s%s", in.ID, c.ID, link, in.ID)), nil, nil
+			at := link + in.ID
+			if _, err := s.Story(in.ID); err == nil {
+				at = link + "stories/" + in.ID
+			}
+			return text(fmt.Sprintf("Commented on %s (#%d) · %s", in.ID, c.ID, at)), nil, nil
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_plans", Annotations: ro,
@@ -1255,7 +1247,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_story", Annotations: ro,
-		Description: "A story: description, progress, and its tasks with their plans' status and version (human-only tasks are left out). id accepts 9 or KB-9."},
+		Description: "A story: description, progress, its tasks with their plans' status and version (human-only tasks are left out) and comments (with ids for reply_to). id accepts 9 or KB-9."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -1286,6 +1278,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if hidden > 0 {
 				fmt.Fprintf(&o, "\n(%d human-only task(s) hidden)", hidden)
 			}
+			writeComments(&o, st.Comments, "description")
 			return text(o.String()), nil, nil
 		})
 
@@ -1369,6 +1362,28 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				"overdue or over its WIP limit, and what next_task suggests. Include task urls."}}}}, nil
 		})
 	return srv
+}
+
+// writeComments appends an item's comments with their ids, for reply_to. what names the text a passage comment
+// quotes: a task's "plan", a story's "description".
+func writeComments(o *strings.Builder, cs []store.Comment, what string) {
+	for _, c := range cs {
+		fmt.Fprintf(o, "\n\n-- #%d %s", c.ID, c.Who)
+		switch {
+		case c.ReplyTo != 0:
+			fmt.Fprintf(o, " (reply to #%d)", c.ReplyTo)
+		case c.Quote != "":
+			fmt.Fprintf(o, " on the %s", what)
+			if c.Section != "" {
+				fmt.Fprintf(o, " [%s]", c.Section)
+			}
+			fmt.Fprintf(o, " %q", c.Quote)
+			if c.Resolved {
+				o.WriteString(" (resolved)")
+			}
+		}
+		o.WriteString(":\n" + c.Text)
+	}
 }
 
 // planComments lists a plan's open passage comments with their replies, for get_plan: what the reviewer

@@ -243,6 +243,9 @@ belongs to the task's story, so a story with three planned tasks has three plans
   board. Its progress (tasks done, plans implemented, plans awaiting review) is derived and never changes the status.
 - **Board:** the **Stories** rail lists every story with its progress. Open one to edit its title and description,
   set its status, add tasks and open their plans. A task's drawer has a **Story** field, and cards show their story.
+- **Comments:** a story takes comments like a task's plan: select text in its description to comment on that
+  passage (threads, resolve, outdated when the text changes), or add a comment on the whole story. Agents read them
+  with `get_story` and answer with `add_comment reply_to`; only a person resolves one. Deleting a story deletes its comments.
 - **Delete:** the tasks stay and leave the story. If any of them has a plan, the board (or `delete_story`) first
   lists those plans: confirming deletes them in the same step. If a plan was added or removed since the list was
   shown, nothing is deleted and the new list comes back. Linked plan files stay in the repo, unlinked, and lose their `story:` line.

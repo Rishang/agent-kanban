@@ -39,7 +39,7 @@ func storyScenario(t *testing.T, d *DB) {
 
 	// ids come from the task counter: a story never takes a task's id
 	st, err := s.CreateStory("claude", "mcp", StoryInput{Title: "  Search  ", Description: "find things", Labels: []string{"feature"}})
-	if err != nil || st.ID != "KB-2" || st.Title != "Search" || st.Status != "open" {
+	if err != nil || st.ID != "KB-2" || st.Title != "Search" || st.Status != "open" || st.Comments == nil {
 		t.Fatalf("create: %+v %v", st, err)
 	}
 	if b, _ := s.CreateTask("me", "ui", TaskInput{Title: "UI"}); b.ID != "KB-3" {
