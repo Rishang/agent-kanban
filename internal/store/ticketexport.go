@@ -55,7 +55,7 @@ func renderTickets(q querier, pid string) (map[string][]byte, error) {
 }
 
 func (d *DB) syncTicketFiles(pid string) error {
-	dir, _ := projectDir(d.db, pid)
+	dir, _ := d.projectDir(d.db, pid)
 	if dir == "" {
 		return nil // no folder on disk: nothing to export, as with plan files
 	}
@@ -109,12 +109,6 @@ func generatedTicket(path string) bool {
 	head := make([]byte, len(ticketHeader))
 	n, _ := f.Read(head)
 	return string(head[:n]) == ticketHeader
-}
-
-// projectDir is the project's folder on disk, "" when it has none.
-func projectDir(q querier, pid string) (dir string, err error) {
-	err = q.QueryRow(`SELECT dir FROM projects WHERE id=?`, pid).Scan(&dir)
-	return
 }
 
 // writeFileAtomic writes b to path through a fresh temp file and a rename (an editor never sees half a file,

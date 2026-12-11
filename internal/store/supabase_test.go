@@ -242,3 +242,23 @@ func TestSupabaseMissingTable(t *testing.T) {
 		t.Errorf("%d plan rows sent, want 3 (each new plan once)", n)
 	}
 }
+
+// Switching to Supabase without its settings is refused, and the board says what is missing.
+func TestSupabaseNeedsSetup(t *testing.T) {
+	t.Setenv("AGENT_KANBAN_SUPABASE_URL", "")
+	t.Setenv("AGENT_KANBAN_SUPABASE_KEY", "")
+	d := openTest(t, filepath.Join(t.TempDir(), "k.db"), nil)
+	p, _ := d.AddProject("p", "")
+	s, _ := d.Project(p.ID)
+	st, _ := getSettings(s.db, s.pid)
+	st.Storage = StorageSupabase
+	if err := s.SaveSettings("me", st); err == nil {
+		t.Fatal("switched to Supabase without its settings")
+	}
+	if st, _ := getSettings(s.db, s.pid); st.Storage == StorageSupabase {
+		t.Fatal("storage changed anyway")
+	}
+	if b, _ := s.Board(); b.Supabase == "" {
+		t.Fatal("board doesn't say Supabase needs setting up")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -53,24 +54,29 @@ type ticketRow struct {
 
 var unsetOnce sync.Once // mirror runs after every write: say once that it isn't configured
 
+// supabaseConfig reads the mirror's settings from the environment (~/.config/agent-kanban/.env); an error says
+// what is missing, so the board can refuse the Supabase mode until it is set up.
+func supabaseConfig() (*supabaseSink, error) {
+	u, k := strings.TrimRight(os.Getenv("AGENT_KANBAN_SUPABASE_URL"), "/"), os.Getenv("AGENT_KANBAN_SUPABASE_KEY")
+	if u == "" || k == "" {
+		return nil, errors.New("add the Supabase URL and key in Settings → Data → Setup (AGENT_KANBAN_SUPABASE_URL and _KEY in .env)")
+	}
+	c := &supabaseSink{u, k, cmp.Or(os.Getenv("AGENT_KANBAN_SUPABASE_TABLE"), "kanban_plans"),
+		cmp.Or(os.Getenv("AGENT_KANBAN_SUPABASE_TICKETS_TABLE"), "kanban_tickets")}
+	if c.plans == c.tickets {
+		return nil, fmt.Errorf("plans and tickets both use Supabase table %s; set AGENT_KANBAN_SUPABASE_TICKETS_TABLE to another table", c.plans)
+	}
+	return c, nil
+}
+
 // mirrorSink is the sink of mode, or nil for modes without a mirror (logged when the mirror isn't configured).
 func mirrorSink(mode string) *supabaseSink {
 	if mode != StorageSupabase {
 		return nil
 	}
-	u, k := strings.TrimRight(os.Getenv("AGENT_KANBAN_SUPABASE_URL"), "/"), os.Getenv("AGENT_KANBAN_SUPABASE_KEY")
-	if u == "" || k == "" {
-		unsetOnce.Do(func() {
-			log.Printf("storage %s: AGENT_KANBAN_SUPABASE_URL and AGENT_KANBAN_SUPABASE_KEY are not set; not mirrored", mode)
-		})
-		return nil
-	}
-	c := &supabaseSink{u, k, cmp.Or(os.Getenv("AGENT_KANBAN_SUPABASE_TABLE"), "kanban_plans"),
-		cmp.Or(os.Getenv("AGENT_KANBAN_SUPABASE_TICKETS_TABLE"), "kanban_tickets")}
-	if c.plans == c.tickets {
-		unsetOnce.Do(func() {
-			log.Printf("storage %s: plans and tickets both use table %s; set AGENT_KANBAN_SUPABASE_TICKETS_TABLE to another table; not mirrored", mode, c.plans)
-		})
+	c, err := supabaseConfig()
+	if err != nil {
+		unsetOnce.Do(func() { log.Printf("storage %s: %v; not mirrored", mode, err) })
 		return nil
 	}
 	return c

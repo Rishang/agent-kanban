@@ -100,7 +100,7 @@ namespaced by the manual name (`kanban_TOKEN` for a manual named `kanban`). Add 
 <details><summary>Agent auth (optional)</summary>
 
 Off by default: the server only accepts localhost, and any local program can call `/mcp`.
-Set `AGENT_KANBAN_TOKEN` (env or `~/.config/kanban/.env`) and `/mcp` and `/utcp` then need `Authorization: Bearer <token>`:
+Set `AGENT_KANBAN_TOKEN` (env or `~/.config/agent-kanban/.env`) and `/mcp` and `/utcp` then need `Authorization: Bearer <token>`:
 
 ```sh
 claude mcp add --transport http kanban "http://127.0.0.1:7777/mcp?agent=claude&project=my-app" \
@@ -127,7 +127,7 @@ so it is not a guard against untrusted code on this machine.
 | 🛡️ | **Guardrails** | Per-project agent permissions; **human-only** tasks that agents skip |
 | ⚡ | **Live** | Every change streams to open browsers over SSE; Activity shows who did what, via UI or MCP |
 | 🗂️ | **Rich tasks** | Priorities, labels, assignees, due dates, checklists, comments, links, WIP limits |
-| 📋 | **Plans** | Agents attach an implementation plan (MDX or an html-plan-report page) to a task; you review, edit and **Approve** it on the board before any code is written. Kept in the database, or (Settings → Storage) as specs in `.agent-kanban/plans/` synced both ways |
+| 📋 | **Plans** | Agents attach an implementation plan (MDX or an html-plan-report page) to a task; you review, edit and **Approve** it on the board before any code is written. Kept as specs in `.agent-kanban/plans/` synced both ways (the default for a project with a folder), or in the database only (Settings → Storage) |
 | 💬 | **@mentions** | Comment `@claude` or `@agent` on a task or a plan passage and that agent's session (Claude Code, pi, opencode) answers in the thread |
 | 📝 | **Markdown** | Sanitized GitHub-flavoured markdown with highlighted code, mermaid diagrams and SVG |
 | 🔎 | **Search** | Every project at once, ranked, with filters like `is:open @claude #bug prio:high` (`is:done`, `is:closed`) |
@@ -231,9 +231,11 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
 
 | Mode | What happens |
 |---|---|
-| SQLite (default) | In the board's database only |
-| Project files | Each markdown plan is also `.agent-kanban/plans/<id>-<title>.mdx`, synced both ways: an edit in the repo comes back as a new version (awaiting approval), and board edits and status changes are written into the file's front matter. A document can't approve itself: only `draft`, `awaiting` and `superseded` in front matter count. Existing plans get a file when you switch it on; a file already at that path is left alone. HTML pages are read from the repo, never rewritten. Open tickets are also written to `.agent-kanban/tasks/<id>.yml`, one way: see [Tickets as YAML files](#tickets-as-yaml-files) |
+| Board database only | In the board's database (SQLite, Turso, S3 or Postgres), with no extra copy; the default for a project without a folder |
+| Project files (default) | Each markdown plan is also `.agent-kanban/plans/<id>-<title>.mdx`, synced both ways: an edit in the repo comes back as a new version (awaiting approval), and board edits and status changes are written into the file's front matter. A document can't approve itself: only `draft`, `awaiting` and `superseded` in front matter count. Existing plans get a file when you switch it on; a file already at that path is left alone. HTML pages are read from the repo, never rewritten. Open tickets are also written to `.agent-kanban/tasks/<id>.yml`, one way: see [Tickets as YAML files](#tickets-as-yaml-files) |
 | Supabase | Plans and open tickets are also pushed to two Supabase tables (one-way); see [Mirror to Supabase](#mirror-to-supabase) |
+
+Projects made before Project files became the default switch to it once, the first time a newer server opens the board (a log line names each one); switch any back in Settings → Data → Storage.
 
 The database keeps every plan and ticket in all three modes, so sync, export and the board always work. Each ticket
 file (and Supabase ticket row) also carries its plan's status, version and approved version.
@@ -260,19 +262,25 @@ The extensions watch as `pi` / `opencode`; set `AGENT_KANBAN_AGENT` to use anoth
 
 ## Configuration
 
-Everything lives in `~/.config/kanban/` (override with `AGENT_KANBAN_CONFIG_PATH`):
+Everything lives in `~/.config/agent-kanban/` (override with `AGENT_KANBAN_CONFIG_PATH`):
 
 | File | Holds |
 |---|---|
 | `kanban.db` | every project's board |
 | `settings.json` | `addr` (default `127.0.0.1:7777`), `user`, `syncInterval` |
-| `.env` | optional sync remote: `AGENT_KANBAN_TURSO_URL`, `AGENT_KANBAN_TURSO_TOKEN`; optional Supabase mirror: `AGENT_KANBAN_SUPABASE_URL`, `AGENT_KANBAN_SUPABASE_KEY`; optional agent auth for `/mcp` and `/utcp`: `AGENT_KANBAN_TOKEN` |
+| `.env` | optional sync remote: `AGENT_KANBAN_TURSO_URL`, `AGENT_KANBAN_TURSO_TOKEN`, or object storage: `AGENT_KANBAN_STATE` (+ S3 credentials); optional Supabase mirror: `AGENT_KANBAN_SUPABASE_URL`, `AGENT_KANBAN_SUPABASE_KEY`; optional agent auth for `/mcp` and `/utcp`: `AGENT_KANBAN_TOKEN` |
 
 Precedence: flags > environment > `.env` > `settings.json`.
 
+**Edit the data setup from the board:** Settings → Data → Setup writes these `.env` keys for you: the storage URL, Turso URL and token, S3 keys, sync interval, and the Supabase mirror. A **Cloud sync** toggle turns sharing off without forgetting the setup (`AGENT_KANBAN_SYNC=off`); the board then runs on this machine's `kanban.db`. Secrets are write-only (the board shows that one is set, never its value). Supabase changes apply at once; a storage change applies when the server restarts. A key set in the server's real environment wins and isn't editable there. `.env` stays mode 0600, and the API that writes it only answers on loopback.
+
+**Upgrading a shared Turso board:** upgrade every machine together. This version adds a column to `projects` that older versions can't insert into, so they can't add new projects until they upgrade too.
+
+Older versions kept everything in `~/.config/kanban/`; the first `agent-kanban` server start moves that folder to `~/.config/agent-kanban/`.
+
 ### Sync across machines (optional)
 
-Local-only by default. Set a remote in `~/.config/kanban/.env` and every machine keeps its own `kanban.db`,
+Local-only by default. Set a remote in `~/.config/agent-kanban/.env` and every machine keeps its own `kanban.db`,
 pushes its edits shortly after they happen and pulls everyone else's every `syncInterval` (default `30s`). One remote
 holds all projects.
 
@@ -283,7 +291,7 @@ turso db create kanban && turso db show kanban --url && turso db tokens create k
 ```
 
 ```sh
-# ~/.config/kanban/.env
+# ~/.config/agent-kanban/.env
 AGENT_KANBAN_TURSO_URL=libsql://kanban-<org>.turso.io
 AGENT_KANBAN_TURSO_TOKEN=eyJ...
 ```
@@ -296,7 +304,7 @@ tursodb ./kanban-remote.db --sync-server 0.0.0.0:8080
 ```
 
 ```sh
-# ~/.config/kanban/.env on every machine
+# ~/.config/agent-kanban/.env on every machine
 AGENT_KANBAN_TURSO_URL=http://my-server:8080
 # AGENT_KANBAN_TURSO_TOKEN is optional for a self-hosted server
 ```
@@ -307,6 +315,52 @@ Notes:
 - The first start with sync needs the remote, to set up the local copy. Start with a fresh `--db` when you
   turn sync on; an existing local database is not merged in.
 - Conflicts resolve as last push wins. Sync is new here; keep JSON exports (Settings → Data) as backups.
+
+### Share one board with a team: Postgres or Supabase (optional)
+
+For several people (and their agents) editing at the same time, point every server at one Postgres database:
+
+```sh
+# ~/.config/agent-kanban/.env on every machine
+AGENT_KANBAN_STATE=postgres://user:pass@db.example.com:5432/kanban?sslmode=require
+# Supabase: Project Settings → Database → connection string (direct, session or transaction pooler)
+```
+
+Every edit is a serializable transaction, retried automatically when two servers collide, so there are no
+lost updates or duplicate task numbers. Each server polls for the others' edits every 2s
+(`AGENT_KANBAN_SYNC_INTERVAL`), so boards and ticket files stay current. Move an existing board in with
+`agent-kanban state migrate --from ~/.config/agent-kanban/kanban.db --to postgres://…`.
+
+### Keep the board in S3 or a folder (optional)
+
+Instead of Turso, the whole board (every project, task, plan, comment and event) can live in object storage.
+It is stored as readable JSON: one file per project, plus `members.json` and a `lock.json`.
+
+```sh
+# ~/.config/agent-kanban/.env
+AGENT_KANBAN_STATE=s3://my-bucket/kanban?region=eu-west-1            # AWS S3
+AGENT_KANBAN_STATE=s3://kanban/team?endpoint=http://127.0.0.1:9000   # RustFS, MinIO, R2 (path-style)
+AGENT_KANBAN_STATE=file:///mnt/s3files/kanban                        # a folder, NFS, or an AWS S3 Files mount
+AGENT_KANBAN_S3_ACCESS_KEY_ID=...        # else AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN
+AGENT_KANBAN_S3_SECRET_ACCESS_KEY=...
+```
+
+- **One writer at a time.** Like Terraform's S3 state, the first server takes a lease in `lock.json`
+  (a conditional write) and renews it every sync. Servers on other machines open the board **read-only**:
+  they see each change within one sync interval, the board shows *read-only*, and their edits are refused.
+  When the writer stops, the next server takes over.
+- **The bucket is the only copy.** The server keeps nothing on disk: it loads the board into memory when
+  it starts, and every edit is uploaded before it is confirmed. If the bucket can't be reached, the edit
+  fails and the board stays readable.
+- **Moving a board between backends:**
+
+```sh
+agent-kanban state migrate --from ~/.config/agent-kanban/kanban.db --to 's3://kanban/team?endpoint=http://127.0.0.1:9000'
+agent-kanban state export > board.json        # backup of the configured board (stop the server first)
+agent-kanban state import --to file:///mnt/kanban board.json
+```
+
+Try it locally with RustFS: `docker run -d -p 9000:9000 -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin rustfs/rustfs`, then create the bucket.
 
 ### Mirror to Supabase
 
@@ -330,7 +384,7 @@ truth; the mirror is one-way, so edits in Supabase don't come back. It is per pr
    alter table kanban_plans enable row level security; -- no policies: only the service key can read or write
    alter table kanban_tickets enable row level security;
    ```
-2. Add to `~/.config/kanban/.env`: `AGENT_KANBAN_SUPABASE_URL=https://<ref>.supabase.co` and
+2. Add to `~/.config/agent-kanban/.env`: `AGENT_KANBAN_SUPABASE_URL=https://<ref>.supabase.co` and
    `AGENT_KANBAN_SUPABASE_KEY=<service_role or secret key>` (optionally `AGENT_KANBAN_SUPABASE_TABLE`, default `kanban_plans`, and `AGENT_KANBAN_SUPABASE_TICKETS_TABLE`,
    default `kanban_tickets`).
 

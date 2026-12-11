@@ -13,7 +13,7 @@ tasks:
       - go build -trimpath -ldflags "-s -w -X main.version={{.VERSION}}" -o {{.BIN}} ./cmd/agent-kanban
 
   run:
-    desc: Run the server with your real config (~/.config/kanban)
+    desc: Run the server with your real config (~/.config/agent-kanban)
     cmds:
       - go run ./cmd/agent-kanban {{.CLI_ARGS}}
 

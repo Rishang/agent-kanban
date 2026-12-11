@@ -41,7 +41,7 @@ func testServer(t *testing.T) *httptest.Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(Handler(d, p.ID, "test", "http://x"))
+	ts := httptest.NewServer(Handler(d, func() string { return p.ID }, "test", "http://x"))
 	t.Cleanup(ts.Close)
 	return ts
 }

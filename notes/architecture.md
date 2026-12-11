@@ -1,0 +1,275 @@
+# Storage architecture
+
+Where the board's state lives, and how each backend keeps it consistent.
+
+## Layers
+
+```mermaid
+flowchart TD
+    UI["API · MCP · Web UI"] -->|"exported *DB / *Store methods"| Domain["store domain<br/>tasks, plans, comments, permissions"]
+    Domain -->|"DB.write: writable? → begin → txn → commit → nudgeSync"| DB["DB (db.go)<br/>*sql.DB + optional Adapter + RunSync"]
+    DB --> Local["no URL<br/>local SQLite kanban.db"]
+    DB --> Turso["Turso<br/>libsql / https / http"]
+    DB --> Obj["object adapter<br/>s3:// · file:// (replica.go)"]
+    DB --> PG["Postgres adapter<br/>postgres:// (postgres.go)"]
+```
+
+The domain code only ever runs SQL against the `*sql.DB` that the adapter's `Connect` returns. No SQL or driver code lives outside `internal/store`.
+
+## Adapter contract (`internal/store/adapter.go`)
+
+```go
+type Adapter interface {
+	Connect(ctx) (*sql.DB, error)          // the SQL engine the store runs on
+	Push(ctx) error                        // send local changes to the remote
+	Pull(ctx) (changed bool, err error)    // fetch remote changes
+}
+```
+
+Push and Pull run under `DB.mu`, so they never overlap a write. Adapters can also implement these optional interfaces, which the store finds by type assertion:
+
+| Interface | Used by | Purpose |
+|---|---|---|
+| `attacher{attach(*DB) error}` | object | after the schema exists: take the lock, do the first pull |
+| `gate{writable() error}` | object | refuse writes while another server holds the lock, or a newer agent-kanban wrote the board (`ErrReadOnly`) |
+| `releaser{release(ctx)}` | object | on Close, after the final push: drop the lock |
+| `queuer{queue(*sql.Tx) error}` | postgres | first statement of every write txn: `pg_advisory_xact_lock` |
+| `committer{commit(*sql.Tx, pid) error}` | object | last step of every write txn: upload the write's project (every project when `pid` is `""`); an error rolls it back |
+| `recorder{recorded(eventID)}` | postgres | hears this server's own event ids, so Pull doesn't count them as remote changes |
+| `importer{imported(*sql.Tx) error}` | postgres | after `ImportState`: move the id sequences past imported ids |
+| `remote{remoteOnly()}` | object, postgres | keeps no local file: the board reports the redacted URL as its database |
+
+### Factory
+
+```mermaid
+flowchart LR
+    URL["SyncConfig.URL"] --> Parse["url.Parse"] --> F{"factories[scheme]"}
+    F -->|"libsql · https · http"| T["Turso replica"]
+    F -->|"s3 · file"| O["objectAdapter"]
+    F -->|"postgres · postgresql"| P["pgAdapter"]
+```
+
+Each adapter file registers its schemes in `init()` with `Register(scheme, Factory)`. A new backend is one new file. The store and its callers don't change.
+
+`SyncConfig.URL` comes from `AGENT_KANBAN_STATE`, or from `AGENT_KANBAN_TURSO_URL` for Turso. The server refuses to start if both are set.
+
+## Canonical state (`internal/store/state.go`)
+
+```go
+State{Version, Project, Rows map[table][]map[column]any}
+```
+
+- A row-level JSON dump that keeps the original ids, ordered by key, so exports are byte-stable.
+- One document per project, plus one members document.
+- `ImportState` runs in one transaction: every delete first, then the inserts. It skips unknown columns with a one-time warning, so a newer export still loads.
+- An import merges members (other members stay), and moves comment and event ids past the target's when they clash (`reply_to` follows). `state migrate` refuses a project the target already has; `state import` replaces it.
+- The members document also carries the comment-id high-water mark (`meta.comment_id`), so a board rebuilt from its documents never reuses a deleted comment's id.
+- Export sides open read-only (`OpenSource`): no schema change, no members added, no storage lock taken.
+- `agent-kanban state export | import | migrate` uses this format. Either side can be a SQLite file, `s3://`, `file://` or `postgres://`. Turso sides are refused.
+
+## Object adapter: S3 and folders (`replica.go`, `internal/objstore`)
+
+The bucket is the board's only state. The server keeps nothing on disk: it loads the bucket into an in-memory SQL database when it starts, and the store's SQL runs there.
+
+```mermaid
+flowchart LR
+    S["server"] --> M["in-memory SQL<br/>loaded from the bucket at start"]
+    M -->|"every write: Put If-Match etag, then commit"| B
+    B -->|"Pull: List etags, load changed projects"| M
+    subgraph B["s3://bucket/prefix or file:///path"]
+        L["lock.json<br/>one-writer lease"]
+        MB["members.json"]
+        J["projects/id.json<br/>canonical State"]
+    end
+```
+
+```mermaid
+sequenceDiagram
+    participant C as caller
+    participant A as server A (writer)
+    participant B as bucket
+    C->>A: write
+    A->>A: BEGIN, run the write
+    A->>B: Put projects/id.json If-Match etag
+    alt uploaded
+        B-->>A: new etag
+        A->>A: COMMIT
+        A-->>C: ok
+    else failed, or 412 (changed under A)
+        A->>A: ROLLBACK
+        A-->>C: error, nothing changed
+    end
+```
+
+- **A write is in the bucket before the caller is told it worked.** If the upload fails, the transaction rolls back and the caller gets the error. There is no "saved locally, not yet synced" state, and nothing to lose in a crash.
+- **One writer per bucket.**
+  - The server creates `lock.json` with `If-None-Match: *` and renews it with `If-Match: <etag>` once every sync round. The lease is `max(2m, 4 × sync interval)`.
+  - An expired lease can be taken over.
+  - Every other server is read-only: writes get `ErrReadOnly`, which the API returns as 423 Locked, and pulls keep the board current.
+- **A stale writer can't overwrite a newer one.** Documents are written with `If-Match` on the version the server last saw. A writer that stalled past its lease gets 412, its write fails, and its next pull loads the new writer's state.
+- **An older agent-kanban never strips a newer one's data.** A server that loads a document with a column or table it doesn't know goes read-only and gives up the lock.
+- **Conditional writes are probed when the server attaches.** A store that ignores `If-Match` is refused.
+- **Release is conditional:** the lock is dropped only if `lock.json` still names this server.
+- **Offline means read-only.** Writes need the bucket; reads keep working from memory.
+- `objstore.Bucket` has two implementations:
+  - `s3.go`: stdlib SigV4, path-style when `endpoint=` is set (RustFS, MinIO, R2).
+  - `fs.go`: token lock files with a `.break` guard for breaking stale locks, plus temp file and rename.
+- `ponytail:` ceilings, and the upgrade for each:
+  - one writer: per-project compare-and-swap could allow several, once comment and event ids are per project;
+  - every write exports every project and uploads the whole changed one: export only the write's project, then per-task objects;
+  - the in-memory database has one connection, so reads wait while a write uploads: commit in memory first and reload the project if its upload fails.
+
+## Postgres and Supabase adapter (`postgres.go`)
+
+```mermaid
+sequenceDiagram
+    participant A as server A
+    participant PG as Postgres
+    participant B as server B
+    A->>PG: BEGIN, then pg_advisory_xact_lock(7041)
+    B->>PG: BEGIN, then pg_advisory_xact_lock(7041)
+    Note over B,PG: B waits
+    A->>PG: writes, COMMIT (lock released)
+    PG-->>B: lock granted, B sees A's commit (READ COMMITTED)
+    B->>PG: writes, COMMIT
+    B->>PG: Pull fingerprint (every 2s)
+    Note over B: B's UI refreshes with A's change
+```
+
+- Many servers write at once. The advisory lock serialises writes. Under READ COMMITTED, each statement sees the previous writer's commit. Serialization and deadlock errors (40001, 40P01) are retried as a safety net.
+- A pgx stdlib connector wrapper translates the SQLite dialect:
+  - `?` → `$n`;
+  - `INTEGER PRIMARY KEY` → identity, `INTEGER` → `BIGINT`, `REAL` → `DOUBLE PRECISION`;
+  - bool arguments → 0/1.
+- It uses `QueryExecModeExec`, so it works behind pgbouncer and the Supabase pooler.
+- Pull looks for events newer than the last poll that this server didn't write, plus changed project and member counts, to tell this server's UI about other servers' writes. The default interval is 2s.
+- Schema upgrades use `ADD COLUMN IF NOT EXISTS`, so servers upgrading together don't fail on each other's migration.
+- After an import, `resetSequences` realigns the identity columns.
+- Ids are never reused: comments take theirs from a high-water mark (meta `comment_id`), and inserts use `RETURNING id`.
+
+## Project files: plans and tickets in the repo (`planfile.go`, `ticketexport.go`)
+
+This is separate from where the board state lives. With Settings → Storage → Project files, each project also mirrors to files in its own folder:
+
+```mermaid
+flowchart LR
+    DB["board state<br/>(any backend)"] -->|"board edit / status"| P[".agent-kanban/plans/id-title.mdx"]
+    P -->|"RefreshPlans: repo edit = new version, awaiting approval"| DB
+    DB -->|"one way"| T[".agent-kanban/tasks/id.yml"]
+```
+
+- **Default:** a new project with a folder starts in Project files mode, so the default setup is local SQLite plus files in the repo. A project without a folder stays database-only.
+- **One project per repo across machines:** `AddProject` looks a project up by its folder (`projects.dir`), then by `projects.origin`. That is the git remote, normalised to `host/owner/repo` with any credentials removed, so every teammate's checkout of one repo lands on the same project on a shared backend.
+- **Files go to this machine's checkout** (`projectdir.go`):
+  - `projectDir` uses the folder this server registered for the project;
+  - otherwise it uses the stored `dir`, but only if that folder exists on this machine;
+  - otherwise it writes no files.
+
+  `Projects()` lists this machine's folder, so `watch` matches it.
+- `ponytail:` the per-machine folder is kept in memory and set again each time the server registers its folder at start. A project added from another folder falls back to its stored `dir` after a restart. Save the mapping locally if that ever matters.
+
+## Where everything is stored, by factory
+
+Every diagram's dotted arrow is the per-project storage setting (Project files by default), which works the same with every factory.
+
+### No URL (default): local SQLite
+
+```mermaid
+flowchart LR
+    S["server"] --> DB["~/.config/agent-kanban/kanban.db<br/>SQLite: all tables"]
+    DB -.->|"Project files"| R["repo/.agent-kanban/<br/>plans/*.mdx · tasks/*.yml"]
+```
+
+### Turso: `libsql://`, `https://`, `http://`
+
+```mermaid
+flowchart LR
+    S["server"] --> DB["kanban.db<br/>SQLite embedded replica: all tables"]
+    DB <-->|"Push / Pull: SQLite pages"| T["Turso Cloud or tursodb --sync-server<br/>same SQLite database: tasks, plans, comments, events, members"]
+    DB -.->|"Project files"| R["repo/.agent-kanban/"]
+```
+
+### Object storage: `s3://bucket/prefix`
+
+```mermaid
+flowchart LR
+    S["server<br/>in-memory SQL, no local file"] <-->|"write: upload then commit · Pull: canonical JSON, SigV4"| B
+    subgraph B["S3 · RustFS · MinIO · R2"]
+        L["lock.json: writer lease"]
+        M["members.json"]
+        P["projects/id.json: one project's rows"]
+    end
+    S -.->|"Project files"| R["repo/.agent-kanban/"]
+```
+
+### Folder: `file:///path`
+
+```mermaid
+flowchart LR
+    S["server<br/>in-memory SQL, no local file"] <-->|"write: upload then commit · Pull: canonical JSON, lock files"| F
+    subgraph F["folder · NFS · AWS S3 Files mount"]
+        L["lock.json"]
+        M["members.json"]
+        P["projects/id.json"]
+    end
+    S -.->|"Project files"| R["repo/.agent-kanban/"]
+```
+
+### Postgres / Supabase: `postgres://`, `postgresql://`
+
+```mermaid
+flowchart LR
+    A["server A"] -->|"live SQL, advisory lock per write"| PG["Postgres or Supabase<br/>all tables in the URL's schema: tasks, plans, comments, events, members"]
+    B["server B"] -->|"live SQL"| PG
+    A -.->|"Project files"| RA["A's repo/.agent-kanban/"]
+    B -.->|"Project files"| RB["B's repo/.agent-kanban/"]
+```
+
+### Supabase mirror (per-project setting, any factory)
+
+```mermaid
+flowchart LR
+    DB["board (any factory)"] -->|"one way, REST"| SB["Supabase<br/>kanban_plans · kanban_tickets rows"]
+```
+
+| Factory (`AGENT_KANBAN_STATE` / `_TURSO_URL`) | On this machine | Remote | Remote format |
+|---|---|---|---|
+| none (default) | `~/.config/agent-kanban/kanban.db` | — | — |
+| `libsql://` `https://` `http://` (Turso) | `kanban.db` (embedded replica) | Turso Cloud or `tursodb --sync-server` | SQLite database, synced page-wise |
+| `s3://bucket/prefix?endpoint=…` | nothing (in memory only) | AWS S3, RustFS, MinIO, R2 | canonical JSON: `lock.json`, `members.json`, `projects/<id>.json` |
+| `file:///path` | nothing (in memory only) | folder, NFS, AWS S3 Files mount | same JSON layout as S3 |
+| `postgres://` `postgresql://` | nothing (no local copy) | Postgres or Supabase database | the board tables, in the URL's schema |
+
+Every factory stores the same tables:
+- `meta`: settings, counters, sync marks
+- `projects`, `columns`, `labels`, `tasks` (plans included), `comments`, `events`, `members`
+
+Each project's per-project storage setting (Settings → Data) adds copies on top of any factory:
+
+| Setting | Where | Format |
+|---|---|---|
+| Project files (default with a folder) | `<repo>/.agent-kanban/` on this machine | `plans/<id>-<title>.mdx` (both ways), `tasks/<id>.yml` for open tickets (one way) |
+| SQLite | none beyond the factory | — |
+| Supabase | Supabase REST | rows in `kanban_plans` and `kanban_tickets` (one way) |
+
+Backups from any factory: `agent-kanban state export` writes canonical JSON.
+
+## Picking a backend
+
+| Need | Use |
+|---|---|
+| one person, one machine | no URL (local SQLite) |
+| one person, several machines | Turso, or S3/folder (one writer at a time) |
+| a team writing at the same time | `postgres://` (Supabase works) |
+| backup or move between backends | `agent-kanban state export` / `migrate` |
+
+## Tests
+
+- Unit tests: SigV4 against the AWS test vector, bucket conditional writes, State round-trip, and the object adapter on a `file://` bucket: two servers, a write in the bucket before it returns and nothing on local disk, a refused upload rolled back, a stale writer refused, and a newer board opened read-only.
+- Live tests (opt-in by env):
+  - RustFS / S3: `TestS3Live`, `TestObjectAdapterS3Live`;
+  - Postgres: `TestPostgresLive`.
+- Stress tests:
+  - `internal/store/stress_*_test.go`, for pg, s3, fs, sqlite and plan files;
+  - `internal/objstore/stress_fs_test.go`;
+  - `internal/api/stress_test.go`.

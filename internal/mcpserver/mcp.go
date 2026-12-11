@@ -128,9 +128,9 @@ func agentSchema[T any]() *jsonschema.Schema {
 // and the same tools over UTCP: a manual at GET /utcp, calls at POST /utcp/{tool} (same query).
 // With AGENT_KANBAN_TOKEN set, both need "Authorization: Bearer <token>".
 // The agent name attributes every change; unknown agents are added as members.
-// project defaults to defProject (the project the server was started in).
+// project defaults to defProject() (the project the server was started in; "" while it isn't registered).
 // baseURL (e.g. http://127.0.0.1:7777) is used to build task links.
-func Handler(d *store.DB, defProject, version, baseURL string) http.Handler {
+func Handler(d *store.DB, defProject func() string, version, baseURL string) http.Handler {
 	var mu sync.Mutex
 	servers := map[string]*mcp.Server{}
 	get := func(r *http.Request) *mcp.Server {
@@ -140,7 +140,7 @@ func Handler(d *store.DB, defProject, version, baseURL string) http.Handler {
 		}
 		pid := r.URL.Query().Get("project")
 		if pid == "" {
-			pid = defProject
+			pid = defProject()
 		}
 		s, err := d.Project(pid)
 		if err != nil {
@@ -460,7 +460,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 	// guard checks every perm, rejects human-only tasks and makes sure the agent is a member.
 	guard := func(b store.Board, taskID string, perms ...string) error {
 		if !slices.ContainsFunc(b.Members, func(m store.Member) bool { return m.Name == agent }) {
-			if err := s.JoinAgent(agent); err != nil { // Handler's join only logs a failure
+			if err := s.JoinAgent(agent); err != nil {
 				return err
 			}
 		}

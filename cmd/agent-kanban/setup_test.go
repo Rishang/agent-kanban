@@ -1,0 +1,81 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// The board edits .env in place: template comments stay, secrets aren't echoed, bad values are refused,
+// and the environment wins.
+func TestSaveSetup(t *testing.T) {
+	p := filepath.Join(t.TempDir(), ".env")
+	os.WriteFile(p, []byte(envTemplate), 0o600)
+	t.Setenv("AGENT_KANBAN_SUPABASE_URL", "")
+	restart, err := saveSetup(p, map[string]string{}, map[string]string{
+		"AGENT_KANBAN_STATE": "postgres://u:pw@db:5432/k", "AGENT_KANBAN_SUPABASE_URL": "https://x.supabase.co"})
+	if err != nil || !restart {
+		t.Fatalf("save: restart=%v err=%v", restart, err)
+	}
+	b, _ := os.ReadFile(p)
+	if !strings.Contains(string(b), "\nAGENT_KANBAN_STATE=postgres://u:pw@db:5432/k\n") || !strings.Contains(string(b), "# agent-kanban secrets") {
+		t.Fatalf(".env after save:\n%s", b)
+	}
+	if os.Getenv("AGENT_KANBAN_SUPABASE_URL") != "https://x.supabase.co" {
+		t.Fatal("supabase url not applied live")
+	}
+	if !strings.Contains(string(b), "# AGENT_KANBAN_STATE=s3://my-bucket/kanban?region=eu-west-1        (AWS S3)\nAGENT_KANBAN_STATE=postgres") {
+		t.Fatalf("expected the value under its first example, which stays:\n%s", b)
+	}
+	if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_STATE": "file:///tmp/k"}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(p); strings.Count(string(b), "\nAGENT_KANBAN_STATE=") != 1 {
+		t.Fatalf("a second save must replace the active line:\n%s", b)
+	}
+	for _, bad := range []map[string]string{
+		{"AGENT_KANBAN_TURSO_URL": "libsql://x.turso.io"}, // both a storage URL and Turso
+		{"AGENT_KANBAN_STATE": "ftp://x"},
+		{"AGENT_KANBAN_SYNC_INTERVAL": "5ms"},
+		{"AGENT_KANBAN_TOKEN": "x"}, // not a data setting
+	} {
+		if _, err := saveSetup(p, map[string]string{}, bad); err == nil {
+			t.Errorf("accepted %v", bad)
+		}
+	}
+	if _, err := saveSetup(p, map[string]string{"AGENT_KANBAN_STATE": "postgres://env"}, map[string]string{"AGENT_KANBAN_STATE": ""}); err == nil {
+		t.Error("changed a key the environment sets")
+	}
+	if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_STATE": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if kv, _ := readEnvFile(p); kv["AGENT_KANBAN_STATE"] != "" {
+		t.Fatal("removing a key left it set")
+	}
+}
+
+// A saved secret is never sent to a URL other than the one it was saved for.
+func TestSetupValuesKeepSecretsHome(t *testing.T) {
+	p := filepath.Join(t.TempDir(), ".env")
+	os.WriteFile(p, []byte("AGENT_KANBAN_TURSO_URL=libsql://mine.turso.io\nAGENT_KANBAN_TURSO_TOKEN=tok\n"), 0o600)
+	if v := setupValues(p, map[string]string{}, map[string]string{}); v["AGENT_KANBAN_TURSO_TOKEN"] != "tok" {
+		t.Fatal("same URL should reuse the saved token")
+	}
+	if v := setupValues(p, map[string]string{}, map[string]string{"AGENT_KANBAN_TURSO_URL": "https://evil.example"}); v["AGENT_KANBAN_TURSO_TOKEN"] != "" {
+		t.Fatal("saved token sent to another host")
+	}
+}
+
+// Saving a new URL must not hand the old URL's saved secret to it.
+func TestSaveSetupNewURLNeedsSecret(t *testing.T) {
+	p := filepath.Join(t.TempDir(), ".env")
+	os.WriteFile(p, []byte("AGENT_KANBAN_SUPABASE_URL=https://mine.supabase.co\nAGENT_KANBAN_SUPABASE_KEY=k\n"), 0o600)
+	t.Setenv("AGENT_KANBAN_SUPABASE_URL", "https://mine.supabase.co")
+	if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_SUPABASE_URL": "https://evil.example"}); err == nil {
+		t.Fatal("new Supabase URL saved without its key")
+	}
+	if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_SUPABASE_URL": "https://new.supabase.co", "AGENT_KANBAN_SUPABASE_KEY": "k2"}); err != nil {
+		t.Fatal(err)
+	}
+}

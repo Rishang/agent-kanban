@@ -3,6 +3,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -102,8 +103,8 @@ type ProjectSummary struct {
 	Total int `json:"total"`
 }
 
-// Handler wires routes. mcp is mounted at /mcp and /utcp.
-func Handler(d *store.DB, web fs.FS, mcp http.Handler) http.Handler {
+// Handler wires routes. mcp is mounted at /mcp and /utcp, setup (the server's data setup in .env) at /api/config.
+func Handler(d *store.DB, web fs.FS, mcp, setup http.Handler) http.Handler {
 	h := &hub{subs: map[chan Msg]struct{}{}}
 	d.Notify = h.publish
 
@@ -116,6 +117,8 @@ func Handler(d *store.DB, web fs.FS, mcp http.Handler) http.Handler {
 	mux.Handle("/mcp", mcp)
 	mux.Handle("/utcp", mcp)
 	mux.Handle("/utcp/", mcp)
+	mux.Handle("/api/config", setup)
+	mux.Handle("/api/config/test", setup)
 
 	// ---- projects
 	mux.HandleFunc("GET /api/projects", func(w http.ResponseWriter, r *http.Request) {
@@ -272,7 +275,11 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 func reply(w http.ResponseWriter, v any, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
+		code := http.StatusBadRequest
+		if errors.Is(err, store.ErrReadOnly) {
+			code = http.StatusLocked // another server holds the storage lock: retry later, the input is fine
+		}
+		w.WriteHeader(code)
 		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
