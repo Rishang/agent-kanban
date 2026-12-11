@@ -158,7 +158,7 @@ flowchart LR
     DB -->|"one way"| T[".agent-kanban/tasks/id.yml"]
 ```
 
-- **Default:** a new project with a folder starts in Project files mode, so the default setup is local SQLite plus files in the repo. A project without a folder stays database-only.
+- **Default:** every new project starts in Project files mode, so the default setup is local SQLite plus files in the repo. A project without a folder writes no files until it gets one.
 - **One project per repo across machines:** `AddProject` looks a project up by its folder (`projects.dir`), then by `projects.origin`. That is the git remote, normalised to `host/owner/repo` with any credentials removed, so every teammate's checkout of one repo lands on the same project on a shared backend.
 - **Files go to this machine's checkout** (`projectdir.go`):
   - `projectDir` uses the folder this server registered for the project;
@@ -248,7 +248,7 @@ Each project's per-project storage setting (Settings → Data) adds copies on to
 
 | Setting | Where | Format |
 |---|---|---|
-| Project files (default with a folder) | `<repo>/.agent-kanban/` on this machine | `plans/<id>-<title>.mdx` (both ways), `tasks/<id>.yml` for open tickets (one way) |
+| Project files (default) | `<repo>/.agent-kanban/` on this machine | `plans/<id>-<title>.mdx` (both ways), `tasks/<id>.yml` for open tickets (one way) |
 | SQLite | none beyond the factory | — |
 | Supabase | Supabase REST | rows in `kanban_plans` and `kanban_tickets` (one way) |
 

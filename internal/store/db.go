@@ -601,7 +601,7 @@ func (d *DB) AddProject(name, dir string) (Project, error) {
 		if _, err := tx.Exec(`INSERT INTO projects (id,name,dir,created,origin) VALUES (?,?,?,?,?)`, p.ID, p.Name, p.Dir, p.Created, origin); err != nil {
 			return "", Event{}, err
 		}
-		return p.ID, Event{Who: d.me, Via: "ui", Action: "created project", Detail: p.Name}, seedProject(tx, p.ID, dir != "")
+		return p.ID, Event{Who: d.me, Via: "ui", Action: "created project", Detail: p.Name}, seedProject(tx, p.ID)
 	})
 	if err == nil && found {
 		d.rememberDir(p.ID, dir)
@@ -612,7 +612,7 @@ func (d *DB) AddProject(name, dir string) (Project, error) {
 	return p, err
 }
 
-func seedProject(tx *sql.Tx, pid string, files bool) error {
+func seedProject(tx *sql.Tx, pid string) error {
 	cols := []Column{closedColumn(RoleClosed), {ID: "todo", Name: "Todo", Color: "#61afef"}, {ID: "doing", Name: "In Progress", Color: "#d19a66", WIP: 3},
 		{ID: "review", Name: "Review", Color: "#e5c07b"}, {ID: "done", Name: "Done", Color: "#98c379", Role: RoleDone}}
 	for i, c := range cols {
@@ -625,11 +625,10 @@ func seedProject(tx *sql.Tx, pid string, files bool) error {
 			return err
 		}
 	}
-	st := Settings{Prefix: "KB", DefaultCol: "todo",
+	// Default: plans and tickets also live in the project's repo. A project without a folder yet writes
+	// nothing until it gets one.
+	st := Settings{Prefix: "KB", DefaultCol: "todo", Storage: StorageFiles,
 		Perms: map[string]bool{"create": true, "edit": true, "move": true, "finish": false, "close": false, "comment": true, "delete": false}}
-	if files {
-		st.Storage = StorageFiles // default: plans and tickets also live in the project's repo
-	}
 	return putMeta(tx, "settings:"+pid, st)
 }
 

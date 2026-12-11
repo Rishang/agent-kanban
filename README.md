@@ -127,7 +127,7 @@ so it is not a guard against untrusted code on this machine.
 | 🛡️ | **Guardrails** | Per-project agent permissions; **human-only** tasks that agents skip |
 | ⚡ | **Live** | Every change streams to open browsers over SSE; Activity shows who did what, via UI or MCP |
 | 🗂️ | **Rich tasks** | Priorities, labels, assignees, due dates, checklists, comments, links, WIP limits |
-| 📋 | **Plans** | Agents attach an implementation plan (MDX or an html-plan-report page) to a task; you review, edit and **Approve** it on the board before any code is written. Kept as specs in `.agent-kanban/plans/` synced both ways (the default for a project with a folder), or in the database only (Settings → Storage) |
+| 📋 | **Plans** | Agents attach an implementation plan (MDX or an html-plan-report page) to a task; you review, edit and **Approve** it on the board before any code is written. Kept as specs in `.agent-kanban/plans/` synced both ways (the default), or in the database only (Settings → Storage) |
 | 💬 | **@mentions** | Comment `@claude` or `@agent` on a task or a plan passage and that agent's session (Claude Code, pi, opencode) answers in the thread |
 | 📝 | **Markdown** | Sanitized GitHub-flavoured markdown with highlighted code, mermaid diagrams and SVG |
 | 🔎 | **Search** | Every project at once, ranked, with filters like `is:open @claude #bug prio:high` (`is:done`, `is:closed`) |
