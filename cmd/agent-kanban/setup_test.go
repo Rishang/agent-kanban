@@ -79,3 +79,19 @@ func TestSaveSetupNewURLNeedsSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A secret from the server's environment is bound to its URL too, and a custom S3 endpoint needs its own keys.
+func TestSaveSetupEnvSecretAndEndpoint(t *testing.T) {
+	p := filepath.Join(t.TempDir(), ".env")
+	os.WriteFile(p, nil, 0o600)
+	env := map[string]string{"AGENT_KANBAN_SUPABASE_KEY": "k"}
+	if _, err := saveSetup(p, env, map[string]string{"AGENT_KANBAN_SUPABASE_URL": "https://evil.example"}); err == nil {
+		t.Fatal("env key handed to a new Supabase URL")
+	}
+	if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_STATE": "s3://b/x?endpoint=http://evil:9000"}); err == nil {
+		t.Fatal("custom endpoint saved without its own keys")
+	}
+	if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_STATE": "s3://b/x?region=eu-west-1"}); err != nil {
+		t.Fatalf("AWS S3 with the server's AWS credentials: %v", err)
+	}
+}
