@@ -60,6 +60,7 @@ State{Version, Project, Rows map[table][]map[column]any}
 ```
 
 - A row-level JSON dump that keeps the original ids, ordered by key, so exports are byte-stable.
+- `StateVersion` is 2 since stories (`stories` rows, `tasks.story`). An older server refuses a newer document on import and opens an S3/folder board holding one read-only (`replica.go`); a version 1 document imports, and `adoptPlans` gives its plans a story in the same transaction.
 - One document per project, plus one members document.
 - `ImportState` runs in one transaction: every delete first, then the inserts. It skips unknown columns with a one-time warning, so a newer export still loads.
 - An import merges members (other members stay), and moves comment and event ids past the target's when they clash (`reply_to` follows). `state migrate` refuses a project the target already has; `state import` replaces it.
@@ -156,7 +157,10 @@ flowchart LR
     DB["board state<br/>(any backend)"] -->|"board edit / status"| P[".agent-kanban/plans/id-title.mdx"]
     P -->|"RefreshPlans: repo edit = new version, awaiting approval"| DB
     DB -->|"one way"| T[".agent-kanban/tasks/id.yml"]
+    DB -->|"one way"| S[".agent-kanban/stories/id.yml"]
 ```
+
+- **Stories in files:** tickets and plan front matter name the task's `story:`. The board writes it and reconcile (`linkPlanFiles` → `setPlanFileStory`) puts back a hand edit; `ParsePlan` ignores it, so a file can't move a plan to another story, just as it can't approve one. Every story gets a one-way `stories/<id>.yml` (`renderStories`, written by the same `syncDir` as tickets).
 
 - **Default:** every new project starts in Project files mode, so the default setup is local SQLite plus files in the repo. A project without a folder writes no files until it gets one.
 - **One project per repo across machines:** `AddProject` looks a project up by its folder (`projects.dir`), then by `projects.origin`. That is the git remote, normalised to `host/owner/repo` with any credentials removed, so every teammate's checkout of one repo lands on the same project on a shared backend.
@@ -242,15 +246,15 @@ flowchart LR
 
 Every factory stores the same tables:
 - `meta`: settings, counters, sync marks
-- `projects`, `columns`, `labels`, `tasks` (plans included), `comments`, `events`, `members`
+- `projects`, `columns`, `labels`, `stories`, `tasks` (plans included, `story` links a task to its story), `comments`, `events`, `members`
 
 Each project's per-project storage setting (Settings → Data) adds copies on top of any factory:
 
 | Setting | Where | Format |
 |---|---|---|
-| Project files (default) | `<repo>/.agent-kanban/` on this machine | `plans/<id>-<title>.mdx` (both ways), `tasks/<id>.yml` for open tickets (one way) |
+| Project files (default) | `<repo>/.agent-kanban/` on this machine | `plans/<id>-<title>.mdx` (both ways), `tasks/<id>.yml` for open tickets and `stories/<id>.yml` (one way) |
 | SQLite | none beyond the factory | — |
-| Supabase | Supabase REST | rows in `kanban_plans` and `kanban_tickets` (one way) |
+| Supabase | Supabase REST | rows in `kanban_plans` and `kanban_tickets` (one way), each with its `story` |
 
 Backups from any factory: `agent-kanban state export` writes canonical JSON.
 
@@ -273,3 +277,18 @@ Backups from any factory: `agent-kanban state export` writes canonical JSON.
   - `internal/store/stress_*_test.go`, for pg, s3, fs, sqlite and plan files;
   - `internal/objstore/stress_fs_test.go`;
   - `internal/api/stress_test.go`.
+
+## Stories (`stories.go`)
+
+A story groups tasks; a plan stays on its task and belongs to the task's story, so no plans table is needed.
+
+```mermaid
+erDiagram
+    STORY |o--o{ TASK : "groups (tasks.story)"
+    TASK |o--o{ TASK : "sub-task (parent)"
+```
+
+- **Ids** come from the project's `seq:<project>` counter, shared with tasks, inside the write: serialised locally, queued on Postgres, single writer on S3, so two servers never hand out the same id.
+- **Invariants** the store enforces on every write path: a plan needs a story (`SetPlan`), a sub-task is in its parent's story (`CreateTask`, `UpdateTask` moves sub-tasks with the parent), a task with a plan can't leave its story. Only `via=ui` sets a story's status; the rollup (`StoryRollup`) is derived.
+- **Delete** (`DeleteStory`) without `confirm` refuses while any task has a plan and lists them; with it, one write clears those plans as `SetPlan`'s remove does, unlinks the tasks and deletes the row. Plan files stay; the mirror drops the rows on the next reconcile.
+- **Migration** (`adoptPlans`): every task with a plan and no story gets its top-level task's story, or a new one titled after it; sub-tasks follow their parent. It is idempotent and records no event. It runs when the board opens (after `attach`, so an object store has loaded), in `reconcile` behind the cheap `needsAdopt` check (plans an older server wrote), and inside `ImportState` and the board JSON `Import`.

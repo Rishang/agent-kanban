@@ -20,7 +20,8 @@ import (
 )
 
 // StateVersion is bumped when the document shape changes; ImportState refuses newer versions.
-const StateVersion = 1
+// 2: stories (a stories table and tasks.story); an older agent-kanban refuses these documents.
+const StateVersion = 2
 
 // State is one canonical document: a project's rows (Project set) or the members table (Project "").
 type State struct {
@@ -33,7 +34,7 @@ type State struct {
 // order is a stable sort by key, so the same board always exports the same bytes (no rowid in Postgres).
 var projectTables = []struct{ name, col, order string }{
 	{"projects", "id", "id"}, {"columns", "project", "pos,id"}, {"labels", "project", "pos,name"},
-	{"tasks", "project", "id"}, {"comments", "project", "id"}, {"events", "project", "id"},
+	{"stories", "project", "id"}, {"tasks", "project", "id"}, {"comments", "project", "id"}, {"events", "project", "id"},
 }
 
 // projectMeta is the meta keys that belong to project pid: its settings and task-number counter.
@@ -154,6 +155,13 @@ func (d *DB) ImportState(docs []State) error {
 	}
 	if err := importDocs(tx, docs, nil, true); err != nil {
 		return err
+	}
+	for _, s := range docs { // documents from before stories (version 1): their plans get one
+		if s.Project != "" {
+			if _, err := (&Store{DB: d, pid: s.Project}).adoptPlans(tx); err != nil {
+				return err
+			}
+		}
 	}
 	if im, ok := d.sync.(importer); ok {
 		if err := im.imported(tx); err != nil {

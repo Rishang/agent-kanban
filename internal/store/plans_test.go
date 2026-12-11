@@ -16,6 +16,7 @@ func TestPlans(t *testing.T) {
 	p, _ := db.AddProject("Plans", "")
 	s, _ := db.Project(p.ID)
 	task, _ := s.CreateTask("me", "ui", TaskInput{Title: "feature"})
+	inStory(t, s, task.ID)
 
 	if _, err := s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Status: "draft"}); err == nil {
 		t.Fatal("status without a plan accepted")
@@ -86,6 +87,7 @@ func TestPlanStaleEdit(t *testing.T) {
 	p, _ := db.AddProject("Plans", "")
 	s, _ := db.Project(p.ID)
 	task, _ := s.CreateTask("me", "ui", TaskInput{Title: "feature"})
+	inStory(t, s, task.ID)
 	s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# v1")})
 	s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# v2 from the agent")})
 	if _, err := s.SetPlan("me", "ui", PlanInput{ID: task.ID, Version: 1, Body: ptr("# v1 edited"), Status: "awaiting"}); err == nil || !strings.Contains(err.Error(), "changed since") {
@@ -108,6 +110,7 @@ func TestPlanUpdated(t *testing.T) {
 	p, _ := db.AddProject("Dates", "")
 	s, _ := db.Project(p.ID)
 	task, _ := s.CreateTask("me", "ui", TaskInput{Title: "feature"})
+	inStory(t, s, task.ID)
 	if task.PlanUpdated != 0 {
 		t.Fatalf("a task without a plan has a plan date: %d", task.PlanUpdated)
 	}
@@ -138,6 +141,7 @@ func TestPlanRemoveKeepsVersion(t *testing.T) {
 	p, _ := db.AddProject("V", "")
 	s, _ := db.Project(p.ID)
 	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "A"})
+	inStory(t, s, a.ID)
 	v1, v2, none := "# one", "# two", ""
 	s.SetPlan("bot", "mcp", PlanInput{ID: a.ID, Body: &v1})
 	s.SetPlan("me", "ui", PlanInput{ID: a.ID, Status: "approved", Version: 1})
@@ -163,6 +167,7 @@ func TestSetPlanRejectsBadDiagrams(t *testing.T) {
 	p, _ := db.AddProject("D", "")
 	s, _ := db.Project(p.ID)
 	task, _ := s.CreateTask("me", "ui", TaskInput{Title: "x"})
+	inStory(t, s, task.ID)
 	bad := "# Plan\n\n```mermaid\nflowchart LR\n  A[write (id)] --> B\n```\n"
 	if _, err := s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: &bad}); err == nil || !strings.Contains(err.Error(), "quote labels") {
 		t.Fatalf("bad diagram accepted: %v", err)

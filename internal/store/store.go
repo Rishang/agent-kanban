@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -210,6 +211,7 @@ type Task struct {
 	Link         string    `json:"link,omitempty"`
 	Human        bool      `json:"human,omitempty"`
 	Parent       string    `json:"parent,omitempty"`     // parent task id; sub-tasks are one level deep
+	Story        string    `json:"story,omitempty"`      // story id; a task with a plan always has one, a sub-task has its parent's
 	Plan         string    `json:"plan,omitempty"`       // implementation plan, markdown (see SetPlan)
 	PlanStatus   string    `json:"planStatus,omitempty"` // one of PlanStatuses
 	PlanVersion  int       `json:"planVersion,omitempty"`
@@ -246,6 +248,7 @@ type Board struct {
 	Members    []Member         `json:"members"`
 	Labels     []Label          `json:"labels"`
 	Priorities []string         `json:"priorities"`
+	Stories    []Story          `json:"stories"`
 	Tasks      []Task           `json:"tasks"`
 	Events     []Event          `json:"events"`
 	Seen       map[string]int64 `json:"seen"` // agent -> last MCP call (unix ms)
@@ -267,6 +270,7 @@ type TaskInput struct {
 	Labels      []string `json:"labels,omitempty" jsonschema:"existing label names from get_board"`
 	Checklist   []string `json:"checklist,omitempty" jsonschema:"checklist item texts"`
 	Parent      string   `json:"parent,omitempty" jsonschema:"parent task id to create this as its sub-task (one level: the parent can't be a sub-task)"`
+	Story       string   `json:"story,omitempty" jsonschema:"story id to put the task in (list_stories); a sub-task always gets its parent's story"`
 }
 
 type TaskPatch struct {
@@ -281,6 +285,7 @@ type TaskPatch struct {
 	Labels      *[]string `json:"labels,omitempty" jsonschema:"full label list (replaces the old one)"`
 	Checklist   *[]Check  `json:"checklist,omitempty" jsonschema:"full checklist (replaces the old one)"`
 	Parent      *string   `json:"parent,omitempty" jsonschema:"parent task id to make this a sub-task, or empty string to make it top-level"`
+	Story       *string   `json:"story,omitempty" jsonschema:"story id to move the task (and its sub-tasks) to, or empty string to take it out of its story"`
 }
 
 type MoveInput struct {
@@ -389,12 +394,12 @@ func getLabels(q querier, pid string, tasks []Task) ([]Label, error) {
 	return out, rows.Err()
 }
 
-const taskCols = `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated`
+const taskCols = `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,story`
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var labels, checklist string
-	err := sc.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &checklist, &t.Pos, &t.Created, &t.Updated, &t.Link, &t.Human, &t.Parent, &t.Plan, &t.PlanStatus, &t.PlanVersion, &t.PlanPath, &t.PlanApproved, &t.PlanUpdated)
+	err := sc.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &checklist, &t.Pos, &t.Created, &t.Updated, &t.Link, &t.Human, &t.Parent, &t.Plan, &t.PlanStatus, &t.PlanVersion, &t.PlanPath, &t.PlanApproved, &t.PlanUpdated, &t.Story)
 	if err != nil {
 		return t, err
 	}
@@ -529,6 +534,9 @@ func (s *Store) board(full bool) (Board, error) {
 	}
 	s.RefreshPlans() // pick up plan files edited in the repo before showing them
 	if b.Tasks, err = getTasks(s.db, s.pid, true); err != nil {
+		return b, err
+	}
+	if b.Stories, err = getStories(s.db, s.pid); err != nil {
 		return b, err
 	}
 	if b.Labels, err = getLabels(s.db, s.pid, b.Tasks); err != nil {
@@ -768,8 +776,8 @@ func (s *Store) newPos(q querier, col, before, self string) (float64, error) {
 func jsonStr(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 func (s *Store) insertTask(tx *sql.Tx, t Task) error {
-	_, err := tx.Exec(`INSERT INTO tasks(project,`+taskCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.pid, t.ID, t.Title, t.Description, t.Column,
-		t.Priority, t.Assignee, t.Due, jsonStr(t.Labels), jsonStr(t.Checklist), t.Pos, t.Created, t.Updated, t.Link, t.Human, t.Parent, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated)
+	_, err := tx.Exec(`INSERT INTO tasks(project,`+taskCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.pid, t.ID, t.Title, t.Description, t.Column,
+		t.Priority, t.Assignee, t.Due, jsonStr(t.Labels), jsonStr(t.Checklist), t.Pos, t.Created, t.Updated, t.Link, t.Human, t.Parent, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Story)
 	return err
 }
 
@@ -799,6 +807,18 @@ func (s *Store) checkParent(q querier, self, parent string) error {
 		}
 	}
 	return nil
+}
+
+// nextID takes the project's next number (seq:<project>, shared by tasks and stories) and returns it as an id.
+// Writes are serialised (and queued on Postgres), so two writers never get the same number.
+func (s *Store) nextID(tx *sql.Tx, prefix string) (string, error) {
+	var seq int
+	var raw string
+	if tx.QueryRow(`SELECT value FROM meta WHERE key=?`, "seq:"+s.pid).Scan(&raw) == nil {
+		json.Unmarshal([]byte(raw), &seq)
+	}
+	seq++
+	return fmt.Sprintf("%s-%d", prefix, seq), putMeta(tx, "seq:"+s.pid, seq)
 }
 
 func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
@@ -833,20 +853,24 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 		if in.Labels == nil {
 			in.Labels = []string{}
 		}
-		in.Parent = strings.TrimSpace(in.Parent)
+		in.Parent, in.Story = strings.TrimSpace(in.Parent), strings.TrimSpace(in.Story)
 		for _, e := range []error{d.checkCol(in.Column), checkPriority(in.Priority), d.checkAssignee(in.Assignee), d.checkLabels(in.Labels), checkDue(in.Due), checkLink(in.Link),
 			s.checkParent(tx, "", in.Parent)} {
 			if e != nil {
 				return Event{}, e
 			}
 		}
-		var seq int
-		var raw string
-		if tx.QueryRow(`SELECT value FROM meta WHERE key=?`, "seq:"+s.pid).Scan(&raw) == nil {
-			json.Unmarshal([]byte(raw), &seq)
+		if in.Parent != "" { // a sub-task is in its parent's story
+			p, _ := getTask(tx, s.pid, in.Parent)
+			if in.Story != "" && in.Story != p.Story {
+				return Event{}, fmt.Errorf("a sub-task is always in its parent's story; %s is in %s", p.ID, cmp.Or(p.Story, "no story"))
+			}
+			in.Story = p.Story
+		} else if err := checkStory(tx, s.pid, in.Story); err != nil {
+			return Event{}, err
 		}
-		seq++
-		if err := putMeta(tx, "seq:"+s.pid, seq); err != nil {
+		id, err := s.nextID(tx, d.st.Prefix)
+		if err != nil {
 			return Event{}, err
 		}
 		pos, err := s.newPos(tx, in.Column, "", "")
@@ -860,7 +884,7 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 			}
 		}
 		now := time.Now().UnixMilli()
-		t = Task{ID: fmt.Sprintf("%s-%d", d.st.Prefix, seq), Title: in.Title, Description: in.Description, Column: in.Column,
+		t = Task{ID: id, Story: in.Story, Title: in.Title, Description: in.Description, Column: in.Column,
 			Priority: in.Priority, Assignee: in.Assignee, Due: in.Due, Link: in.Link, Human: in.Human, Parent: in.Parent, Labels: in.Labels, Checklist: checks, Comments: []Comment{},
 			Pos: pos, Created: now, Updated: now}
 		return Event{Action: "created", TaskID: t.ID, Detail: t.Title}, s.insertTask(tx, t)
@@ -930,6 +954,7 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 		if p.Checklist != nil {
 			t.Checklist, changed = *p.Checklist, append(changed, "checklist")
 		}
+		story := t.Story
 		if p.Parent != nil {
 			np := strings.TrimSpace(*p.Parent)
 			if err := s.checkParent(tx, t.ID, np); err != nil {
@@ -938,14 +963,42 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 			if np != t.Parent {
 				t.Parent = np
 				changed = append(changed, map[bool]string{true: "parent → " + np, false: "made top-level"}[np != ""])
+				if np != "" {
+					pt, _ := getTask(tx, s.pid, np)
+					story = pt.Story // a sub-task is in its parent's story
+				}
 			}
+		}
+		if p.Story != nil {
+			ns := strings.TrimSpace(*p.Story)
+			if t.Parent != "" && ns != story {
+				return Event{}, fmt.Errorf("%s is a sub-task: it is always in its parent's story (%s); change the story of %s instead", t.ID, cmp.Or(story, "none"), t.Parent)
+			}
+			if err := checkStory(tx, s.pid, ns); err != nil {
+				return Event{}, err
+			}
+			story = ns
+		}
+		if story != t.Story {
+			if story == "" && t.Plan != "" {
+				return Event{}, fmt.Errorf("%s has a plan, and every plan belongs to a story; move it to another story, or remove the plan first", t.ID)
+			}
+			var kid string
+			if story == "" && tx.QueryRow(`SELECT id FROM tasks WHERE project=? AND parent=? AND plan<>'' LIMIT 1`, s.pid, t.ID).Scan(&kid) == nil {
+				return Event{}, fmt.Errorf("sub-task %s has a plan, and every plan belongs to a story; move %s to another story instead", kid, t.ID)
+			}
+			changed = append(changed, map[bool]string{true: "story → " + story, false: "removed from story " + t.Story}[story != ""])
+			t.Story = story
 		}
 		if len(changed) == 0 {
 			return Event{}, errors.New("nothing to update")
 		}
 		t.Updated = time.Now().UnixMilli()
-		_, err = tx.Exec(`UPDATE tasks SET title=?,descr=?,priority=?,assignee=?,due=?,link=?,human=?,labels=?,checklist=?,parent=?,updated=? WHERE project=? AND id=?`,
-			t.Title, t.Description, t.Priority, t.Assignee, t.Due, t.Link, t.Human, jsonStr(t.Labels), jsonStr(t.Checklist), t.Parent, t.Updated, s.pid, t.ID)
+		_, err = tx.Exec(`UPDATE tasks SET title=?,descr=?,priority=?,assignee=?,due=?,link=?,human=?,labels=?,checklist=?,parent=?,story=?,updated=? WHERE project=? AND id=?`,
+			t.Title, t.Description, t.Priority, t.Assignee, t.Due, t.Link, t.Human, jsonStr(t.Labels), jsonStr(t.Checklist), t.Parent, t.Story, t.Updated, s.pid, t.ID)
+		if err == nil && t.Parent == "" { // sub-tasks follow their parent's story
+			_, err = tx.Exec(`UPDATE tasks SET story=? WHERE project=? AND parent=? AND story<>?`, t.Story, s.pid, t.ID, t.Story)
+		}
 		return Event{Action: "updated", TaskID: t.ID, Detail: strings.Join(changed, ", ")}, err
 	})
 	return
@@ -1241,6 +1294,26 @@ func checkImportParents(ts []Task) error {
 	return nil
 }
 
+// checkImportStories checks an import file's stories: unique ids, and every task's story among them.
+func checkImportStories(b Board) error {
+	ids := map[string]bool{}
+	for _, st := range b.Stories {
+		if st.ID == "" || ids[st.ID] || strings.TrimSpace(st.Title) == "" {
+			return fmt.Errorf("story %q: missing or duplicate id, or no title", st.ID)
+		}
+		ids[st.ID] = true
+	}
+	for _, t := range b.Tasks {
+		if ids[t.ID] {
+			return fmt.Errorf("%s is both a task and a story", t.ID)
+		}
+		if t.Story != "" && !ids[t.Story] {
+			return fmt.Errorf("task %s: story %s is not in the import", t.ID, t.Story)
+		}
+	}
+	return nil
+}
+
 // checkRoles allows at most one done and one closed column.
 func checkRoles(cols []Column) error {
 	seen := map[string]string{}
@@ -1413,8 +1486,11 @@ func (s *Store) Import(who string, b Board) error {
 	if err := checkImportParents(b.Tasks); err != nil {
 		return err
 	}
+	if err := checkImportStories(b); err != nil {
+		return err
+	}
 	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
-		for _, t := range []string{"comments", "tasks", "columns", "labels"} {
+		for _, t := range []string{"comments", "tasks", "columns", "labels", "stories"} {
 			if _, err := tx.Exec(`DELETE FROM `+t+` WHERE project=?`, s.pid); err != nil {
 				return Event{}, err
 			}
@@ -1436,6 +1512,25 @@ func (s *Store) Import(who string, b Board) error {
 			}
 		}
 		maxSeq := 0
+		seqOf := func(id string) int {
+			var n int
+			if i := strings.LastIndex(id, "-"); i >= 0 {
+				fmt.Sscan(id[i+1:], &n)
+			}
+			return n
+		}
+		for _, st := range b.Stories {
+			if st.Labels == nil {
+				st.Labels = []string{}
+			}
+			if checkStoryStatus(st.Status) != nil {
+				st.Status = StoryStatuses[0]
+			}
+			if err := insertStory(tx, s.pid, st); err != nil {
+				return Event{}, fmt.Errorf("story %s: %w", st.ID, err)
+			}
+			maxSeq = max(maxSeq, seqOf(st.ID))
+		}
 		for _, t := range b.Tasks {
 			if t.Labels == nil {
 				t.Labels = []string{}
@@ -1459,13 +1554,12 @@ func (s *Store) Import(who string, b Board) error {
 				}
 				ids[old] = id
 			}
-			var n int
-			if i := strings.LastIndex(t.ID, "-"); i >= 0 {
-				fmt.Sscan(t.ID[i+1:], &n)
-			}
-			maxSeq = max(maxSeq, n)
+			maxSeq = max(maxSeq, seqOf(t.ID))
 		}
 		if err := putMeta(tx, "seq:"+s.pid, maxSeq); err != nil {
+			return Event{}, err
+		}
+		if _, err := s.adoptPlans(tx); err != nil { // an export from before stories: its plans get one
 			return Event{}, err
 		}
 		b.Settings.Me, b.Settings.Board = "", ""

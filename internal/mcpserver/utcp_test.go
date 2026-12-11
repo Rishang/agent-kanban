@@ -160,3 +160,41 @@ func TestToken(t *testing.T) {
 		t.Errorf("/mcp with token = %d, want 200", code)
 	}
 }
+
+// The story tools end to end: stories are created and read over MCP, set_plan needs one, and agents can't set a
+// story's status or (by default) delete one.
+func TestStoryTools(t *testing.T) {
+	ts := testServer(t)
+	call := func(tool, body string) (int, string) {
+		t.Helper()
+		return do(t, "POST", ts.URL+"/utcp/"+tool+"?agent=bot", body, "Content-Type: application/json")
+	}
+	if code, out := call("create_story", `{"title":"Search"}`); code != 200 || !strings.Contains(out, "Created story KB-1") {
+		t.Fatalf("create_story = %d %s", code, out)
+	}
+	if code, out := call("create_task", `{"title":"index","story":"1"}`); code != 200 || !strings.Contains(out, "KB-2") {
+		t.Fatalf("create_task in a story = %d %s", code, out)
+	}
+	call("create_task", `{"title":"loose"}`)
+	if code, out := call("set_plan", `{"id":"3","body":"# p"}`); code != 400 || !strings.Contains(out, "not in a story") {
+		t.Errorf("set_plan without a story = %d %s", code, out)
+	}
+	if code, out := call("set_plan", `{"id":"2","body":"# p"}`); code != 200 || !strings.Contains(out, "v1 awaiting") {
+		t.Errorf("set_plan = %d %s", code, out)
+	}
+	if code, out := call("get_story", `{"id":"KB-1"}`); code != 200 || !strings.Contains(out, "0/1 plans implemented") || !strings.Contains(out, `KB-2 [todo]`) || !strings.Contains(out, "⊂KB-1") {
+		t.Errorf("get_story = %d %s", code, out)
+	}
+	if code, out := call("list_stories", ""); code != 200 || !strings.Contains(out, `story KB-1 [open] "Search"`) {
+		t.Errorf("list_stories = %d %s", code, out)
+	}
+	if code, out := call("update_story", `{"id":"1","status":"done"}`); code != 400 || !strings.Contains(out, "human") {
+		t.Errorf("update_story status = %d %s", code, out)
+	}
+	if code, out := call("update_story", `{"id":"1","title":"Search v2"}`); code != 200 || !strings.Contains(out, "Search v2") {
+		t.Errorf("update_story = %d %s", code, out)
+	}
+	if code, out := call("delete_story", `{"id":"1","confirm":true}`); code != 400 || !strings.Contains(out, "permission denied") {
+		t.Errorf("delete_story without the delete permission = %d %s", code, out)
+	}
+}

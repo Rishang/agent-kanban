@@ -78,6 +78,7 @@ func TestPlanFiles(t *testing.T) {
 	os.MkdirAll(filepath.Join(repo, PlanDir), 0o755)
 	os.WriteFile(filepath.Join(repo, spec), []byte("---\ntitle: Search\n---\nimport X from './x'\n\n# Search\n\nv1 text\n"), 0o644)
 	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "Search"})
+	inStory(t, s, a.ID)
 	got, err := s.SetPlan("bot", "mcp", PlanInput{ID: a.ID, Path: spec})
 	if err != nil || got.PlanPath != spec || got.PlanVersion != 1 || got.PlanStatus != "awaiting" {
 		t.Fatalf("link: %+v %v", got, err)
@@ -120,6 +121,7 @@ func TestPlanFiles(t *testing.T) {
 	}
 	// (c) an agent can't mark a never-approved plan implemented
 	n, _ := s.CreateTask("me", "ui", TaskInput{Title: "Never approved"})
+	inStory(t, s, n.ID)
 	nb := "# draft plan"
 	s.SetPlan("bot", "mcp", PlanInput{ID: n.ID, Body: &nb})
 	if _, err := s.SetPlan("bot", "mcp", PlanInput{ID: n.ID, Status: "implemented"}); err == nil || !strings.Contains(err.Error(), "never approved") {
@@ -139,7 +141,7 @@ func TestPlanFiles(t *testing.T) {
 	other := filepath.Join(t.TempDir(), "victim.mdx")
 	os.WriteFile(other, []byte("keep"), 0o644)
 	os.Symlink(other, filepath.Join(repo, PlanDir, "sym.mdx"))
-	if err := writePlanFile(repo, PlanDir+"/sym.mdx", "# x", "draft", false); err == nil {
+	if err := writePlanFile(repo, PlanDir+"/sym.mdx", "# x", "draft", "", false); err == nil {
 		t.Error("write through a symlinked plan file should fail")
 	}
 	if b, _ := os.ReadFile(other); string(b) != "keep" {
@@ -148,7 +150,7 @@ func TestPlanFiles(t *testing.T) {
 	// nor a symlink to another file inside the repo
 	os.WriteFile(filepath.Join(repo, "main.go"), []byte("package main"), 0o644)
 	os.Symlink(filepath.Join(repo, "main.go"), filepath.Join(repo, PlanDir, "in.mdx"))
-	if err := writePlanFile(repo, PlanDir+"/in.mdx", "# x", "draft", false); err == nil {
+	if err := writePlanFile(repo, PlanDir+"/in.mdx", "# x", "draft", "", false); err == nil {
 		t.Error("write through a symlink to a repo file should fail")
 	}
 	if b, _ := os.ReadFile(filepath.Join(repo, "main.go")); string(b) != "package main" {
@@ -156,6 +158,7 @@ func TestPlanFiles(t *testing.T) {
 	}
 	// a plan written on the board gets its own file
 	b, _ := s.CreateTask("me", "ui", TaskInput{Title: "Dark mode!"})
+	inStory(t, s, b.ID)
 	body = "# Dark mode"
 	if got, _ = s.SetPlan("me", "ui", PlanInput{ID: b.ID, Body: &body}); got.PlanPath != PlanDir+"/"+strings.ToLower(b.ID)+"-dark-mode.mdx" || !strings.Contains(read(got.PlanPath), "# Dark mode") {
 		t.Fatalf("new file: %+v", got)
@@ -164,6 +167,7 @@ func TestPlanFiles(t *testing.T) {
 	st.Storage = ""
 	s.SaveSettings("me", st)
 	c, _ := s.CreateTask("me", "ui", TaskInput{Title: "Copy"})
+	inStory(t, s, c.ID)
 	if got, _ = s.SetPlan("bot", "mcp", PlanInput{ID: c.ID, Path: spec}); got.PlanPath != "" || got.Plan == "" {
 		t.Fatalf("board mode linked a file: %+v", got)
 	}
@@ -186,6 +190,7 @@ func TestPlanFilesBackfill(t *testing.T) {
 	}
 	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "Search"})
 	b, _ := s.CreateTask("me", "ui", TaskInput{Title: "Taken"})
+	inStory(t, s, a.ID, b.ID)
 	body := "# Search\n\nv1"
 	s.SetPlan("me", "mcp", PlanInput{ID: a.ID, Body: &body})
 	s.SetPlan("me", "mcp", PlanInput{ID: b.ID, Body: &body})

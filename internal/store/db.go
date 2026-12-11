@@ -83,6 +83,9 @@ var schema = []string{
 		labels TEXT NOT NULL DEFAULT '[]', checklist TEXT NOT NULL DEFAULT '[]', pos REAL NOT NULL, created INTEGER NOT NULL,
 		updated INTEGER NOT NULL, link TEXT NOT NULL DEFAULT '', human INTEGER NOT NULL DEFAULT 0, parent TEXT NOT NULL DEFAULT '',
 		plan TEXT NOT NULL DEFAULT '', plan_status TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, plan_path TEXT NOT NULL DEFAULT '', plan_approved INTEGER NOT NULL DEFAULT 0, plan_updated INTEGER NOT NULL DEFAULT 0,
+		story TEXT NOT NULL DEFAULT '', PRIMARY KEY (project, id))`,
+	`CREATE TABLE IF NOT EXISTS stories (project TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'open', labels TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, updated INTEGER NOT NULL,
 		PRIMARY KEY (project, id))`,
 	`CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, project TEXT NOT NULL, task_id TEXT NOT NULL, who TEXT NOT NULL,
 		text TEXT NOT NULL, t INTEGER NOT NULL, quote TEXT NOT NULL DEFAULT '', prefix TEXT NOT NULL DEFAULT '', suffix TEXT NOT NULL DEFAULT '',
@@ -139,6 +142,11 @@ func open(path, me string, sc *SyncConfig, readOnly bool) (*DB, error) {
 			d.db.Close()
 			return nil, fmt.Errorf("storage %s: %w", d.syncSt.Remote, err)
 		}
+	}
+	if !readOnly { // plans from before stories get one; after attach, when an object store has loaded the board
+		d.mu.Lock()
+		d.adoptAll()
+		d.mu.Unlock()
 	}
 	d.warnMixedStorage()
 	return d, nil
@@ -208,6 +216,8 @@ func (d *DB) migrate() error {
 		{`SELECT plan_approved FROM tasks LIMIT 0`, []string{add("plan_approved", `INTEGER NOT NULL DEFAULT 0`)}},
 		// when the plan last changed (the task's own `updated` also moves on comments and column moves); existing plans start from it.
 		{`SELECT plan_updated FROM tasks LIMIT 0`, []string{add("plan_updated", `INTEGER NOT NULL DEFAULT 0`), `UPDATE tasks SET plan_updated=updated WHERE plan<>''`}},
+		// stories group tasks; a task's plan belongs to its story (adoptPlans gives existing plans one).
+		{`SELECT story FROM tasks LIMIT 0`, []string{add("story", `TEXT NOT NULL DEFAULT ''`)}},
 		// comments on a passage of a plan (quote anchor), replies and resolving; defaults leave old comments plain.
 		{`SELECT quote FROM comments LIMIT 0`, []string{cadd("quote", `TEXT NOT NULL DEFAULT ''`), cadd("prefix", `TEXT NOT NULL DEFAULT ''`),
 			cadd("suffix", `TEXT NOT NULL DEFAULT ''`), cadd("section", `TEXT NOT NULL DEFAULT ''`), cadd("plan_version", `INTEGER NOT NULL DEFAULT 0`),
@@ -678,6 +688,7 @@ func (d *DB) RemoveProject(id string) error {
 // logged, never returned: the write already succeeded. A plan's own edits are written to its file by SetPlan,
 // inside the transaction, where it can check the file didn't move on first.
 func (d *DB) reconcile(pid string) {
+	d.adoptAll(pid) // first: the files and the mirror below show the stories it gives
 	d.exportTickets(pid)
 	d.linkPlanFiles(pid)
 	d.mirror(pid)

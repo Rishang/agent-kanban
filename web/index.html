@@ -481,6 +481,21 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .pv .size, .pv-size { font-size: 12px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin-left: 6px; color: var(--muted); }
 /* ---- plans view: the board's second view (rail → Plans); list column + plan column */
 .plan-list { flex: 0 0 300px; min-width: 260px; }
+/* Stories: the third view. Story cards on the left, the open story's tasks, plans and progress beside them. */
+.story-tag { font-size: 11px; color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: 0 6px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-doc { flex: 1 1 auto; min-width: 0; }
+.story-doc .story-body { padding: 14px 18px 40px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.story-doc .story-title { font-size: 18px; font-weight: 600; background: none; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; margin-left: -6px; width: 100%; color: inherit; outline: none; }
+.story-doc .story-title:focus, .story-doc textarea:focus { border-color: var(--accent); }
+.story-doc textarea { width: 100%; min-height: 70px; background: var(--col); border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; outline: none; resize: vertical; color: inherit; font: inherit; line-height: 1.5; }
+.rollup { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--muted); }
+.rollup b { color: var(--text); font-weight: 600; }
+.rollup .rbar { flex: 1 1 100%; height: 6px; border-radius: 999px; background: var(--panel); overflow: hidden; }
+.rollup .rbar span { display: block; height: 100%; background: var(--ok); }
+.story-tasks .sub { padding: 6px 8px; font-size: 13px; }
+.story-tasks .sub.kid { margin-left: 20px; }
+.story-add { display: flex; gap: 8px; align-items: center; }
+.story-add select { max-width: 320px; }
 .plan-sum { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin: 0 0 12px; }
 .plan-file { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .plan-acts { display: flex; align-items: center; gap: 8px; }
@@ -619,7 +634,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
   <button id="rPanel" :class="{ on: S.sidePanel }" @click="setPanel(!S.sidePanel)" title="Toggle activity panel" aria-label="Toggle activity panel"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button>
   <button id="rNew" @click="newTask()" title="New task (n)" aria-label="New task"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
   <button id="rPlans" :class="{ on: S.view === 'plans', dot: awaiting }" @click="openPlan()" title="Plans" aria-label="Plans"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg></button>
-  <button id="rBoard" :class="{ on: S.view !== 'plans' }" @click="showBoard()" title="Board" aria-label="Board" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></svg></button>
+  <button id="rStories" :class="{ on: S.view === 'stories' }" @click="openStory()" title="Stories" aria-label="Stories"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 7h7M9 11h5"/></svg></button>
+  <button id="rBoard" :class="{ on: S.view === 'board' }" @click="showBoard()" title="Board" aria-label="Board" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></svg></button>
   <div class="fill"></div>
   <button id="rProjects" :class="{ on: S.projOpen }" @click="toggleProjects()" title="Projects (p)" aria-label="Projects"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/></svg></button>
   <button id="settingsBtn" @click="openSettings()" title="Settings (,)" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
@@ -629,7 +645,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
 <div class="app">
 <header><kb-header></kb-header></header>
 <main>
-  <section class="board" id="board" v-show="S.view !== 'plans'"><kb-board></kb-board></section>
+  <section class="board" id="board" v-show="S.view === 'board'"><kb-board></kb-board></section>
+  <section class="board" id="storiesView" v-show="S.view === 'stories'" aria-label="Stories"><kb-stories></kb-stories></section>
   <section class="board" id="plansView" v-show="S.view === 'plans'" aria-label="Plans"><kb-plans></kb-plans></section>
   <aside class="side" v-show="S.sidePanel"><kb-side></kb-side></aside>
 </main>
@@ -711,6 +728,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <div class="title">{{ x.title }}</div>
           <div class="meta"><span class="plan-badge" :style="{ '--plc': PLAN_COLOR[x.planStatus] }">{{ x.planStatus }}</span>
             <span>{{ colName(x.column) }} · {{ ago(x.updated) }}</span><avatar v-if="x.assignee" :who="x.assignee" />
+            <span v-if="x.story && storyById(x.story)" class="story-tag" :data-story="x.story" :title="'Story ' + x.story">{{ storyById(x.story).title }}</span>
             <button v-if="hasWork(x)" class="plan-tasks" :class="{ open: openWork.has(x.id) }" :aria-expanded="openWork.has(x.id)"
               :aria-label="(openWork.has(x.id) ? 'Hide' : 'Show') + ' tasks'" :title="(openWork.has(x.id) ? 'Hide' : 'Show') + ' the tasks under this plan'"
               @click.stop="toggleWork(x.id)"><icon name="subtasks" :size="16" /><icon name="chevron" :size="14" class="caret" /></button></div>
@@ -791,6 +809,49 @@ mark.pc.flash { animation: pcflash 1.4s; }
     </div>
   </div>
 </script>
+<!-- Stories (Vue): the board's third view. A story groups tasks; each task's plan belongs to its story. -->
+<script type="text/x-template" id="tpl-stories">
+  <div class="column plan-list">
+    <div class="col-head">Stories <span class="count">{{ all.length }}</span></div>
+    <div class="quick" style="padding:0 10px 8px"><input class="inp" v-model="newTitle" placeholder="New story title, Enter to add" @keydown.enter="add" @keydown.esc.stop="newTitle = ''"></div>
+    <div class="cards">
+      <article v-for="x in all" :key="x.id" class="card" :class="{ sel: x.id === cur?.id }" :data-story="x.id" tabindex="0">
+        <div class="id"><span>{{ x.id }}</span><span>{{ x.status }}</span></div>
+        <div class="title">{{ x.title }}</div>
+        <div class="meta"><span>{{ roll(x).tasksDone }}/{{ roll(x).tasks }} tasks</span>
+          <span v-if="roll(x).plans">{{ roll(x).implemented }}/{{ roll(x).plans }} plans</span>
+          <span v-if="roll(x).awaiting" class="plan-badge" :style="{ '--plc': PLAN_COLOR.awaiting }">{{ roll(x).awaiting }} awaiting</span>
+          <span v-for="l in x.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}</span></div>
+        <div v-if="roll(x).tasks" class="progress"><span :style="{ width: roll(x).tasksDone / roll(x).tasks * 100 + '%' }"></span></div>
+      </article>
+      <p v-if="!all.length" class="ph" style="padding:0 4px">No stories{{ S.q ? ' match the filter' : ' yet. A story groups tasks, and every plan belongs to its task’s story' }}.</p>
+    </div></div>
+  <div v-if="cur" class="column story-doc">
+    <div class="col-head plan-head"><span class="pid">{{ cur.id }}</span><span class="pt">Story</span>
+      <select class="plan-st" :value="cur.status" title="Set by people; the progress below follows the tasks and plans" @change="update({ status: $event.target.value })">
+        <option v-for="st in STORY_STATUSES" :key="st" :value="st">{{ st }}</option></select>
+      <button class="icon-btn" title="Delete story" aria-label="Delete story" @click="remove"><icon name="trash" :size="15" /></button></div>
+    <div class="story-body">
+      <input class="story-title" :value="title.draft ?? cur.title" aria-label="Story title" @focus="title.start(cur.title)" @input="title.draft = $event.target.value"
+        @keydown.enter="$event.target.blur()" @keydown.esc.stop="title.end(); $event.target.blur()" @blur="saveTitle">
+      <textarea :value="desc.draft ?? cur.description" placeholder="What is this story for? (markdown)" @focus="desc.start(cur.description)" @input="desc.draft = $event.target.value; grow($event.target)"
+        @keydown.esc.stop="desc.end(); $event.target.blur()" @blur="saveDesc"></textarea>
+      <div class="rollup"><span><b>{{ roll(cur).tasksDone }}/{{ roll(cur).tasks }}</b> tasks done</span><span><b>{{ roll(cur).implemented }}/{{ roll(cur).plans }}</b> plans implemented</span>
+        <span v-if="roll(cur).awaiting"><b>{{ roll(cur).awaiting }}</b> awaiting review</span>
+        <div class="rbar" :title="roll(cur).implemented + ' of ' + roll(cur).plans + ' plans implemented'"><span :style="{ width: (roll(cur).plans ? roll(cur).implemented / roll(cur).plans * 100 : 0) + '%' }"></span></div></div>
+      <div class="d-sec"><h4>Tasks and plans</h4>
+        <div class="subs story-tasks">
+          <div v-for="k in tasksOf(cur)" :key="k.id" class="sub" :class="{ fin: finished(k), kid: !!k.parent }" :data-open="k.id" :title="k.id + ' · ' + colName(k.column)">
+            <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span>
+            <span v-if="k.planStatus" class="plan-badge" :data-plan="k.id" :style="{ '--plc': PLAN_COLOR[k.planStatus] }" :title="'Open the plan (v' + k.planVersion + ')'">plan v{{ k.planVersion }} · {{ k.planStatus }}</span>
+            <avatar v-if="k.assignee" :who="k.assignee" /></div>
+          <p v-if="!tasksOf(cur).length" class="ph">No tasks yet. Add one below, or pick this story on a task.</p></div>
+        <div class="story-add" style="margin-top:10px"><select class="inp" v-model="pick" aria-label="Add a task to this story">
+            <option value="">Add an existing task…</option>
+            <option v-for="x in free" :key="x.id" :value="x.id">{{ x.id }} · {{ x.title }}{{ x.story ? ' (in ' + x.story + ')' : '' }}</option></select>
+          <button class="btn ghost" :disabled="!pick" @click="link">Add</button></div></div>
+    </div></div>
+</script>
 <!-- Board (Vue): columns, cards, drag and drop, quick add. -->
 <script type="text/x-template" id="tpl-board">
   <div class="column" v-for="c in S.B.columns" :key="c.id">
@@ -814,6 +875,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <span v-if="t.checklist.length">☑ {{ done(t) }}/{{ t.checklist.length }}</span>
           <span v-if="t.comments.length">💬 {{ t.comments.length }}</span>
           <span v-if="t.planStatus" class="plan-badge" :style="{ '--plc': PLAN_COLOR[t.planStatus] }" :title="'Plan v' + t.planVersion">plan · {{ t.planStatus }}</span>
+          <span v-if="t.story && storyById(t.story)" class="story-tag" :data-story="t.story" :title="'Story ' + t.story">{{ storyById(t.story).title }}</span>
           <span v-if="t.link" title="Has a link">🔗</span>
           <avatar v-if="t.assignee" :who="t.assignee" />
         </div>
@@ -836,7 +898,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <button :class="{ on: mode === 'task' }" role="tab" @click="setMode('task')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v16M5 8h6M5 16h6"/><rect x="13" y="5" width="7" height="6" rx="1.5"/><rect x="13" y="13" width="7" height="6" rx="1.5"/></svg>By task</button></div>
     <ul class="feed">
       <template v-if="mode === 'time'">
-        <li v-for="(e, i) in S.B.events" :key="i" :class="{ link: openable(e.taskId) }" :data-open="openable(e.taskId) ? e.taskId : null">
+        <li v-for="(e, i) in S.B.events" :key="i" :class="{ link: openable(e.taskId) || storyById(e.taskId) }" :data-open="openable(e.taskId) ? e.taskId : null"
+          :data-story="!openable(e.taskId) && storyById(e.taskId) ? e.taskId : null">
           <avatar :who="e.who" /><div><b>{{ e.who }}</b> {{ e.action }} <code v-if="e.taskId">{{ e.taskId }}</code> {{ e.detail }}<small>{{ since(e.t) }} · via {{ e.via }}</small></div></li>
       </template>
       <template v-else>
@@ -906,7 +969,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
         </template>
         <template v-else>
           <p class="ph" style="margin:0 0 10px">No plan. Agents attach one with <code>set_plan</code>; you review and approve it here.</p>
-          <button class="btn ghost" @click="editPlan">+ Add plan</button>
+          <button class="btn ghost" :disabled="!t.story" :title="t.story ? '' : 'Every plan belongs to a story: pick this task’s Story first'" @click="editPlan">+ Add plan</button>
+          <span v-if="!t.story" class="hint" style="margin-left:8px">Pick a Story first: every plan belongs to one.</span>
         </template>
       </div>
 
@@ -943,6 +1007,9 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <label v-if="!subs.length" class="prop"><span>Parent</span><select :value="t.parent || ''" @change="patch({ parent: $event.target.value })"><button><selectedcontent></selectedcontent></button>
         <option value="">None (top-level)</option>
         <option v-for="x in parentOpts" :key="x.id" :value="x.id"><span class="sid">{{ x.id }}</span>{{ x.title }}</option></select></label>
+      <label class="prop" :title="t.parent ? 'A sub-task is in its parent’s story' : ''"><span>Story</span><select :value="t.story || ''" :disabled="!!t.parent" @change="patch({ story: $event.target.value })"><button><selectedcontent></selectedcontent></button>
+        <option value="" :disabled="!!t.planStatus">{{ t.planStatus ? 'None (a task with a plan needs one)' : 'None' }}</option>
+        <option v-for="x in S.B.stories" :key="x.id" :value="x.id"><span class="sid">{{ x.id }}</span>{{ x.title }}</option></select></label>
       <label class="prop"><span>Due date</span><input type="date" :value="t.due || ''" @change="patch({ due: $event.target.value })"></label>
       <div class="prop"><span>Link</span><div class="linkrow"><input type="url" :value="t.link || ''" placeholder="https://… PR, issue, doc"
           @change="patch({ link: $event.target.value.trim() })" @keydown.esc.stop="$event.target.value = t.link || ''; $event.target.blur()">
@@ -1085,7 +1152,7 @@ if (!window.Vue || !window.marked || !window.DOMPurify) {
 }
 // ---------- State (from GET /api/board, refreshed on every SSE event) ----------
 // All UI state. S.B is the board from GET /api/board, replaced on every SSE event.
-const S = Vue.reactive({ B: { settings: { perms: {} }, columns: [], members: [], labels: [], priorities: [], tasks: [], events: [], seen: {}, db: '' }, openId: null, view: 'board', planId: null, online: null, palOpen: false, projOpen: false, settingsOpen: false, sidePanel: true, saved: '', live: false, q: '', who: '', sort: 'updated', flashId: null,
+const S = Vue.reactive({ B: { settings: { perms: {} }, columns: [], members: [], labels: [], priorities: [], tasks: [], stories: [], events: [], seen: {}, db: '' }, openId: null, view: 'board', planId: null, storyId: null, online: null, palOpen: false, projOpen: false, settingsOpen: false, sidePanel: true, saved: '', live: false, q: '', who: '', sort: 'updated', flashId: null,
   projects: [], proj: null });
 const members = Vue.computed(() => Object.fromEntries(S.B.members.map(m => [m.name, m])));
 const labels = Vue.computed(() => Object.fromEntries(S.B.labels.map(l => [l.name, l.color])));
@@ -1093,6 +1160,9 @@ const member = name => members.value[name], labelColor = name => labels.value[na
 const PRIO = { urgent: 0, high: 1, medium: 2, low: 3 };
 // Plan lifecycle, as the store's PlanStatuses; agents can't set approved.
 const PLAN_COLOR = { draft: 'var(--muted)', awaiting: 'var(--p-high)', approved: 'var(--ok)', implemented: 'var(--ok)', 'implemented-deviations': 'var(--plan-dev)', superseded: 'var(--muted)' };
+// A story's status is set by people (the store's StoryStatuses); its progress is derived from its tasks and plans.
+const STORY_STATUSES = ['open', 'in-progress', 'done', 'closed'];
+const storyById = id => S.B.stories?.find(x => x.id === id);
 const PRIO_COLOR = { urgent: 'var(--p-urgent)', high: 'var(--p-high)', medium: 'var(--p-med)', low: 'var(--p-low)' };
 // One family (Tailwind 500s): equal weight, readable as text on dark and as button fill with white text.
 const ACCENTS = [['Blue', '#3b82f6'], ['Indigo', '#6366f1'], ['Violet', '#8b5cf6'], ['Pink', '#ec4899'], ['Rose', '#f43f5e'],
@@ -1263,7 +1333,7 @@ const CommentBubble = {
 const setMd = (el, b) => { if (el._md !== b.value) { el._md = b.value; renderMd(el, b.value); } };
 const vMd = { mounted: setMd, updated: setMd };
 const shared = { install(app) {
-  Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
+  Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, STORY_STATUSES, storyById, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
   app.config.compilerOptions.isCustomElement = tag => tag === 'selectedcontent'; // native element of the customizable select
   app.component('avatar', Avatar).component('icon', Icon).component('comment', CommentBubble).directive('md', vMd);
 } };
@@ -1656,6 +1726,8 @@ function htmlPlan(page) {
 
 // Plans is the board's second view: #project/plans, #project/plans/KB-12.
 function openPlan(id = S.planId) { closeTask(); closeSettings(); S.view = 'plans'; S.planId = id || null; setHash(S.proj, 'plans', ...(id ? [id] : [])); }
+// Stories is the third view: #project/stories, #project/stories/KB-9.
+function openStory(id = S.storyId) { closeTask(); closeSettings(); S.view = 'stories'; S.storyId = id || null; setHash(S.proj, 'stories', ...(id ? [id] : [])); }
 function showBoard() { closeTask(); closeSettings(); S.view = 'board'; S.planId = null; setHash(S.proj); }
 
 // ---------- Drawer (task details, autosave) ----------
@@ -1666,7 +1738,9 @@ function openTask(id) {
 function closeTask() {
   if (!S.openId) return;
   flush('title'); flush('desc'); S.openId = null;
-  if (S.view === 'plans') setHash(S.proj, 'plans', ...(S.planId ? [S.planId] : [])); else setHash(S.proj);
+  if (S.view === 'plans') setHash(S.proj, 'plans', ...(S.planId ? [S.planId] : []));
+  else if (S.view === 'stories') setHash(S.proj, 'stories', ...(S.storyId ? [S.storyId] : []));
+  else setHash(S.proj);
 }
 // URLs: http://host/#project opens a board, #project/KB-12 a task, #project/KB-12/plan its plan; back/forward work.
 async function route() {
@@ -1676,6 +1750,7 @@ async function route() {
     await switchProject(pid, true);
   }
   if (id === 'plans') { S.openId = null; S.view = 'plans'; S.planId = sub || null; return; }
+  if (id === 'stories') { S.openId = null; S.view = 'stories'; S.storyId = sub || null; return; }
   if (!id) { S.view = 'board'; S.planId = null; return closeTask(); }
   if (id === S.openId) return;
   if (byId(id)) openTask(id); else toast(`Task ${id} not found`);
@@ -2094,6 +2169,60 @@ function unmarkPassages(root) {
   root.querySelectorAll('mark.pc').forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); });
 }
 
+const Stories = {
+  template: '#tpl-stories',
+  setup() {
+    const all = Vue.computed(() => {
+      const q = S.q.trim().toLowerCase();
+      return (S.B.stories || []).filter(x => !q || (x.id + ' ' + x.title + ' ' + x.status).toLowerCase().includes(q));
+    });
+    const cur = Vue.computed(() => all.value.find(x => x.id === S.storyId) || all.value[0] || null);
+    // A story's tasks: top-level ones in board order, each followed by its sub-tasks.
+    const tasksOf = x => S.B.tasks.filter(t => t.story === x.id && isTop(t)).flatMap(t => [t, ...subsOf(t.id).filter(k => k.story === x.id)]);
+    const roll = x => {
+      const ts = S.B.tasks.filter(t => t.story === x.id), ps = ts.filter(t => t.planStatus);
+      return { tasks: ts.length, tasksDone: ts.filter(finished).length, plans: ps.length,
+        implemented: ps.filter(t => t.planStatus.startsWith('implemented')).length, awaiting: ps.filter(t => t.planStatus === 'awaiting').length };
+    };
+    const newTitle = Vue.ref(''), pick = Vue.ref(''), title = draft(), desc = draft();
+    Vue.watch(() => cur.value?.id, () => { title.end(); desc.end(); pick.value = ''; });
+    // Top-level tasks not in this story; picking one in another story moves it (and its sub-tasks).
+    const free = Vue.computed(() => cur.value ? S.B.tasks.filter(t => isTop(t) && t.story !== cur.value.id && !finished(t)) : []);
+    async function add() {
+      const v = newTitle.value.trim();
+      if (!v) return;
+      newTitle.value = '';
+      const st = await api('create_story', { title: v }).catch(() => null);
+      await load();
+      if (st) openStory(st.id);
+    }
+    const update = fields => save('update_story', { id: cur.value.id, ...fields });
+    function saveTitle() {
+      const v = title.draft?.trim(); title.end();
+      if (v && v !== cur.value.title) update({ title: v });
+    }
+    function saveDesc() {
+      const v = desc.draft; desc.end();
+      if (v != null && v !== cur.value.description) update({ description: v });
+    }
+    async function link() {
+      const id = pick.value; pick.value = '';
+      if (id) await save('update_task', { id, story: cur.value.id });
+    }
+    async function remove() {
+      const x = cur.value, ts = tasksOf(x), planned = ts.filter(t => t.planStatus);
+      let msg = `Delete story ${x.id} “${x.title}”?` + (ts.length ? ` Its ${ts.length} task(s) stay on the board and leave the story.` : '');
+      if (planned.length) msg += `\n\nEvery plan belongs to a story, so these plans are deleted with it:\n` +
+        planned.map(t => `• ${t.id} ${t.title} (plan v${t.planVersion} ${t.planStatus})`).join('\n') +
+        (planned.some(t => t.planPath) ? `\n\nTheir files stay in the repo, unlinked:\n` + planned.filter(t => t.planPath).map(t => '• ' + t.planPath).join('\n') : '');
+      if (!confirm(msg + '\n\nThis cannot be undone.')) return;
+      await save('delete_story', { id: x.id, confirm: planned.length > 0 });
+      S.storyId = null; setHash(S.proj, 'stories');
+    }
+    return { all, cur, tasksOf, roll, newTitle, pick, title, desc, free, add, update, saveTitle, saveDesc, link, remove, grow };
+  },
+};
+
 const Plans = {
   template: '#tpl-plans',
   setup() {
@@ -2264,8 +2393,11 @@ const Plans = {
 
 // ---------- Controls ----------
 document.addEventListener('click', e => {
-  const f = e.target.closest('[data-open]'); if (f) return openTask(f.dataset.open); // before .card: sub-task rows sit inside cards
-  const pl = e.target.closest('[data-plan]'); if (pl) return openPlan(pl.dataset.plan); // plan cards in the Plans view
+  // The innermost link wins: sub-task rows and story tags sit inside cards, plan badges inside story task rows.
+  const f = e.target.closest('[data-open], [data-plan], [data-story]');
+  if (f?.dataset.open) return openTask(f.dataset.open);
+  if (f?.dataset.plan) return openPlan(f.dataset.plan); // plan cards in the Plans view
+  if (f?.dataset.story) return openStory(f.dataset.story); // story cards and tags
   const c = e.target.closest('.card'); if (c) return openTask(c.dataset.id);
 });
 async function newTask() {
@@ -2282,7 +2414,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.openId) return closeTask();
   if (e.key === 'Escape') return closeSettings();
   if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 'Enter' && e.target.matches('.card')) openTask(e.target.dataset.id);
+  if (e.key === 'Enter' && e.target.matches('.card')) e.target.dataset.story ? openStory(e.target.dataset.story) : e.target.dataset.plan ? openPlan(e.target.dataset.plan) : openTask(e.target.dataset.id);
   if (e.key === '/') { e.preventDefault(); openPalette(); }
   if (e.key === 'f') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
   if (e.key === 'p') { e.preventDefault(); toggleProjects(); }
@@ -2291,9 +2423,9 @@ document.addEventListener('keydown', e => {
 });
 
 Vue.createApp({
-  components: { KbHeader: Header, KbProjects: Projects, KbPalette: Palette, KbSide: Side, KbBoard: Board, KbDrawer: Drawer, KbSettings: Settings, KbPlans: Plans },
+  components: { KbHeader: Header, KbProjects: Projects, KbPalette: Palette, KbSide: Side, KbBoard: Board, KbDrawer: Drawer, KbSettings: Settings, KbPlans: Plans, KbStories: Stories },
   setup: () => ({ awaiting: Vue.computed(() => S.B.tasks.some(t => t.planStatus === 'awaiting')),
-    openPalette, closePalette, toggleProjects, setPanel, newTask, openPlan, showBoard, openSettings, closeTask, closeSettings }),
+    openPalette, closePalette, toggleProjects, setPanel, newTask, openPlan, openStory, showBoard, openSettings, closeTask, closeSettings }),
 }).use(shared).mount('#app');
 // Drag the left edge of any drawer to resize; width remembered per browser, double-click resets.
 document.querySelectorAll('.drawer').forEach(d => {

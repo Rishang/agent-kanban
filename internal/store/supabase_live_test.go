@@ -65,6 +65,7 @@ func TestSupabaseLive(t *testing.T) {
 
 	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "Alpha"})
 	b, _ := s.CreateTask("me", "ui", TaskInput{Title: "Beta"})
+	inStory(t, s, a.ID, b.ID)
 	s.SetPlan("bot", "mcp", PlanInput{ID: a.ID, Body: ptr("# Alpha\n\nquotes \" and 'unicode' ✓, (parens), commas, and a\nnew line")})
 
 	st, _ := getSettings(db.db, s.pid)
@@ -92,6 +93,7 @@ func TestSupabaseLive(t *testing.T) {
 
 	html := "<!doctype html><html><body><h1>Gamma</h1></body></html>"
 	c, _ := s.CreateTask("me", "ui", TaskInput{Title: "Gamma"})
+	inStory(t, s, c.ID)
 	s.SetPlan("bot", "mcp", PlanInput{ID: c.ID, Body: &html})
 	if err := s.DeleteTask("me", "ui", b.ID); err != nil {
 		t.Fatal(err)

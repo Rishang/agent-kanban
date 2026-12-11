@@ -28,7 +28,6 @@ var (
 	jsLinkRe  = regexp.MustCompile(`<script src="_assets/plan\.js"( defer)?></script>\n?`)
 	backRe    = regexp.MustCompile(`\s*<a class="back" href="index\.html">[^<]*</a>`)
 	mdxHeadRe = regexp.MustCompile(`\A(?:[ \t]*(?:import|export)\s[^\n]*\n|[ \t]*\n)*`) // leading MDX import/export lines
-	fmStatus  = regexp.MustCompile(`(?m)^status:.*$`)
 )
 
 // planFile resolves path (relative to dir, or absolute) to a file inside dir and returns it with its
@@ -155,36 +154,58 @@ func renderPlanFile(old, body, status string) string {
 }
 
 // setFileStatus sets status: in the file's front matter (adding one if needed) and leaves everything else.
-func setFileStatus(old, status string) string {
+func setFileStatus(old, status string) string { return setFront(old, "status", status) }
+
+// setFront sets key: value in the file's front matter (adding one if needed) and leaves everything else.
+// An empty value removes the key.
+func setFront(old, key, value string) string {
+	line := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `:.*$`)
 	m := frontRe.FindStringSubmatch(old)
 	if m == nil {
-		return "---\nstatus: " + status + "\n---\n" + old
+		if value == "" {
+			return old
+		}
+		return "---\n" + key + ": " + value + "\n---\n" + old
 	}
 	inner := m[1]
-	if fmStatus.MatchString(inner) {
-		inner = fmStatus.ReplaceAllLiteralString(inner, "status: "+status)
-	} else {
-		inner = strings.TrimRight(inner, "\n") + "\nstatus: " + status
+	switch {
+	case value == "":
+		inner = strings.TrimSpace(line.ReplaceAllLiteralString(inner, ""))
+		inner = regexp.MustCompile(`\n{2,}`).ReplaceAllLiteralString(inner, "\n")
+	case line.MatchString(inner):
+		inner = line.ReplaceAllLiteralString(inner, key+": "+value)
+	default:
+		inner = strings.TrimRight(inner, "\n") + "\n" + key + ": " + value
 	}
 	return "---\n" + inner + "\n---\n" + old[len(m[0]):]
 }
 
-// writePlanFile updates a linked markdown plan file; HTML pages are only read, never rewritten.
-// statusOnly changes just the front matter's status, leaving the rest of the file as it is on disk.
-func writePlanFile(dir, rel, body, status string, statusOnly bool) error {
-	if IsHTMLPlan(body) {
-		return nil
-	}
+// mdTarget resolves a linked markdown plan file for writing: inside dir, a regular file (or not there yet).
+func mdTarget(dir, rel string) (string, error) {
 	if filepath.IsAbs(rel) || !mdPlan(rel) { // plan_path can arrive by sync: only ever write markdown plan files
-		return fmt.Errorf("%s is not a markdown plan file", rel)
+		return "", fmt.Errorf("%s is not a markdown plan file", rel)
 	}
 	abs, _, err := planFile(dir, rel)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// planFile resolves symlinks: refuse a linked plan path that is a symlink, or resolves to a non-markdown file.
 	if fi, err := os.Lstat(filepath.Join(dir, rel)); (err == nil && fi.Mode()&os.ModeSymlink != 0) || !mdPlan(abs) {
-		return fmt.Errorf("%s is a symlink or not a markdown plan file; plan files must be regular files", rel)
+		return "", fmt.Errorf("%s is a symlink or not a markdown plan file; plan files must be regular files", rel)
+	}
+	return abs, nil
+}
+
+// writePlanFile updates a linked markdown plan file; HTML pages are only read, never rewritten. The front matter
+// gets the plan's status and story (the board's: a file edit changes neither).
+// statusOnly changes just the front matter, leaving the rest of the file as it is on disk.
+func writePlanFile(dir, rel, body, status, story string, statusOnly bool) error {
+	if IsHTMLPlan(body) {
+		return nil
+	}
+	abs, err := mdTarget(dir, rel)
+	if err != nil {
+		return err
 	}
 	old, err := os.ReadFile(abs)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -194,6 +215,7 @@ func writePlanFile(dir, rel, body, status string, statusOnly bool) error {
 	if statusOnly && len(old) > 0 {
 		next = setFileStatus(string(old), status)
 	}
+	next = setFront(next, "story", story)
 	if next == string(old) {
 		return nil
 	}
@@ -201,6 +223,26 @@ func writePlanFile(dir, rel, body, status string, statusOnly bool) error {
 		return err
 	}
 	return writeFileAtomic(abs, []byte(next))
+}
+
+// setPlanFileStory puts the board's story in a linked markdown plan file's front matter, touching nothing else:
+// the story is set on the board, so a hand edit of it is put back. A missing file is left missing.
+func setPlanFileStory(dir, rel, story string) error {
+	abs, err := mdTarget(dir, rel)
+	if err != nil {
+		return err
+	}
+	old, err := os.ReadFile(abs)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if next := setFront(string(old), "story", story); next != string(old) {
+		return writeFileAtomic(abs, []byte(next))
+	}
+	return nil
 }
 
 // newPlanPath is where a plan created on the board goes in files mode: PlanDir/<id>-<title>.mdx.

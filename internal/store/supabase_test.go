@@ -43,6 +43,7 @@ func TestSupabaseMirror(t *testing.T) {
 	p, _ := db.AddProject("Mirror", "")
 	s, _ := db.Project(p.ID)
 	task, _ := s.CreateTask("me", "ui", TaskInput{Title: "feature"})
+	inStory(t, s, task.ID)
 	from := func(ch chan req) req {
 		t.Helper()
 		select {
@@ -101,6 +102,7 @@ func TestSupabaseMirror(t *testing.T) {
 	}
 
 	other, _ := s.CreateTask("me", "ui", TaskInput{Title: "other"})
+	inStory(t, s, other.ID)
 	s.SetPlan("bot", "mcp", PlanInput{ID: other.ID, Body: ptr("# Other")})
 	if r = next(); json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != other.ID {
 		t.Fatalf("a new plan sends only its row: %s", r.body)
@@ -230,6 +232,7 @@ func TestSupabaseMissingTable(t *testing.T) {
 	s.SaveSettings("me", st)
 	for i := range 3 {
 		task, _ := s.CreateTask("me", "ui", TaskInput{Title: fmt.Sprint("t", i)})
+		inStory(t, s, task.ID)
 		s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# Plan")})
 	}
 	time.Sleep(300 * time.Millisecond)

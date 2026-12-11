@@ -39,10 +39,10 @@ Both scripts download the release archive, verify its SHA-256 against `checksums
 
 ```sh
 cd ~/code/my-app && agent-kanban # board at http://127.0.0.1:7777/#my-app
-npx skills add Rishang/agent-kanban   # installs the kanban and kanban-plan skills for Claude Code, Codex, opencode, pi and other agents (-g: for all projects)
+npx skills add Rishang/agent-kanban   # installs the kanban, kanban-plan and kanban-stories skills for Claude Code, Codex, opencode, pi and other agents (-g: for all projects)
 ```
 
-The skills are not built into the binary. [`npx skills`](https://github.com/vercel-labs/skills) installs [`skills/kanban`](skills/kanban/SKILL.md) and [`skills/kanban-plan`](skills/kanban-plan/) from this repository's `main` branch into each agent's skills folder, so skill updates need no new release; `npx skills update` picks them up.
+The skills are not built into the binary. [`npx skills`](https://github.com/vercel-labs/skills) installs [`skills/kanban`](skills/kanban/SKILL.md), [`skills/kanban-plan`](skills/kanban-plan/) and [`skills/kanban-stories`](skills/kanban-stories/SKILL.md) from this repository's `main` branch into each agent's skills folder, so skill updates need no new release; `npx skills update` picks them up.
 
 **@mentions:** write `@claude` (or `@agent`) in a board comment and the agent answers it. See [@mentions](#mentions).
 
@@ -195,14 +195,17 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 | `get_task` | Full description, checklist and comments |
 | `list_labels` | Labels with task counts |
 | `list_plans` | Every plan with its title and one-line description; search with `q` (BM25-ranked), `regex` or `status` |
-| `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task, from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to`. An agent's plan is refused, with the list of fixes, when a mermaid diagram won't render (type, quoting, balanced quotes/braces, ER relations); style advice (direction, size, themes) comes back with the saved version |
-| `create_task` / `create_tasks` | Create one task, or up to 50 with per-item errors; `parent` makes a sub-task |
+| `list_stories` / `get_story` | Stories with their status and progress (tasks done, plans implemented); one story with its tasks and their plans |
+| `create_story` / `update_story` / `delete_story` | Group tasks into a story; `delete_story` lists the plans that go with it and needs `confirm` (and the *delete* permission) to remove them. A story's status is set by a human |
+| `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task (the task must be in a story), from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to`. An agent's plan is refused, with the list of fixes, when a mermaid diagram won't render (type, quoting, balanced quotes/braces, ER relations); style advice (direction, size, themes) comes back with the saved version |
+| `create_task` / `create_tasks` | Create one task, or up to 50 with per-item errors; `parent` makes a sub-task, `story` puts it in a story |
 | `update_task` / `move_task` / `check_item` / `add_comment` | Lower-level edits |
 | `delete_task` | Off by default; enable in Settings → MCP & skill |
 
 Inputs are forgiving (`"In Progress"`, `"#Bug"`, `12` or `SHOP-12`, assignee `me`), and a wrong value comes back
 with the list of valid ones. Every change lands in **Activity** with who did it and how (UI or MCP; UTCP calls count as MCP).
 Plans: the separate [`kanban-plan`](skills/kanban-plan/SKILL.md) skill teaches agents to write a plan, attach it with `set_plan` and wait for your **Approve** on the board.
+Stories: the [`kanban-stories`](skills/kanban-stories/SKILL.md) skill covers creating, editing and deleting stories, when you ask for it.
 Prompts: **`plan`** breaks a goal into tasks (it does not write an implementation plan; that is the `kanban-plan` skill), **`standup`** summarizes the board.
 
 ## Plans
@@ -222,17 +225,37 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
   select any passage to comment on it. `get_plan` shows the agent the open comments, it answers with
   `add_comment reply_to`, and you resolve the thread. An edit based on an older version is refused instead of
   overwriting a newer one.
+- **Stories:** every plan belongs to a story, the story of its task. See [Stories](#stories).
 - **Find:** the **Plans** rail on the board, and `list_plans` for agents (BM25 over title, description and body,
   `regex`, `status`).
 - **Diagrams:** `set_plan` lints an agent's mermaid: it refuses a diagram that won't render and returns style advice; [diagrams.md](skills/kanban-plan/diagrams.md)
   says which diagram fits what.
+
+## Stories
+
+A **story** is a larger piece of work: it groups tasks, and with them their plans. A plan stays on its task and
+belongs to the task's story, so a story with three planned tasks has three plans; a new story starts empty.
+
+- **Rules:** a task is in at most one story, and a sub-task is always in its parent's (moving the parent moves
+  them). `set_plan` refuses a task outside a story, and a task with a plan can't leave its story, only move to
+  another.
+- **Status and progress:** a story's status (`open`, `in-progress`, `done`, `closed`) is set by a person on the
+  board. Its progress (tasks done, plans implemented, plans awaiting review) is derived and never changes the status.
+- **Board:** the **Stories** rail lists every story with its progress. Open one to edit its title and description,
+  set its status, add tasks and open their plans. A task's drawer has a **Story** field, and cards show their story.
+- **Delete:** the tasks stay and leave the story. If any of them has a plan, the board (or `delete_story`) first
+  lists those plans: confirming deletes them in the same step. Linked plan files stay in the repo, unlinked.
+- **Ids** come from the task counter (`KB-9`), so a story never shares a number with a task.
+- **Upgrading:** the first start of this version gives every existing plan a story, named after its task (a sub-task's
+  plan joins its parent's), on every backend; plans are unchanged. Board documents (`state export`, S3/folder) move to
+  version 2: older versions open such a board read-only and refuse to import it, so upgrade every machine together.
 
 **Where plans and tickets live** (Settings → Data → Storage, one choice per project for both):
 
 | Mode | What happens |
 |---|---|
 | Board database only | In the board's database (SQLite, Turso, S3 or Postgres), with no extra copy; the default for a project without a folder |
-| Project files (default) | Each markdown plan is also `.agent-kanban/plans/<id>-<title>.mdx`, synced both ways: an edit in the repo comes back as a new version (awaiting approval), and board edits and status changes are written into the file's front matter. A document can't approve itself: only `draft`, `awaiting` and `superseded` in front matter count. Existing plans get a file when you switch it on; a file already at that path is left alone. HTML pages are read from the repo, never rewritten. Open tickets are also written to `.agent-kanban/tasks/<id>.yml`, one way: see [Tickets as YAML files](#tickets-as-yaml-files) |
+| Project files (default) | Each markdown plan is also `.agent-kanban/plans/<id>-<title>.mdx`, synced both ways: an edit in the repo comes back as a new version (awaiting approval), and board edits and status changes are written into the file's front matter. A document can't approve itself: only `draft`, `awaiting` and `superseded` in front matter count. Existing plans get a file when you switch it on; a file already at that path is left alone. HTML pages are read from the repo, never rewritten. Open tickets are also written to `.agent-kanban/tasks/<id>.yml` and every story to `.agent-kanban/stories/<id>.yml`, one way: see [Tickets as YAML files](#tickets-as-yaml-files). A plan file's front matter also names its `story:`; like the status, the board writes it and puts back a hand edit |
 | Supabase | Plans and open tickets are also pushed to two Supabase tables (one-way); see [Mirror to Supabase](#mirror-to-supabase) |
 
 Projects made before Project files became the default switch to it once, the first time a newer server opens the board (a log line names each one); switch any back in Settings → Data → Storage.
@@ -274,7 +297,7 @@ Precedence: flags > environment > `.env` > `settings.json`.
 
 **Edit the data setup from the board:** Settings → Data → Setup writes these `.env` keys for you: the storage URL, Turso URL and token, S3 keys, sync interval, and the Supabase mirror. A **Cloud sync** toggle turns sharing off without forgetting the setup (`AGENT_KANBAN_SYNC=off`); the board then runs on this machine's `kanban.db`. Secrets are write-only (the board shows that one is set, never its value). Supabase changes apply at once; a storage change applies when the server restarts. A key set in the server's real environment wins and isn't editable there. `.env` stays mode 0600, and the API that writes it only answers on loopback.
 
-**Upgrading a shared Turso board:** upgrade every machine together. This version adds a column to `projects` that older versions can't insert into, so they can't add new projects until they upgrade too.
+**Upgrading a shared Turso board:** upgrade every machine together. This version adds a column to `projects` that older versions can't insert into, so they can't add new projects until they upgrade too. Stories add a `stories` table and a `tasks.story` column. An older version keeps working on the board but doesn't know stories: a plan it sets on a task outside a story gets one the next time an upgraded server writes or syncs.
 
 Older versions kept everything in `~/.config/kanban/`; the first `agent-kanban` server start moves that folder to `~/.config/agent-kanban/`.
 
@@ -374,16 +397,18 @@ truth; the mirror is one-way, so edits in Supabase don't come back. It is per pr
    ```sql
    create table kanban_plans (
      project text not null, task_id text not null, project_name text, title text,
-     plan text, plan_format text, plan_status text,
+     story text, plan text, plan_format text, plan_status text,
      plan_version int, plan_approved int, updated timestamptz,
      primary key (project, task_id));
    create table kanban_tickets (
      project text not null, task_id text not null, project_name text, title text,
-     ticket text, updated timestamptz,
+     story text, ticket text, updated timestamptz,
      primary key (project, task_id));
    alter table kanban_plans enable row level security; -- no policies: only the service key can read or write
    alter table kanban_tickets enable row level security;
    ```
+   Tables made before stories need the new column: `alter table kanban_plans add column story text; alter table kanban_tickets add column story text;`
+   (until then the mirror logs the missing column and retries each minute).
 2. Add to `~/.config/agent-kanban/.env`: `AGENT_KANBAN_SUPABASE_URL=https://<ref>.supabase.co` and
    `AGENT_KANBAN_SUPABASE_KEY=<service_role or secret key>` (optionally `AGENT_KANBAN_SUPABASE_TABLE`, default `kanban_plans`, and `AGENT_KANBAN_SUPABASE_TICKETS_TABLE`,
    default `kanban_tickets`).
@@ -399,7 +424,7 @@ so older builds on synced machines keep the same mode.
 
 With Settings → **Storage → Project files** the board writes every open ticket of the project to
 `.agent-kanban/tasks/<id>.yml`: its fields, status (`open`, `done` or `closed`, from the column's role), column,
-sub-tasks, link, plan status, version and approved version, description, checklist and comments (with their id, the comment they reply to, and for a
+sub-tasks, story, link, plan status, version and approved version, description, checklist and comments (with their id, the comment they reply to, and for a
 comment on a plan passage the quoted text, section, plan version and whether it is resolved), so agents can read and grep tickets without the MCP
 server and git shows how a ticket changed. The files are rewritten after every change, existing tickets are written
 when you switch it on, and done, closed or deleted tickets lose their file.
@@ -414,6 +439,7 @@ priority: medium
 assignee: claude
 labels: [feature]
 parent: ""
+story: KB-20
 due: ""
 human: false
 created: "2026-11-27T00:03:00Z"
@@ -427,6 +453,9 @@ checklist:
 It is a one-way export: the board stays the source of truth, and edits made in a file are overwritten on the
 ticket's next change. Switching it off stops the export and removes the generated files (files without its header are left alone). Ticket text can hold internal details:
 commit the folder if you want ticket history in git, or add `.agent-kanban/tasks/` to `.gitignore`.
+
+Stories are exported the same way, every story to `.agent-kanban/stories/<id>.yml`: title, status, labels, its
+progress, and its tasks with each plan's status, version and file.
 
 ## Keyboard
 

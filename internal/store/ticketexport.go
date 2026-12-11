@@ -23,6 +23,37 @@ func (d *DB) exportTickets(pid string) {
 	}
 }
 
+// renderStories is the file content of every story of the project, by file name.
+func renderStories(q querier, pid string) (map[string][]byte, error) {
+	stories, err := getStories(q, pid)
+	if err != nil || len(stories) == 0 {
+		return map[string][]byte{}, err
+	}
+	cols, err := getColumns(q, pid)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := getTasks(q, pid, false)
+	if err != nil {
+		return nil, err
+	}
+	in := map[string][]Task{}
+	for _, t := range tasks {
+		if t.Story != "" {
+			in[t.Story] = append(in[t.Story], t)
+		}
+	}
+	want := map[string][]byte{}
+	for _, st := range stories {
+		b, err := renderYAML(storyFileOf(st, in[st.ID], ticketCols(cols), Finished(cols)))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", st.ID, err)
+		}
+		want[st.ID+".yml"] = b
+	}
+	return want, nil
+}
+
 // renderTickets is the file content of every open ticket of the project, by file name.
 func renderTickets(q querier, pid string) (map[string][]byte, error) {
 	cols, err := getColumns(q, pid)
@@ -63,13 +94,23 @@ func (d *DB) syncTicketFiles(pid string) error {
 	if err != nil {
 		return nil
 	}
-	want := map[string][]byte{} // empty when the setting is off: generated files left over from when it was on are removed
+	// empty when the setting is off: generated files left over from when it was on are removed
+	tickets, stories := map[string][]byte{}, map[string][]byte{}
 	if st.Storage == StorageFiles {
-		if want, err = renderTickets(d.db, pid); err != nil {
+		if tickets, err = renderTickets(d.db, pid); err != nil {
+			return err
+		}
+		if stories, err = renderStories(d.db, pid); err != nil {
 			return err
 		}
 	}
-	tdir, _, err := planFile(dir, TicketDir) // resolved inside the project folder, symlinks included
+	return errors.Join(syncDir(dir, TicketDir, tickets), syncDir(dir, StoryDir, stories))
+}
+
+// syncDir makes the generated .yml files in the project's folder sub (TicketDir, StoryDir) exactly want: files
+// are written when their bytes changed, and generated files not in want are removed. Other files are left alone.
+func syncDir(dir, sub string, want map[string][]byte) error {
+	tdir, _, err := planFile(dir, sub) // resolved inside the project folder, symlinks included
 	if err != nil {
 		return err
 	}

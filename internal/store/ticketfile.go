@@ -30,6 +30,7 @@ type TicketFile struct {
 	Assignee    string          `yaml:"assignee"`
 	Labels      []string        `yaml:"labels"`
 	Parent      string          `yaml:"parent"`
+	Story       string          `yaml:"story"`
 	Due         string          `yaml:"due"`
 	Link        string          `yaml:"link,omitempty"`
 	Human       bool            `yaml:"human"`
@@ -115,7 +116,7 @@ func ticketFileOf(t Task, cols map[string]ticketCol, subs []Task) TicketFile {
 	}
 	f := TicketFile{
 		ID: t.ID, Title: t.Title, Status: col(t.Column).status, Column: col(t.Column).name, Priority: t.Priority,
-		Assignee: t.Assignee, Link: t.Link, Labels: slices.Sorted(slices.Values(t.Labels)), Parent: t.Parent, Due: t.Due,
+		Assignee: t.Assignee, Link: t.Link, Labels: slices.Sorted(slices.Values(t.Labels)), Parent: t.Parent, Story: t.Story, Due: t.Due,
 		Human: t.Human, Created: fileTime(t.Created), Description: fileText(t.Description),
 	}
 	if f.Labels == nil {
@@ -139,7 +140,10 @@ func ticketFileOf(t Task, cols map[string]ticketCol, subs []Task) TicketFile {
 
 // RenderTicket writes f as YAML: fixed key order, labels on one line, multi-line text as literal | blocks.
 // The same content always gives the same bytes, so two machines exporting a ticket don't conflict.
-func RenderTicket(f TicketFile) ([]byte, error) {
+func RenderTicket(f TicketFile) ([]byte, error) { return renderYAML(f) }
+
+// renderYAML is RenderTicket for any file of the export (tickets, stories).
+func renderYAML(f any) ([]byte, error) {
 	var doc yaml.Node
 	if err := doc.Encode(f); err != nil {
 		return nil, err
@@ -166,6 +170,50 @@ func RenderTicket(f TicketFile) ([]byte, error) {
 	}
 	enc.Close()
 	return b.Bytes(), nil
+}
+
+// StoryDir is the repo folder for story files.
+const StoryDir = ".agent-kanban/stories"
+
+// StoryFile is the content of one story file: a one-way export like ticket files, for every story.
+type StoryFile struct {
+	ID          string         `yaml:"id"`
+	Title       string         `yaml:"title"`
+	Status      string         `yaml:"status"` // set by a human on the board
+	Labels      []string       `yaml:"labels"`
+	Created     string         `yaml:"created"`
+	Progress    string         `yaml:"progress"` // the rollup, derived from the tasks and plans below
+	Tasks       []StoryFileRef `yaml:"tasks,omitempty"`
+	Description string         `yaml:"description"`
+}
+
+type StoryFileRef struct {
+	ID     string      `yaml:"id"`
+	Title  string      `yaml:"title"`
+	Status string      `yaml:"status"`
+	Parent string      `yaml:"parent,omitempty"`
+	Plan   *TicketPlan `yaml:"plan,omitempty"`
+	File   string      `yaml:"plan_file,omitempty"`
+}
+
+// storyFileOf builds the file content of st; tasks are its tasks in board order.
+func storyFileOf(st Story, tasks []Task, cols map[string]ticketCol, finished map[string]bool) StoryFile {
+	f := StoryFile{ID: st.ID, Title: st.Title, Status: st.Status, Labels: slices.Sorted(slices.Values(st.Labels)), Created: fileTime(st.Created),
+		Progress: StoryRollup(tasks, finished).String(), Description: fileText(st.Description)}
+	if f.Labels == nil {
+		f.Labels = []string{}
+	}
+	for _, t := range tasks {
+		r := StoryFileRef{ID: t.ID, Title: t.Title, Status: "open", Parent: t.Parent, File: t.PlanPath}
+		if c, ok := cols[t.Column]; ok {
+			r.Status = c.status
+		}
+		if t.PlanStatus != "" {
+			r.Plan = &TicketPlan{t.PlanStatus, t.PlanVersion, t.PlanApproved}
+		}
+		f.Tasks = append(f.Tasks, r)
+	}
+	return f
 }
 
 // ParseTicket reads a ticket file (phase 2 imports and tests use it).

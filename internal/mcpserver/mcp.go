@@ -40,6 +40,19 @@ type CommentToolInput struct {
 	ReplyTo int64  `json:"reply_to,omitempty" jsonschema:"comment id to answer, e.g. #41 from get_plan's open comments: say what you changed (or why not)"`
 }
 
+type StoryUpdateInput struct {
+	ID          string    `json:"id" jsonschema:"story id, e.g. KB-9 (or just 9)"`
+	Title       *string   `json:"title,omitempty" jsonschema:"short story title"`
+	Description *string   `json:"description,omitempty" jsonschema:"markdown (replaces the old one)"`
+	Labels      *[]string `json:"labels,omitempty" jsonschema:"full label list (replaces the old one)"`
+	Status      *string   `json:"status,omitempty" jsonschema:"not for agents: a human sets a story's status on the board"`
+}
+
+type StoryDeleteInput struct {
+	ID      string `json:"id" jsonschema:"story id"`
+	Confirm bool   `json:"confirm,omitempty" jsonschema:"true only after the user confirmed deleting the plans listed by a first call without it"`
+}
+
 type CheckInput struct {
 	ID    string `json:"id" jsonschema:"task id"`
 	Item  string `json:"item,omitempty" jsonschema:"checklist item: 0-based index, or (part of) its text"`
@@ -402,6 +415,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			"A task that should not be done at all (duplicate, obsolete, won't fix) is closed with close_task and a reason, not finished.\n" +
 			"Tasks can have sub-tasks one level deep (parent on create_task/update_task). Work on the sub-tasks; a parent can't be finished while any is open.\n" +
 			"For non-trivial work, attach an implementation plan with set_plan before coding; a human approves it on the board, so build only once get_plan says approved.\n" +
+			"Every plan belongs to a story (a group of tasks): set_plan needs the task in one (create_task/update_task story=, list_stories, create_story).\n" +
 			"Every result includes the task url; share it with the user. Columns and labels accept names in any case; ids accept 12 or KB-12. " +
 			"Tasks marked human-only are not yours: they are hidden from list_tasks and read-only. If a call returns permission denied, don't retry; tell the user.",
 	})
@@ -415,6 +429,9 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		st := fmt.Sprintf("%s [%s] %s %q", t.ID, t.Column, t.Priority, t.Title)
 		if t.Parent != "" {
 			st += " ↳" + t.Parent
+		}
+		if t.Story != "" {
+			st += " ⊂" + t.Story
 		}
 		if t.Assignee != "" {
 			st += " @" + t.Assignee
@@ -757,6 +774,9 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		if strings.TrimSpace(in.Parent) != "" {
 			in.Parent = id(b, in.Parent)
 		}
+		if strings.TrimSpace(in.Story) != "" {
+			in.Story = id(b, in.Story)
+		}
 		if strings.EqualFold(in.Assignee, "me") {
 			in.Assignee = agent
 		}
@@ -838,6 +858,10 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if in.Parent != nil && strings.TrimSpace(*in.Parent) != "" {
 				p := id(b, *in.Parent)
 				in.Parent = &p
+			}
+			if in.Story != nil && strings.TrimSpace(*in.Story) != "" {
+				p := id(b, *in.Story)
+				in.Story = &p
 			}
 			t, err := s.UpdateTask(agent, "mcp", in)
 			if err != nil {
@@ -1159,6 +1183,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			"or an html-plan-report page (.plan/<task>.plan.html; shown as a page). Pass path to the file in the project (preferred) or body. A new or changed plan becomes a new version with status awaiting: " +
 			"a human reviews and approves it on the board; check get_plan before building. implemented needs exactly the approved version; " +
 			"when the build departs from it, send the deviation-log edit with status=implemented-deviations in the same call to keep the approval. " +
+			"The task must be in a story (every plan belongs to one; update_task story=). " +
 			"Front matter status: draft, awaiting or superseded is honoured. A plan whose mermaid diagrams won't render is refused with what to fix; " +
 			"style advice comes back with the saved version. Needs the edit permission."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in store.PlanInput) (*mcp.CallToolResult, any, error) {
@@ -1202,6 +1227,134 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return nil, nil, err
 			}
 			return text("Deleted " + tid), nil, nil
+		})
+
+	// ---- stories: a story groups tasks, and every plan belongs to its task's story
+
+	storyLine := func(st store.Story, tasks []store.Task, fin map[string]bool) string {
+		l := fmt.Sprintf("story %s [%s] %q · %s", st.ID, st.Status, st.Title, store.StoryRollup(tasks, fin))
+		if len(st.Labels) > 0 {
+			l += " #" + strings.Join(st.Labels, " #")
+		}
+		return l
+	}
+	storyTasks := func() (map[string][]store.Task, error) {
+		tasks, err := s.Tasks()
+		in := map[string][]store.Task{}
+		for _, t := range tasks {
+			if t.Story != "" {
+				in[t.Story] = append(in[t.Story], t)
+			}
+		}
+		return in, err
+	}
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "list_stories", Annotations: ro,
+		Description: "Stories on this board, one line each: id, status (set by a human), title and progress (tasks done, plans implemented). Then get_story id."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			stories, err := s.Stories()
+			if err != nil {
+				return nil, nil, err
+			}
+			in, err := storyTasks()
+			if err != nil {
+				return nil, nil, err
+			}
+			fin := store.Finished(b.Columns)
+			lines := make([]string, len(stories))
+			for i, st := range stories {
+				lines[i] = storyLine(st, in[st.ID], fin)
+			}
+			return text(fmt.Sprintf("%d story(ies)\n%s", len(stories), strings.Join(lines, "\n"))), nil, nil
+		})
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "get_story", Annotations: ro,
+		Description: "A story: description, progress, and its tasks with their plans' status and version. id accepts 9 or KB-9."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, any, error) {
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			st, err := s.Story(id(b, in.ID))
+			if err != nil {
+				return nil, nil, err
+			}
+			tasks, err := s.StoryTasks(st.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			var o strings.Builder
+			o.WriteString(storyLine(st, tasks, store.Finished(b.Columns)))
+			if st.Description != "" {
+				o.WriteString("\n\n" + st.Description + "\n")
+			}
+			fmt.Fprintf(&o, "\n%sstories/%s\ntasks (%d); %s", link, st.ID, len(tasks), urlNote)
+			for _, t := range tasks {
+				o.WriteString("\n- " + line(t, 0))
+			}
+			return text(o.String()), nil, nil
+		})
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "create_story", InputSchema: agentSchema[store.StoryInput](),
+		Description: "Create an empty story: a larger piece of work that groups tasks, and their plans. Check list_stories first. " +
+			"Then put tasks in it with create_task / update_task story=<id>. Needs the create permission."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in store.StoryInput) (*mcp.CallToolResult, any, error) {
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := guard(b, "", "create"); err != nil {
+				return nil, nil, err
+			}
+			in.Labels = resolveLabels(b.Labels, in.Labels)
+			st, err := s.CreateStory(agent, "mcp", in)
+			if err != nil {
+				return nil, nil, err
+			}
+			return text(fmt.Sprintf("Created story %s %q · %sstories/%s", st.ID, st.Title, link, st.ID)), nil, nil
+		})
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "update_story", InputSchema: agentSchema[StoryUpdateInput](),
+		Description: "Change a story's title, description or labels. Its status is set by a human on the board; its progress follows its tasks and plans. Needs the edit permission."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in StoryUpdateInput) (*mcp.CallToolResult, any, error) {
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := guard(b, "", "edit"); err != nil {
+				return nil, nil, err
+			}
+			if in.Labels != nil {
+				l := resolveLabels(b.Labels, *in.Labels)
+				in.Labels = &l
+			}
+			st, err := s.UpdateStory(agent, "mcp", store.StoryPatch{ID: id(b, in.ID), Title: in.Title, Description: in.Description, Labels: in.Labels, Status: in.Status})
+			if err != nil {
+				return nil, nil, err
+			}
+			return text(fmt.Sprintf("Updated story %s %q", st.ID, st.Title)), nil, nil
+		})
+
+	mcp.AddTool(srv, &mcp.Tool{Name: "delete_story", Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true)},
+		Description: "Delete a story. Its tasks stay and leave it. Plans of its tasks are deleted with it: without confirm the call lists them and changes nothing; " +
+			"show the list to the user and repeat with confirm=true only if they agree. Only when the user explicitly asks. Needs the delete permission."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in StoryDeleteInput) (*mcp.CallToolResult, any, error) {
+			b, err := meta()
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := guard(b, "", "delete"); err != nil {
+				return nil, nil, err
+			}
+			sid := id(b, in.ID)
+			if err := s.DeleteStory(agent, "mcp", sid, in.Confirm); err != nil {
+				return nil, nil, err
+			}
+			return text("Deleted story " + sid), nil, nil
 		})
 
 	// ---- prompts

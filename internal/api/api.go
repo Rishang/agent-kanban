@@ -55,6 +55,18 @@ var ops = map[string]opFunc{
 	}) (any, error) {
 		return nil, s.DeleteComment(who, "ui", in.Task, in.ID)
 	}),
+	"create_story": op(func(s *store.Store, who string, in store.StoryInput) (any, error) {
+		return s.CreateStory(who, "ui", in)
+	}),
+	"update_story": op(func(s *store.Store, who string, in store.StoryPatch) (any, error) {
+		return s.UpdateStory(who, "ui", in)
+	}),
+	"delete_story": op(func(s *store.Store, who string, in struct {
+		ID      string `json:"id"`
+		Confirm bool   `json:"confirm"` // the person saw the plans that go with it
+	}) (any, error) {
+		return nil, s.DeleteStory(who, "ui", in.ID, in.Confirm)
+	}),
 	"set_plan": op(func(s *store.Store, who string, in store.PlanInput) (any, error) { return s.SetPlan(who, "ui", in) }),
 	"set_human": op(func(s *store.Store, who string, in struct {
 		ID    string `json:"id"`
