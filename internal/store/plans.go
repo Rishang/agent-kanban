@@ -131,9 +131,6 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 				t.Plan, t.PlanStatus, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", "", 0, 0
 				return Event{Action: "removed the plan of", TaskID: t.ID}, err
 			}
-			if t.Story == "" { // every plan belongs to exactly one story: its task's
-				return Event{}, fmt.Errorf("%s is not in a story, and every plan belongs to one; link it first (create_story if needed, then update_task story=<id>)", t.ID)
-			}
 			old := t.Plan
 			if status == "" && body != old {
 				status = fm // a document's own status counts only when its content changed: relinking doesn't reset approval
@@ -324,10 +321,16 @@ func (d *DB) linkPlanFiles(pid string) {
 	}
 }
 
-// link records a plan file on its task in its own transaction. Callers hold d.mu.
+// link records a plan file on its task in its own transaction, committed through the adapter so an object
+// store uploads it too (d.db alone is only the in-memory copy there). Callers hold d.mu.
 func (d *DB) link(pid, id, rel string) error {
-	return d.inTx(pid, func(tx *sql.Tx) error {
-		_, err := tx.Exec(`UPDATE tasks SET plan_path=? WHERE project=? AND id=?`, rel, pid, id)
+	tx, err := d.begin()
+	if err != nil {
 		return err
-	})
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE tasks SET plan_path=? WHERE project=? AND id=?`, rel, pid, id); err != nil {
+		return err
+	}
+	return d.commit(tx, pid)
 }

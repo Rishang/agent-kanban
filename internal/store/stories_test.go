@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,7 +10,7 @@ import (
 	"time"
 )
 
-// inStory puts tasks in a new story, so they can have plans. The story takes the next number, after the tasks.
+// inStory puts tasks in a new story. The story takes the next number, after the tasks.
 func inStory(t *testing.T, s *Store, ids ...string) Story {
 	t.Helper()
 	st, err := s.CreateStory("me", "ui", StoryInput{Title: "story"})
@@ -49,10 +48,10 @@ func storyScenario(t *testing.T, d *DB) {
 		t.Fatal("unknown label accepted")
 	}
 
-	// a plan needs a story
+	// a plan needs no story; a task with one joins and leaves stories freely
 	body := "# Plan"
-	if _, err := s.SetPlan("claude", "mcp", PlanInput{ID: a.ID, Body: &body}); err == nil || !strings.Contains(err.Error(), "not in a story") {
-		t.Fatalf("plan without a story: %v", err)
+	if got, err := s.SetPlan("claude", "mcp", PlanInput{ID: a.ID, Body: &body}); err != nil || got.Story != "" {
+		t.Fatalf("plan without a story: %+v %v", got, err)
 	}
 	if _, err := s.UpdateTask("me", "ui", TaskPatch{ID: a.ID, Story: ptrS("KB-99")}); err == nil {
 		t.Fatal("unknown story accepted")
@@ -60,11 +59,11 @@ func storyScenario(t *testing.T, d *DB) {
 	if _, err := s.UpdateTask("claude", "mcp", TaskPatch{ID: a.ID, Story: &st.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.SetPlan("claude", "mcp", PlanInput{ID: a.ID, Body: &body}); err != nil || got.Story != st.ID {
-		t.Fatalf("plan in a story: %+v %v", got, err)
+	if _, err := s.UpdateTask("me", "ui", TaskPatch{ID: a.ID, Story: ptrS("")}); err != nil {
+		t.Fatalf("planned task can't leave its story: %v", err)
 	}
-	if _, err := s.UpdateTask("me", "ui", TaskPatch{ID: a.ID, Story: ptrS("")}); err == nil || !strings.Contains(err.Error(), "has a plan") {
-		t.Fatalf("planned task left its story: %v", err)
+	if got, err := s.UpdateTask("me", "ui", TaskPatch{ID: a.ID, Story: &st.ID}); err != nil || got.Story != st.ID || got.Plan != body {
+		t.Fatalf("planned task into a story: %+v %v", got, err)
 	}
 
 	// sub-tasks have their parent's story, and follow it
@@ -107,35 +106,25 @@ func storyScenario(t *testing.T, d *DB) {
 		t.Fatalf("status: %+v %v", got, err)
 	}
 
-	// delete: refused while it has plans unless confirmed; then the plans go, the tasks stay
-	if err := s.DeleteStory("me", "ui", st.ID, nil); err == nil || !strings.Contains(err.Error(), a.ID) || !strings.Contains(err.Error(), `confirm=["`+a.ID+`"]`) {
-		t.Fatalf("delete with a plan, unconfirmed: %v", err)
-	}
-	// a confirmation only covers the plans the person was shown: one added since refuses it
+	// delete: the tasks stay, with their plans, and leave the story
 	kidPlan := "# kid plan"
 	if _, err := s.SetPlan("me", "ui", PlanInput{ID: k.ID, Body: &kidPlan}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteStory("me", "ui", st.ID, []string{a.ID}); err == nil || !strings.Contains(err.Error(), k.ID) {
-		t.Fatalf("stale confirmation accepted: %v", err)
-	}
-	if got, _ := s.Story(st.ID); got.ID == "" {
-		t.Fatal("unconfirmed delete removed the story")
-	}
-	if err := s.DeleteStory("me", "ui", st.ID, []string{k.ID, a.ID}); err != nil {
+	if err := s.DeleteStory("me", "ui", st.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Story(st.ID); err == nil {
 		t.Fatal("story still there")
 	}
 	got, err := s.Task(a.ID)
-	if err != nil || got.Plan != "" || got.PlanStatus != "" || got.Story != "" || got.PlanVersion != 1 {
+	if err != nil || got.Plan != body || got.Story != "" {
 		t.Fatalf("task after its story was deleted: %+v %v", got, err)
 	}
-	if sub, _ := s.Task(k.ID); sub.Story != "" || sub.Plan != "" {
+	if sub, _ := s.Task(k.ID); sub.Story != "" || sub.Plan != kidPlan {
 		t.Fatalf("sub-task after its story was deleted: %+v", sub)
 	}
-	if err := s.DeleteStory("me", "ui", other.ID, nil); err != nil { // no plans: no confirmation needed
+	if err := s.DeleteStory("me", "ui", other.ID); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := s.Board()
@@ -225,60 +214,8 @@ func TestStoriesReadOnly(t *testing.T) {
 	if _, err := sb.UpdateStory("me", "ui", StoryPatch{ID: st.ID, Title: ptrS("y")}); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("update: %v", err)
 	}
-	if err := sb.DeleteStory("me", "ui", st.ID, nil); !errors.Is(err, ErrReadOnly) {
+	if err := sb.DeleteStory("me", "ui", st.ID); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("delete: %v", err)
-	}
-}
-
-// Plans from before stories get one when the board opens, once; sub-tasks join their parent's. Plans and comments
-// are unchanged, and the repo files catch up at once.
-func TestStoryMigration(t *testing.T) {
-	path, repo := filepath.Join(t.TempDir(), "k.db"), t.TempDir()
-	migrationScenario(t, repo, func() *DB { return openTest(t, path, nil) }, func(d *DB, pid string) {
-		oldRows(t, d, pid)
-		d.Close()
-	})
-}
-
-func TestStoryMigrationFolder(t *testing.T) {
-	dir := t.TempDir()
-	sc := &SyncConfig{URL: "file://" + dir, Interval: time.Second}
-	migrationScenario(t, "", func() *DB { return openTest(t, filepath.Join(t.TempDir(), "k.db"), sc) }, func(d *DB, pid string) {
-		d.Close()
-		// as an older build left the bucket: version 1 documents, no stories
-		f := filepath.Join(dir, "projects", pid+".json")
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var doc State
-		if err := json.Unmarshal(raw, &doc); err != nil {
-			t.Fatal(err)
-		}
-		os.WriteFile(f, mustState(t, v1Doc(doc)), 0o600)
-	})
-	var doc State
-	raw, _ := os.ReadFile(filepath.Join(dir, "projects", "old.json"))
-	if err := json.Unmarshal(raw, &doc); err != nil || doc.Version != StateVersion || len(doc.Rows["stories"]) != 2 {
-		t.Fatalf("bucket after the migration: v%d, %d stories, %v", doc.Version, len(doc.Rows["stories"]), err)
-	}
-}
-
-func TestStoryMigrationPostgres(t *testing.T) {
-	sc := pgTestConfig(t)
-	migrationScenario(t, "", func() *DB { return openTest(t, "", sc) }, func(d *DB, pid string) {
-		oldRows(t, d, pid)
-		d.Close()
-	})
-}
-
-// oldRows makes a project's rows look like an older build wrote them: plans, no stories.
-func oldRows(t *testing.T, d *DB, pid string) {
-	t.Helper()
-	for _, q := range []string{`UPDATE tasks SET story='' WHERE project=?`, `DELETE FROM stories WHERE project=?`} {
-		if _, err := d.db.Exec(q, pid); err != nil {
-			t.Fatal(err)
-		}
 	}
 }
 
@@ -304,98 +241,8 @@ func v1Doc(doc State) State {
 	return old
 }
 
-func mustState(t *testing.T, v any) []byte {
-	t.Helper()
-	b, err := MarshalState(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
-// migrationScenario builds a board with plans, has makeOld strip its stories as an older build would have left
-// it (and close it), then opens it twice: the first open gives every plan a story, the second changes nothing.
-// With a repo, a plan file and ticket that lost their story: get the new one back.
-func migrationScenario(t *testing.T, repo string, open func() *DB, makeOld func(d *DB, pid string)) {
-	d := open()
-	p, err := d.AddProject("Old", repo)
-	if err != nil || p.ID != "old" {
-		t.Fatalf("project: %+v %v", p, err)
-	}
-	s, _ := d.Project(p.ID)
-	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "Big feature"})
-	k, _ := s.CreateTask("me", "ui", TaskInput{Title: "part", Parent: a.ID})
-	lone, _ := s.CreateTask("me", "ui", TaskInput{Title: "Lone sub plan"})
-	k2, _ := s.CreateTask("me", "ui", TaskInput{Title: "planned sub", Parent: lone.ID})
-	inStory(t, s, a.ID)
-	inStory(t, s, lone.ID)
-	body := "# p"
-	for _, id := range []string{a.ID, k2.ID} {
-		if _, err := s.SetPlan("me", "ui", PlanInput{ID: id, Body: &body}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := s.SetPlan("me", "ui", PlanInput{ID: a.ID, Status: PlanApproved, Version: 1}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.AddComment("me", "ui", CommentInput{ID: a.ID, Text: "keep me"}); err != nil {
-		t.Fatal(err)
-	}
-	before, _ := s.Task(a.ID)
-	if before.PlanApproved == 0 {
-		t.Fatal("plan not approved before the migration")
-	}
-	makeOld(d, p.ID)
-	if repo != "" { // the plan file and ticket an older build wrote: no story
-		f := filepath.Join(repo, before.PlanPath)
-		b, _ := os.ReadFile(f)
-		os.WriteFile(f, []byte(setFront(string(b), "story", "")), 0o644)
-		os.Remove(filepath.Join(repo, TicketDir, a.ID+".yml"))
-	}
-
-	check := func() []Story {
-		t.Helper()
-		d := open()
-		defer d.Close()
-		s, _ := d.Project(p.ID)
-		stories, _ := s.Stories()
-		ta, _ := s.Task(a.ID)
-		tk, _ := s.Task(k.ID)
-		tl, _ := s.Task(lone.ID)
-		tk2, _ := s.Task(k2.ID)
-		if len(stories) != 2 || ta.Story == "" || tk.Story != ta.Story || tl.Story == "" || tk2.Story != tl.Story || ta.Story == tl.Story {
-			t.Fatalf("migration: %+v / %q %q %q %q", stories, ta.Story, tk.Story, tl.Story, tk2.Story)
-		}
-		if ta.Plan != before.Plan || ta.PlanStatus != before.PlanStatus || ta.PlanVersion != before.PlanVersion || ta.PlanPath != before.PlanPath ||
-			ta.PlanApproved != before.PlanApproved {
-			t.Fatalf("plan changed by the migration: %+v", ta)
-		}
-		if len(ta.Comments) != 1 || ta.Comments[0].Text != "keep me" {
-			t.Fatalf("comments after the migration: %+v", ta.Comments)
-		}
-		if titles := stories[0].Title + "," + stories[1].Title; titles != "Big feature,Lone sub plan" {
-			t.Fatalf("story titles: %s", titles)
-		}
-		if repo != "" {
-			plan, _ := os.ReadFile(filepath.Join(repo, ta.PlanPath))
-			ticket, _ := os.ReadFile(filepath.Join(repo, TicketDir, a.ID+".yml"))
-			if !strings.Contains(string(plan), "story: "+ta.Story) || !strings.Contains(string(ticket), "story: "+ta.Story) {
-				t.Fatalf("files after the migration:\n%s\n%s", plan, ticket)
-			}
-			if _, err := os.Stat(filepath.Join(repo, StoryDir, ta.Story+".yml")); err != nil {
-				t.Fatal("no story file:", err)
-			}
-		}
-		return stories
-	}
-	first := check()
-	if again := check(); again[0].ID != first[0].ID || again[1].ID != first[1].ID {
-		t.Fatalf("second open changed the stories: %+v → %+v", first, again)
-	}
-}
-
 // Stories go through state export/import; documents are version 2; a newer version is refused; a version 1
-// document (no stories) imports and its plans get one.
+// document (no stories) imports.
 func TestStoryState(t *testing.T) {
 	a := openTest(t, filepath.Join(t.TempDir(), "a.db"), nil)
 	p, _ := a.AddProject("S", "")
@@ -436,8 +283,8 @@ func TestStoryState(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc, _ := c.Project(p.ID)
-	if got, _ := sc.Task(task.ID); got.Story == "" || got.Plan != "# p" {
-		t.Fatalf("v1 plan not given a story: %+v", got)
+	if got, _ := sc.Task(task.ID); got.Story != "" || got.Plan != "# p" {
+		t.Fatalf("v1 task: %+v", got)
 	}
 }
 
@@ -492,7 +339,7 @@ func TestStoryStateProviders(t *testing.T) {
 }
 
 // Project files: tickets and plan front matter name the story, every story has a file, and deleting a story
-// leaves its plan files in the repo, unlinked and without their story: line.
+// keeps its plans and their files, without their story: line.
 func TestStoryFiles(t *testing.T) {
 	d := openTest(t, filepath.Join(t.TempDir(), "k.db"), nil)
 	repo := t.TempDir()
@@ -527,7 +374,7 @@ func TestStoryFiles(t *testing.T) {
 		t.Fatalf("after file edit: story %q v%d", t2.Story, t2.PlanVersion)
 	}
 
-	if err := s.DeleteStory("me", "ui", st.ID, []string{a.ID}); err != nil {
+	if err := s.DeleteStory("me", "ui", st.ID); err != nil {
 		t.Fatal(err)
 	}
 	if f := read(got.PlanPath); !strings.Contains(f, "# Search v2") || !strings.Contains(f, "status: awaiting") || strings.Contains(f, "story:") {
@@ -536,12 +383,12 @@ func TestStoryFiles(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(repo, StoryDir, st.ID+".yml")); err == nil {
 		t.Fatal("story file left behind")
 	}
-	if t2, _ := s.Task(a.ID); t2.PlanPath != "" || t2.Plan != "" {
-		t.Fatalf("plan still linked: %+v", t2)
+	if t2, _ := s.Task(a.ID); t2.PlanPath != got.PlanPath || t2.Plan == "" {
+		t.Fatalf("plan unlinked: %+v", t2)
 	}
 }
 
-// A board JSON export from before stories imports, and its plans get a story; one with stories round-trips.
+// A board JSON export with stories round-trips; one from before stories imports.
 func TestStoryBoardImport(t *testing.T) {
 	d := openTest(t, filepath.Join(t.TempDir(), "k.db"), nil)
 	p, _ := d.AddProject("I", "")
@@ -571,8 +418,8 @@ func TestStoryBoardImport(t *testing.T) {
 	if err := s.Import("me", old); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := s.Task(a.ID); got.Story == "" {
-		t.Fatal("imported plan has no story")
+	if got, _ := s.Task(a.ID); got.Story != "" || got.Plan != "# p" {
+		t.Fatalf("import from before stories: %+v", got)
 	}
 }
 

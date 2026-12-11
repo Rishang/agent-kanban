@@ -5,13 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 	"time"
 )
 
-// Stories group tasks. A plan stays on its task and belongs to the task's story, so a story holds any number of
+// Stories group tasks. Stories are optional. A plan stays on its task (in its story, if any), so a story holds any number of
 // plans (none at first). A task is in at most one story and a sub-task is always in its parent's. A story's
 // status is set by people on the board; its rollup (tasks done, plans implemented) is derived and only shown.
 
@@ -210,24 +209,11 @@ func (s *Store) UpdateStory(who, via string, p StoryPatch) (st Story, err error)
 	return
 }
 
-// planLine describes a task's plan for a confirmation: KB-3 "title" (plan v2 approved, file …).
-func planLine(t Task) string {
-	l := fmt.Sprintf("%s %q (plan v%d %s", t.ID, t.Title, t.PlanVersion, t.PlanStatus)
-	if t.PlanPath != "" {
-		l += ", file " + t.PlanPath
-	}
-	return l + ")"
-}
-
-// DeleteStory deletes a story; its tasks stay and leave it. Every plan belongs to a story, so the plans of its tasks
-// go too, in the same write, but only the ones the caller confirmed: confirmed lists the ids of the planned tasks
-// the person was shown. If the story's planned tasks are not exactly those (none confirmed yet, or a plan came or
-// went since), nothing changes and the error lists them as they are now. Linked plan files stay in the repo, unlinked, without their story: line.
-// Agents (via other than "ui") may not delete a story that holds a human-only task.
-func (s *Store) DeleteStory(who, via, id string, confirmed []string) error {
-	var files []string // linked plan files, unlinked by the delete
-	err := s.write(who, via, func(tx *sql.Tx) (Event, error) {
-		files = nil // a retried write starts over
+// DeleteStory deletes a story and its comments; its tasks stay, with their plans, and leave it. Reconcile then
+// drops the story: line from their linked plan files. Agents (via other than "ui") may not delete a story that
+// holds a human-only task.
+func (s *Store) DeleteStory(who, via, id string) error {
+	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		st, err := getStory(tx, s.pid, id)
 		if err != nil {
 			return Event{}, err
@@ -236,71 +222,32 @@ func (s *Store) DeleteStory(who, via, id string, confirmed []string) error {
 		if err != nil {
 			return Event{}, err
 		}
-		var planned, ids, human []string
-		n := 0
+		var human []string
 		for _, t := range tasks {
-			if t.Story == id {
-				n++
-				if t.Human {
-					human = append(human, t.ID)
-				}
-				if t.Plan != "" {
-					planned, ids = append(planned, planLine(t)), append(ids, t.ID)
-				}
-				if t.PlanPath != "" {
-					files = append(files, t.PlanPath)
-				}
+			if t.Story == id && t.Human {
+				human = append(human, t.ID)
 			}
 		}
-		if via != "ui" && len(human) > 0 { // deleting the story changes them (and may remove their plans): not an agent's call
+		if via != "ui" && len(human) > 0 { // deleting the story changes them: not an agent's call
 			return Event{}, fmt.Errorf("story %s holds human-only task(s) %s, which agents don't change; ask the user to delete it on the board", id, strings.Join(human, ", "))
 		}
-		if !sameSet(ids, confirmed) {
-			return Event{}, fmt.Errorf("story %s has %d plan(s), which are deleted with it (the tasks stay; plan files stay in the repo, unlinked):\n- %s\nIf the user agrees, repeat with confirm=%s",
-				id, len(planned), strings.Join(planned, "\n- "), jsonStr(ids))
-		}
-		now := time.Now().UnixMilli()
-		if len(planned) > 0 { // as SetPlan's remove: plan_version stays, so a later plan continues the numbering
-			if _, err := tx.Exec(`UPDATE tasks SET plan='',plan_status='',plan_path='',plan_approved=0,plan_updated=0,updated=? WHERE project=? AND story=? AND plan<>''`, now, s.pid, id); err != nil {
-				return Event{}, err
-			}
-		}
-		if _, err := tx.Exec(`UPDATE tasks SET story='' WHERE project=? AND story=?`, s.pid, id); err != nil {
-			return Event{}, err
-		}
-		if _, err := tx.Exec(`DELETE FROM stories WHERE project=? AND id=?`, s.pid, id); err != nil {
-			return Event{}, err
-		}
-		res, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id=?`, s.pid, id)
+		res, err := tx.Exec(`UPDATE tasks SET story='' WHERE project=? AND story=?`, s.pid, id)
 		if err != nil {
 			return Event{}, err
 		}
-		detail := fmt.Sprintf("%s (%d task(s) unlinked", st.Title, n)
-		if len(planned) > 0 {
-			detail += fmt.Sprintf(", %d plan(s) removed", len(planned))
+		n, _ := res.RowsAffected()
+		if _, err := tx.Exec(`DELETE FROM stories WHERE project=? AND id=?`, s.pid, id); err != nil {
+			return Event{}, err
 		}
+		if res, err = tx.Exec(`DELETE FROM comments WHERE project=? AND task_id=?`, s.pid, id); err != nil {
+			return Event{}, err
+		}
+		detail := fmt.Sprintf("%s (%d task(s) unlinked", st.Title, n)
 		if c, _ := res.RowsAffected(); c > 0 {
 			detail += fmt.Sprintf(", %d comment(s) deleted", c)
 		}
 		return Event{Action: "deleted story", TaskID: id, Detail: detail + ")"}, nil
 	})
-	if err != nil || len(files) == 0 {
-		return err
-	}
-	// The files stay in the repo but no longer belong to a story: drop the story: line naming the deleted one.
-	if dir, _ := s.projectDir(s.db, s.pid); dir != "" {
-		for _, rel := range files {
-			if err := setPlanFileStory(dir, rel, ""); err != nil {
-				log.Printf("story %s: unlink %s: %v", id, rel, err)
-			}
-		}
-	}
-	return nil
-}
-
-// sameSet reports whether a and b hold the same strings, in any order.
-func sameSet(a, b []string) bool {
-	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
 // Rollup is a story's progress, derived from its tasks and their plans; it never changes the story's status.
@@ -340,114 +287,4 @@ func (r Rollup) String() string {
 		s += fmt.Sprintf(" · %d awaiting review", r.PlansAwaiting)
 	}
 	return s
-}
-
-// adoptPlans keeps "every plan has a story" true for plans written before stories, by older servers on a shared
-// board, or imported: a task with a plan and no story gets its parent's story, or else a new story titled after
-// its top-level task, given to that task and all its sub-tasks. Sub-tasks whose story differs from their parent's
-// get the parent's. A second run finds nothing to do. It records no event. Reports whether it changed anything.
-func (s *Store) adoptPlans(tx *sql.Tx) (bool, error) {
-	tasks, err := getTasks(tx, s.pid, nil)
-	if err != nil {
-		return false, err
-	}
-	byID := map[string]*Task{}
-	for i := range tasks {
-		byID[tasks[i].ID] = &tasks[i]
-	}
-	changed := false
-	setStory := func(t *Task, story string) error {
-		t.Story, changed = story, true
-		_, err := tx.Exec(`UPDATE tasks SET story=? WHERE project=? AND id=?`, story, s.pid, t.ID)
-		return err
-	}
-	var prefix string
-	for i := range tasks {
-		t := &tasks[i]
-		r := t
-		if p, ok := byID[t.Parent]; ok {
-			r = p
-		}
-		if t.Plan == "" || r.Story != "" {
-			continue
-		}
-		story := t.Story // a sub-task in a story under a parent that isn't: the parent joins it
-		if story == "" {
-			if prefix == "" {
-				st, err := getSettings(tx, s.pid)
-				if err != nil {
-					return false, err
-				}
-				prefix = st.Prefix
-			}
-			if story, err = s.nextID(tx, prefix); err != nil {
-				return false, err
-			}
-			now := time.Now().UnixMilli()
-			if err := insertStory(tx, s.pid, Story{ID: story, Title: r.Title, Status: storyOpen, Labels: []string{}, Created: now, Updated: now}); err != nil {
-				return false, err
-			}
-		}
-		if err := setStory(r, story); err != nil {
-			return false, err
-		}
-	}
-	for i := range tasks { // sub-tasks follow their parent (covers the stories above too)
-		if p, ok := byID[tasks[i].Parent]; ok && tasks[i].Story != p.Story {
-			if err := setStory(&tasks[i], p.Story); err != nil {
-				return false, err
-			}
-		}
-	}
-	return changed, nil
-}
-
-// needsAdopt is the cheap check reconcile runs before adoptPlans: a plan without a story, or a sub-task outside
-// its parent's story. A failed query says no: the next reconcile asks again.
-// ponytail: one indexed count per write; keep a dirty flag per project if writes ever get hot.
-func needsAdopt(q querier, pid string) bool {
-	var n int
-	err := q.QueryRow(`SELECT count(*) FROM tasks t WHERE t.project=? AND (t.plan<>'' AND t.story='' OR t.parent<>'' AND EXISTS
-		(SELECT 1 FROM tasks p WHERE p.project=t.project AND p.id=t.parent AND p.story<>t.story))`, pid).Scan(&n)
-	if err != nil {
-		log.Printf("stories (%s): %v", pid, err)
-	}
-	return n > 0
-}
-
-// adoptAll runs adoptPlans for each project in pids (every project when none are given) that needs it, and
-// returns the ones it changed. Callers hold d.mu, so it can't go through DB.write; like write it retries a
-// transaction another Postgres server won. A read-only server leaves it to the writer.
-func (d *DB) adoptAll(pids ...string) (changed []string) {
-	if d.writable() != nil {
-		return nil
-	}
-	if pids == nil {
-		ps, err := d.Projects()
-		if err != nil {
-			return nil
-		}
-		for _, p := range ps {
-			pids = append(pids, p.ID)
-		}
-	}
-	for _, pid := range pids {
-		if !needsAdopt(d.db, pid) {
-			continue
-		}
-		if err := retry(func() error { return d.adopt(pid) }); err != nil {
-			log.Printf("stories (%s): give plans a story: %v (retried on the next write)", pid, err)
-			continue
-		}
-		changed = append(changed, pid)
-	}
-	return changed
-}
-
-// adopt runs adoptPlans for one project in its own transaction.
-func (d *DB) adopt(pid string) error {
-	return d.inTx(pid, func(tx *sql.Tx) error {
-		_, err := (&Store{DB: d, pid: pid}).adoptPlans(tx)
-		return err
-	})
 }

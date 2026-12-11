@@ -142,12 +142,12 @@ func TestSupabaseMirror(t *testing.T) {
 	}
 	prune("re-enable prune")
 
-	// deleting a story with its plan, confirmed, removes the plan's row
-	if err := s.DeleteStory("me", "ui", otherStory.ID, []string{other.ID}); err != nil {
+	// deleting a story keeps its plans: their rows are sent again without the story
+	if err := s.DeleteStory("me", "ui", otherStory.ID); err != nil {
 		t.Fatal(err)
 	}
-	if r = next(); r.method != "DELETE" || r.path != `/rest/v1/kanban_plans?project=eq.`+s.pid+`&task_id=in.%28%22`+other.ID+`%22%29` {
-		t.Fatalf("deleting a story removes its plans' rows: %+v", r)
+	if r = next(); r.method != "POST" || json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != other.ID || rows[0].Story != "" {
+		t.Fatalf("deleting a story re-sends its plans' rows: %+v", r)
 	}
 }
 
@@ -241,7 +241,6 @@ func TestSupabaseMissingTable(t *testing.T) {
 	s.SaveSettings("me", st)
 	for i := range 3 {
 		task, _ := s.CreateTask("me", "ui", TaskInput{Title: fmt.Sprint("t", i)})
-		inStory(t, s, task.ID)
 		s.SetPlan("bot", "mcp", PlanInput{ID: task.ID, Body: ptr("# Plan")})
 	}
 	time.Sleep(300 * time.Millisecond)

@@ -143,13 +143,6 @@ func open(path, me string, sc *SyncConfig, readOnly bool) (*DB, error) {
 			return nil, fmt.Errorf("storage %s: %w", d.syncSt.Remote, err)
 		}
 	}
-	if !readOnly { // plans from before stories get one; after attach, when an object store has loaded the board
-		d.mu.Lock()
-		for _, pid := range d.adoptAll() {
-			d.reconcile(pid) // ticket and plan files, and the mirror, show the new stories now, not on the next write
-		}
-		d.mu.Unlock()
-	}
 	d.warnMixedStorage()
 	return d, nil
 }
@@ -218,7 +211,7 @@ func (d *DB) migrate() error {
 		{`SELECT plan_approved FROM tasks LIMIT 0`, []string{add("plan_approved", `INTEGER NOT NULL DEFAULT 0`)}},
 		// when the plan last changed (the task's own `updated` also moves on comments and column moves); existing plans start from it.
 		{`SELECT plan_updated FROM tasks LIMIT 0`, []string{add("plan_updated", `INTEGER NOT NULL DEFAULT 0`), `UPDATE tasks SET plan_updated=updated WHERE plan<>''`}},
-		// stories group tasks; a task's plan belongs to its story (adoptPlans gives existing plans one).
+		// the story a task is in (optional).
 		{`SELECT story FROM tasks LIMIT 0`, []string{add("story", `TEXT NOT NULL DEFAULT ''`)}},
 		// comments on a passage of a plan (quote anchor), replies and resolving; defaults leave old comments plain.
 		{`SELECT quote FROM comments LIMIT 0`, []string{cadd("quote", `TEXT NOT NULL DEFAULT ''`), cadd("prefix", `TEXT NOT NULL DEFAULT ''`),
@@ -690,7 +683,6 @@ func (d *DB) RemoveProject(id string) error {
 // logged, never returned: the write already succeeded. A plan's own edits are written to its file by SetPlan,
 // inside the transaction, where it can check the file didn't move on first.
 func (d *DB) reconcile(pid string) {
-	d.adoptAll(pid) // first: the files and the mirror below show the stories it gives
 	d.exportTickets(pid)
 	d.linkPlanFiles(pid)
 	d.mirror(pid)
@@ -724,7 +716,14 @@ func (d *DB) write(fn func(tx *sql.Tx) (string, Event, error)) error {
 		e   Event
 		err error
 	)
-	err = retry(func() (err error) { pid, e, err = d.writeTx(fn); return })
+	for attempt := 0; ; attempt++ {
+		pid, e, err = d.writeTx(fn)
+		if err == nil || !retryable(err) || attempt == 8 {
+			break
+		}
+		// Another server's transaction won the race: rerun ours on the new state.
+		time.Sleep(time.Duration(5+rand.IntN(20<<attempt)) * time.Millisecond)
+	}
 	if err != nil {
 		return err
 	}
@@ -739,32 +738,6 @@ func (d *DB) write(fn func(tx *sql.Tx) (string, Event, error)) error {
 }
 
 // begin starts a write transaction. On Postgres it first waits its turn behind other servers' writes.
-// retry runs fn, and again while another server's transaction won the race (up to 8 more times, with jittered
-// backoff), so it reruns on the new state.
-func retry(fn func() error) error {
-	for attempt := 0; ; attempt++ {
-		err := fn()
-		if err == nil || !retryable(err) || attempt == 8 {
-			return err
-		}
-		time.Sleep(time.Duration(5+rand.IntN(20<<attempt)) * time.Millisecond)
-	}
-}
-
-// inTx runs fn in its own transaction for project pid, committed through the adapter so an object store
-// uploads it too (d.db alone is only the in-memory copy there). Callers hold d.mu.
-func (d *DB) inTx(pid string, fn func(*sql.Tx) error) error {
-	tx, err := d.begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if err := fn(tx); err != nil {
-		return err
-	}
-	return d.commit(tx, pid)
-}
-
 func (d *DB) begin() (*sql.Tx, error) {
 	tx, err := d.db.Begin()
 	if err != nil {

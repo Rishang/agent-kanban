@@ -60,7 +60,7 @@ State{Version, Project, Rows map[table][]map[column]any}
 ```
 
 - A row-level JSON dump that keeps the original ids, ordered by key, so exports are byte-stable.
-- `StateVersion` is 2 since stories (`stories` rows, `tasks.story`). An older server refuses a newer document on import and opens an S3/folder board holding one read-only (`replica.go`); a version 1 document imports, and `adoptPlans` gives its plans a story in the same transaction.
+- `StateVersion` is 2 since stories (`stories` rows, `tasks.story`). An older server refuses a newer document on import and opens an S3/folder board holding one read-only (`replica.go`); a version 1 document imports, its tasks outside any story.
 - One document per project, plus one members document.
 - `ImportState` runs in one transaction: every delete first, then the inserts. It skips unknown columns with a one-time warning, so a newer export still loads.
 - An import merges members (other members stay), and moves comment and event ids past the target's when they clash (`reply_to` follows). `state migrate` refuses a project the target already has; `state import` replaces it.
@@ -280,7 +280,7 @@ Backups from any factory: `agent-kanban state export` writes canonical JSON.
 
 ## Stories (`stories.go`)
 
-A story groups tasks; a plan stays on its task and belongs to the task's story, so no plans table is needed.
+A story groups tasks; stories are optional, and a plan stays on its task (in its story, if any), so no plans table is needed.
 
 ```mermaid
 erDiagram
@@ -289,9 +289,8 @@ erDiagram
 ```
 
 - **Ids** come from the project's `seq:<project>` counter, shared with tasks, inside the write: serialised locally, queued on Postgres, single writer on S3, so two servers never hand out the same id.
-- **Invariants** the store enforces on every write path: a plan needs a story (`SetPlan`), a sub-task is in its parent's story (`CreateTask`, `UpdateTask` moves sub-tasks with the parent), a task with a plan can't leave its story. Only `via=ui` sets a story's status; the rollup (`StoryRollup`) is derived.
-- **Delete** (`DeleteStory(…, confirmed)`): `confirmed` is the set of planned task ids the person was shown. Inside the write, if the story's planned tasks are not exactly that set, it refuses and lists them as they are now, so a plan added after the list was shown is never deleted unseen. Otherwise one write clears those plans as `SetPlan`'s remove does, unlinks the tasks and deletes the row. Plan files stay; the mirror drops the rows on the next reconcile. The store refuses an agent's delete of a story holding a human-only task.
+- **Invariants** the store enforces on every write path: stories are optional, and a sub-task is in its parent's story (`CreateTask`, `UpdateTask` moves sub-tasks with the parent). Only `via=ui` sets a story's status; the rollup (`StoryRollup`) is derived.
+- **Delete** (`DeleteStory`): one write unlinks the tasks (their plans stay) and deletes the row and its comments; reconcile then drops the `story:` line from their plan files. The store refuses an agent's delete of a story holding a human-only task.
 - **Progress** is counted once, in `StoryRollup`: `Board` carries it per story (and `storyStatuses`), so the board and `list_stories` agree.
-- **Migration** (`adoptPlans`): every task with a plan and no story gets its top-level task's story, or a new one titled after it; sub-tasks follow their parent. It is idempotent and records no event. It runs when the board opens (after `attach`, so an object store has loaded; then `reconcile`, so files and mirror catch up at once), in `reconcile` behind the cheap `needsAdopt` check (plans an older server wrote), and inside `ImportState` and the board JSON `Import` (after its settings, so new stories take the imported prefix). Outside `DB.write` (the caller holds `d.mu`), `adoptAll` retries a Postgres conflict itself.
 - **Events** for a story carry its id in `Event.TaskID`: an event names one board item, and ids are unique across tasks and stories.
 - **Comments** (`comments.go`) work the same way: `comments.task_id` holds a task's or a story's id, so one table, one id sequence and one set of functions (`AddComment`, `ResolveComment`, `DeleteComment`) serve both; `findSubject` looks the id up to learn what a passage quotes (a task's plan, with its version, or a story's description) and whose `updated` moves. Loaders take the comments as a map (`commentsByItem`), so the board reads the table once for tasks and stories. Deleting a story deletes its comments. MCP shares the agent's view too: `get_plan` and `get_story` both end with `openPassages` (open passage threads, and to revise then reply). On the board, `<kb-passages>` (passage comments on any rendered text) and `<kb-thread>` (a comment list and box) are shared by the plan view, the story view and the task drawer.

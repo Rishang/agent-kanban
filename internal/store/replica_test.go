@@ -26,10 +26,7 @@ func TestStateRoundTrip(t *testing.T) {
 	c, _ := s.AddComment("me", "ui", CommentInput{ID: t1.ID, Text: "hi"})
 	s.AddComment("claude", "mcp", CommentInput{ID: t1.ID, Text: "reply", ReplyTo: c.ID})
 	plan := "# Plan\n\nstep"
-	inStory(t, s, t1.ID)
-	if _, err := s.SetPlan("claude", "mcp", PlanInput{ID: t1.ID, Body: &plan}); err != nil {
-		t.Fatal(err)
-	}
+	s.SetPlan("claude", "mcp", PlanInput{ID: t1.ID, Body: &plan})
 
 	docs, err := a.ExportState()
 	if err != nil {
@@ -57,7 +54,7 @@ func TestStateRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	sb, _ := b.Project(p.ID)
-	if n, _ := sb.CreateTask("me", "ui", TaskInput{Title: "two"}); n.ID != "KB-3" { // KB-2 is the story
+	if n, _ := sb.CreateTask("me", "ui", TaskInput{Title: "two"}); n.ID != "KB-2" {
 		t.Fatalf("task counter not carried over: new task is %s", n.ID)
 	}
 }

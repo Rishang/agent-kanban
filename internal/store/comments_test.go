@@ -18,7 +18,6 @@ func TestPlanComments(t *testing.T) {
 	p, _ := db.AddProject("C", "")
 	s, _ := db.Project(p.ID)
 	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "A"})
-	inStory(t, s, a.ID)
 	anchor := &Anchor{Quote: "  atomic   write:\n temp file ", Prefix: strings.Repeat("x", 100) + " before", Suffix: "after " + strings.Repeat("y", 100), Section: "Proposed approach", PlanVersion: 99}
 
 	if _, err := s.AddComment("me", "ui", CommentInput{ID: a.ID, Text: "why?", Anchor: anchor}); err == nil {
@@ -204,7 +203,7 @@ func TestStoryComments(t *testing.T) {
 		t.Fatalf("import: %+v", st2.Comments)
 	}
 
-	if err := s.DeleteStory("me", "ui", st.ID, nil); err != nil {
+	if err := s.DeleteStory("me", "ui", st.ID); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := s.CommentCounts(); n[st.ID] != 0 {

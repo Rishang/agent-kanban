@@ -41,8 +41,7 @@ type CommentToolInput struct {
 }
 
 type StoryDeleteInput struct {
-	ID      string   `json:"id" jsonschema:"story id"`
-	Confirm []string `json:"confirm,omitempty" jsonschema:"only after the user agreed: the task ids whose plans the first call (without confirm) listed"`
+	ID string `json:"id" jsonschema:"story id"`
 }
 
 type CheckInput struct {
@@ -407,7 +406,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			"A task that should not be done at all (duplicate, obsolete, won't fix) is closed with close_task and a reason, not finished.\n" +
 			"Tasks can have sub-tasks one level deep (parent on create_task/update_task). Work on the sub-tasks; a parent can't be finished while any is open.\n" +
 			"For non-trivial work, attach an implementation plan with set_plan before coding; a human approves it on the board, so build only once get_plan says approved.\n" +
-			"Every plan belongs to a story (a group of tasks): set_plan needs the task in one (create_task/update_task story=, list_stories, create_story).\n" +
+			"Stories (optional) group tasks: create_task/update_task story=, list_stories, create_story.\n" +
 			"Every result includes the task url; share it with the user. Columns and labels accept names in any case; ids accept 12 or KB-12. " +
 			"Tasks marked human-only are not yours: they are hidden from list_tasks and read-only. If a call returns permission denied, don't retry; tell the user.",
 	})
@@ -1167,7 +1166,6 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			"or an html-plan-report page (.plan/<task>.plan.html; shown as a page). Pass path to the file in the project (preferred) or body. A new or changed plan becomes a new version with status awaiting: " +
 			"a human reviews and approves it on the board; check get_plan before building. implemented needs exactly the approved version; " +
 			"when the build departs from it, send the deviation-log edit with status=implemented-deviations in the same call to keep the approval. " +
-			"The task must be in a story (every plan belongs to one; update_task story=). " +
 			"Front matter status: draft, awaiting or superseded is honoured. A plan whose mermaid diagrams won't render is refused with what to fix; " +
 			"style advice comes back with the saved version. Needs the edit permission."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in store.PlanInput) (*mcp.CallToolResult, any, error) {
@@ -1213,7 +1211,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return text("Deleted " + tid), nil, nil
 		})
 
-	// ---- stories: a story groups tasks, and every plan belongs to its task's story
+	// ---- stories: a story groups tasks (optional), and shows their plans
 
 	storyLine := func(st store.Story, tasks []store.Task, finished map[string]bool) string {
 		l := fmt.Sprintf("story %s [%s] %q · %s", st.ID, st.Status, st.Title, store.StoryRollup(tasks, finished))
@@ -1327,8 +1325,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete_story", Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true)},
-		Description: "Delete a story. Its tasks stay and leave it. Plans of its tasks are deleted with it: call without confirm first; if it has plans, nothing changes " +
-			"and the reply lists them. Show the list to the user and, only if they agree, repeat with confirm set to the task ids it gave. " +
+		Description: "Delete a story and its comments. Its tasks stay, with their plans, and leave it. " +
 			"Only when the user explicitly asks. Needs the delete permission."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in StoryDeleteInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
@@ -1339,10 +1336,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return nil, nil, err
 			}
 			sid := id(b, in.ID)
-			for i, c := range in.Confirm {
-				in.Confirm[i] = id(b, c)
-			}
-			if err := s.DeleteStory(agent, "mcp", sid, in.Confirm); err != nil {
+			if err := s.DeleteStory(agent, "mcp", sid); err != nil {
 				return nil, nil, err
 			}
 			return text("Deleted story " + sid), nil, nil

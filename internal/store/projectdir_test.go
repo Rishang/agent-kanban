@@ -53,7 +53,6 @@ func TestProjectAcrossMachines(t *testing.T) {
 	}
 	s, _ := b.Project(pb.ID)
 	task, _ := s.CreateTask("bob", "ui", TaskInput{Title: "Shared"})
-	inStory(t, s, task.ID)
 	body := "# Plan"
 	if _, err := s.SetPlan("bob", "mcp", PlanInput{ID: task.ID, Body: &body}); err != nil {
 		t.Fatal(err)

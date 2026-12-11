@@ -190,7 +190,6 @@ func TestTicketFileComments(t *testing.T) {
 	st.Storage = StorageFiles
 	s.SaveSettings("me", st)
 	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "A"})
-	inStory(t, s, a.ID)
 	body := "# A\n\n## Approach\n\nwrite through a temp file"
 	s.SetPlan("bot", "mcp", PlanInput{ID: a.ID, Body: &body})
 	c, _ := s.AddComment("me", "ui", CommentInput{ID: a.ID, Text: "why?", Anchor: &Anchor{Quote: "temp file", Section: "Approach"}})

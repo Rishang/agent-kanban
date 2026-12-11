@@ -924,13 +924,6 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 			story = ns
 		}
 		if story != t.Story {
-			if story == "" && t.Plan != "" {
-				return Event{}, fmt.Errorf("%s has a plan, and every plan belongs to a story; move it to another story, or remove the plan first", t.ID)
-			}
-			var kid string
-			if story == "" && tx.QueryRow(`SELECT id FROM tasks WHERE project=? AND parent=? AND plan<>'' LIMIT 1`, s.pid, t.ID).Scan(&kid) == nil {
-				return Event{}, fmt.Errorf("sub-task %s has a plan, and every plan belongs to a story; move %s to another story instead", kid, t.ID)
-			}
 			changed = append(changed, map[bool]string{true: "story → " + story, false: "removed from story " + t.Story}[story != ""])
 			t.Story = story
 		}
@@ -1389,11 +1382,6 @@ func (s *Store) Import(who string, b Board) error {
 		if b.Settings.Prefix == "" {
 			b.Settings.Prefix = "KB"
 		}
-		if err := putMeta(tx, "settings:"+s.pid, b.Settings); err != nil {
-			return Event{}, err
-		}
-		// After the settings: stories it makes for an export from before stories take the imported prefix.
-		_, err := s.adoptPlans(tx)
-		return Event{Action: "imported", Detail: fmt.Sprintf("%d tasks", len(b.Tasks))}, err
+		return Event{Action: "imported", Detail: fmt.Sprintf("%d tasks", len(b.Tasks))}, putMeta(tx, "settings:"+s.pid, b.Settings)
 	})
 }

@@ -196,8 +196,8 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 | `list_labels` | Labels with task counts |
 | `list_plans` | Every plan with its title and one-line description; search with `q` (BM25-ranked), `regex` or `status` |
 | `list_stories` / `get_story` | Stories with their status and progress (tasks done, plans implemented); one story with its tasks and their plans |
-| `create_story` / `update_story` / `delete_story` | Group tasks into a story; `delete_story` lists the plans that go with it, and removes them only when `confirm` names those tasks (and with the *delete* permission; never over a human-only task). A story's status is set by a human |
-| `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task (the task must be in a story), from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to`. An agent's plan is refused, with the list of fixes, when a mermaid diagram won't render (type, quoting, balanced quotes/braces, ER relations); style advice (direction, size, themes) comes back with the saved version |
+| `create_story` / `update_story` / `delete_story` | Group tasks into a story; `delete_story` unlinks its tasks; the tasks and their plans stay (needs the *delete* permission; refused over a human-only task). A story's status is set by a human |
+| `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task, from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to`. An agent's plan is refused, with the list of fixes, when a mermaid diagram won't render (type, quoting, balanced quotes/braces, ER relations); style advice (direction, size, themes) comes back with the saved version |
 | `create_task` / `create_tasks` | Create one task, or up to 50 with per-item errors; `parent` makes a sub-task, `story` puts it in a story |
 | `update_task` / `move_task` / `check_item` / `add_comment` | Lower-level edits |
 | `delete_task` | Off by default; enable in Settings → MCP & skill |
@@ -225,7 +225,7 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
   select any passage to comment on it. `get_plan` shows the agent the open comments, it answers with
   `add_comment reply_to`, and you resolve the thread. An edit based on an older version is refused instead of
   overwriting a newer one.
-- **Stories:** every plan belongs to a story, the story of its task. See [Stories](#stories).
+- **Stories:** a plan is in its task's story, when the task has one. See [Stories](#stories).
 - **Find:** the **Plans** rail on the board, and `list_plans` for agents (BM25 over title, description and body,
   `regex`, `status`).
 - **Diagrams:** `set_plan` lints an agent's mermaid: it refuses a diagram that won't render and returns style advice; [diagrams.md](skills/kanban-plan/diagrams.md)
@@ -233,12 +233,11 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
 
 ## Stories
 
-A **story** is a larger piece of work: it groups tasks, and with them their plans. A plan stays on its task and
-belongs to the task's story, so a story with three planned tasks has three plans; a new story starts empty.
+A **story** is a larger piece of work: it groups tasks, and with them their plans. Stories are optional: a task,
+and its plan, need not be in one. A story with three planned tasks has three plans; a new story starts empty.
 
 - **Rules:** a task is in at most one story, and a sub-task is always in its parent's (moving the parent moves
-  them). `set_plan` refuses a task outside a story, and a task with a plan can't leave its story, only move to
-  another.
+  them).
 - **Status and progress:** a story's status (`open`, `in-progress`, `done`, `closed`) is set by a person on the
   board. Its progress (tasks done, plans implemented, plans awaiting review) is derived and never changes the status.
 - **Board:** the **Stories** rail lists every story with its progress. Open one to edit its title and description,
@@ -246,12 +245,9 @@ belongs to the task's story, so a story with three planned tasks has three plans
 - **Comments:** a story takes comments like a task's plan: select text in its description to comment on that
   passage (threads, resolve, outdated when the text changes), or add a comment on the whole story. Agents read them
   with `get_story` and answer with `add_comment reply_to`; only a person resolves one. Deleting a story deletes its comments.
-- **Delete:** the tasks stay and leave the story. If any of them has a plan, the board (or `delete_story`) first
-  lists those plans: confirming deletes them in the same step. If a plan was added or removed since the list was
-  shown, nothing is deleted and the new list comes back. Linked plan files stay in the repo, unlinked, and lose their `story:` line.
+- **Delete:** the tasks stay, with their plans, and leave the story; plan files lose their `story:` line.
 - **Ids** come from the task counter (`KB-9`), so a story never shares a number with a task.
-- **Upgrading:** the first start of this version gives every existing plan a story, named after its task (a sub-task's
-  plan joins its parent's), on every backend; plans are unchanged. Board documents (`state export`, S3/folder) move to
+- **Upgrading:** existing tasks and plans start outside any story. Board documents (`state export`, S3/folder) move to
   version 2: older versions open such a board read-only and refuse to import it, so upgrade every machine together.
 
 **Where plans and tickets live** (Settings → Data → Storage, one choice per project for both):

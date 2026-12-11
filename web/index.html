@@ -830,7 +830,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <div class="row"><span class="hint" style="margin:0">Ctrl+Enter to send</span><button class="btn" @click="send">Comment</button></div></div>
   </div>
 </script>
-<!-- Stories (Vue): the board's third view. A story groups tasks; each task's plan belongs to its story. -->
+<!-- Stories (Vue): the board's third view. A story groups tasks, and shows their plans. -->
 <script type="text/x-template" id="tpl-stories">
   <div class="column plan-list">
     <div class="col-head">Stories <span class="count">{{ all.length }}</span></div>
@@ -846,7 +846,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <span v-if="x.comments.length">💬 {{ x.comments.length }}</span></div>
         <div v-if="roll(x).tasks" class="progress"><span :style="{ width: roll(x).tasksDone / roll(x).tasks * 100 + '%' }"></span></div>
       </article>
-      <p v-if="!all.length" class="ph" style="padding:0 4px">No stories{{ S.q ? ' match the filter' : ' yet. A story groups tasks, and every plan belongs to its task’s story' }}.</p>
+      <p v-if="!all.length" class="ph" style="padding:0 4px">No stories{{ S.q ? ' match the filter' : ' yet. A story groups tasks (and their plans)' }}.</p>
     </div></div>
   <div v-if="cur" class="column story-doc">
     <div class="col-head plan-head"><span class="pid">{{ cur.id }}</span><span class="pt">Story</span>
@@ -994,8 +994,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         </template>
         <template v-else>
           <p class="ph" style="margin:0 0 10px">No plan. Agents attach one with <code>set_plan</code>; you review and approve it here.</p>
-          <button class="btn ghost" :disabled="!t.story" :title="t.story ? '' : 'Every plan belongs to a story: pick this task’s Story first'" @click="editPlan">+ Add plan</button>
-          <span v-if="!t.story" class="hint" style="margin-left:8px">Pick a Story first: every plan belongs to one.</span>
+          <button class="btn ghost" @click="editPlan">+ Add plan</button>
         </template>
       </div>
 
@@ -1027,7 +1026,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <option value="">None (top-level)</option>
         <option v-for="x in parentOpts" :key="x.id" :value="x.id"><span class="sid">{{ x.id }}</span>{{ x.title }}</option></select></label>
       <label class="prop" :title="t.parent ? 'A sub-task is in its parent’s story' : ''"><span>Story</span><select :value="t.story || ''" :disabled="!!t.parent" @change="patch({ story: $event.target.value })"><button><selectedcontent></selectedcontent></button>
-        <option value="" :disabled="!!t.planStatus">{{ t.planStatus ? 'None (a task with a plan needs one)' : 'None' }}</option>
+        <option value="">None</option>
         <option v-for="x in S.B.stories" :key="x.id" :value="x.id"><span class="sid">{{ x.id }}</span>{{ x.title }}</option></select></label>
       <label class="prop"><span>Due date</span><input type="date" :value="t.due || ''" @change="patch({ due: $event.target.value })"></label>
       <div class="prop"><span>Link</span><div class="linkrow"><input type="url" :value="t.link || ''" placeholder="https://… PR, issue, doc"
@@ -2343,14 +2342,9 @@ const Stories = {
       if (v != null && v !== cur.value.description) update({ description: v });
     }
     async function remove() {
-      const x = cur.value, ts = tasksOf(x), planned = ts.filter(t => t.planStatus);
-      let msg = `Delete story ${x.id} “${x.title}”?` + (ts.length ? ` Its ${ts.length} task(s) stay on the board and leave the story.` : '');
-      if (planned.length) msg += `\n\nEvery plan belongs to a story, so these plans are deleted with it:\n` +
-        planned.map(t => `• ${t.id} ${t.title} (plan v${t.planVersion} ${t.planStatus})`).join('\n') +
-        (planned.some(t => t.planPath) ? `\n\nTheir files stay in the repo, unlinked:\n` + planned.filter(t => t.planPath).map(t => '• ' + t.planPath).join('\n') : '');
-      if (!confirm(msg + '\n\nThis cannot be undone.')) return;
-      // confirm names the plans shown here: if one was added or removed since, the server refuses and nothing is lost
-      const ok = await api('delete_story', { id: x.id, confirm: planned.map(t => t.id) }).then(() => true, () => false);
+      const x = cur.value, n = tasksOf(x).length;
+      if (!confirm(`Delete story ${x.id} “${x.title}” and its comments?` + (n ? ` Its ${n} task(s) stay on the board, with their plans, and leave the story.` : '') + '\n\nThis cannot be undone.')) return;
+      const ok = await api('delete_story', { id: x.id }).then(() => true, () => false);
       await load();
       if (ok) { S.storyId = null; setHash(S.proj, 'stories'); } // refused (the toast says why): stay on it, now up to date
     }

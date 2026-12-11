@@ -5,11 +5,10 @@ description: Create, read, list, update or delete stories on the agent-kanban bo
 
 # Stories on the kanban board
 
-A **story** is a larger piece of work on the board: it groups tasks, and every plan belongs to the story of its task. A story holds any number of tasks and plans, including none. Tasks still move through the columns; a story is not a card in them (the board has a separate Stories view).
+A **story** is a larger piece of work on the board: it groups tasks, and with them their plans. Stories are optional: a task, and its plan, need not be in one. A story holds any number of tasks and plans, including none. Tasks still move through the columns; a story is not a card in them (the board has a separate Stories view).
 
 Rules the board enforces:
 - A task is in at most one story. A **sub-task is always in its parent's story**: moving a parent moves its sub-tasks, and a sub-task can't be moved on its own.
-- **Every plan belongs to a story**: `set_plan` refuses a task that isn't in one, and a task with a plan can't leave its story (only move to another).
 - A story's **status** (`open`, `in-progress`, `done`, `closed`) is set by a human on the board. Never try to set it; its progress (tasks done, plans implemented) follows the tasks by itself.
 - Story ids share the task counter (`KB-9`), so `9` works too. Ask for "story KB-9" to be clear it isn't a task.
 
@@ -23,7 +22,7 @@ If your tools don't include `list_stories`, the server is older than stories: te
 | One story | `get_story id`: description, progress, its tasks with each plan's status and version (human-only tasks are hidden), and its comments with ids |
 | Create | `list_stories` first to avoid a duplicate, then `create_story title description? labels?` (needs the create permission). A new story is empty |
 | Put a task in a story | `update_task id story=<story id>` (moves its sub-tasks too), or `create_task … story=<id>` for a new task |
-| Take a task out | `update_task id story=""` (refused while the task or a sub-task has a plan) |
+| Take a task out | `update_task id story=""` (its sub-tasks leave too) |
 | Rename / edit | `update_story id title? description? labels?` (needs the edit permission) |
 | Comment | `add_comment id=<story id> text` (needs the comment permission); `reply_to=<#id>` answers a comment |
 | Delete | see below |
@@ -34,10 +33,7 @@ Stories take comments as tasks do. On the board, people select text in a story's
 
 ## Deleting a story
 
-Only when the user explicitly asks. The tasks stay on the board and leave the story, but **plans of its tasks are deleted with it** (the plan files in `.agent-kanban/plans/` stay in the repo, unlinked). The story's own comments are deleted too.
-1. Call `delete_story id` without `confirm`. If its tasks have plans, nothing changes and the reply lists them.
-2. Show that list to the user and ask whether to delete those plans too.
-3. Only if they agree, call `delete_story id confirm=[…]` with the task ids the reply gave. If a plan was added or removed in between, it is refused with the new list: show that and ask again. A story without plans is deleted by the first call.
+Only when the user explicitly asks: `delete_story id`. The tasks stay on the board, with their plans, and leave the story. The story's own comments are deleted.
 
 Deleting needs the delete permission, which is off by default. A story holding a human-only task is the user's to delete. If either refuses, tell the user they can delete the story on the board (Stories view, trash icon), or allow agents to in Settings → MCP & skill.
 

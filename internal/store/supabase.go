@@ -34,7 +34,7 @@ type planRow struct {
 	TaskID       string    `json:"task_id"`
 	ProjectName  string    `json:"project_name"`
 	Title        string    `json:"title"`
-	Story        string    `json:"story"` // the story the plan belongs to
+	Story        string    `json:"story"` // the plan's task's story; empty when it has none
 	Plan         string    `json:"plan"`
 	PlanFormat   string    `json:"plan_format"`
 	PlanStatus   string    `json:"plan_status"`

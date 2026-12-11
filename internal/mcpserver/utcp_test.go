@@ -172,7 +172,7 @@ func TestToken(t *testing.T) {
 	}
 }
 
-// The story tools end to end: stories are created and read over MCP, set_plan needs one, and agents can't set a
+// The story tools end to end: stories are created and read over MCP, and agents can't set a
 // story's status or (by default) delete one.
 func TestStoryTools(t *testing.T) {
 	ts, s := testBoard(t)
@@ -185,10 +185,6 @@ func TestStoryTools(t *testing.T) {
 	}
 	if code, out := call("create_task", `{"title":"index","story":"1"}`); code != 200 || !strings.Contains(out, "KB-2") {
 		t.Fatalf("create_task in a story = %d %s", code, out)
-	}
-	call("create_task", `{"title":"loose"}`)
-	if code, out := call("set_plan", `{"id":"3","body":"# p"}`); code != 400 || !strings.Contains(out, "not in a story") {
-		t.Errorf("set_plan without a story = %d %s", code, out)
 	}
 	if code, out := call("set_plan", `{"id":"2","body":"# p"}`); code != 200 || !strings.Contains(out, "v1 awaiting") {
 		t.Errorf("set_plan = %d %s", code, out)
@@ -224,7 +220,7 @@ func TestStoryTools(t *testing.T) {
 	if code, out := call("update_story", `{"id":"1","title":"Search v2"}`); code != 200 || !strings.Contains(out, "Search v2") {
 		t.Errorf("update_story = %d %s", code, out)
 	}
-	if code, out := call("delete_story", `{"id":"1","confirm":["KB-2"]}`); code != 400 || !strings.Contains(out, "permission denied") {
+	if code, out := call("delete_story", `{"id":"1"}`); code != 400 || !strings.Contains(out, "permission denied") {
 		t.Errorf("delete_story without the delete permission = %d %s", code, out)
 	}
 
@@ -241,18 +237,15 @@ func TestStoryTools(t *testing.T) {
 	if code, out := call("get_story", `{"id":"1"}`); code != 200 || strings.Contains(out, "KB-2 [") || !strings.Contains(out, "1 human-only task(s) hidden") {
 		t.Errorf("get_story with a human-only task = %d %s", code, out)
 	}
-	if code, out := call("delete_story", `{"id":"1","confirm":["KB-2"]}`); code != 400 || !strings.Contains(out, "human-only") {
+	if code, out := call("delete_story", `{"id":"1"}`); code != 400 || !strings.Contains(out, "human-only") {
 		t.Errorf("delete_story over a human-only task = %d %s", code, out)
 	}
 	human = false
 	s.UpdateTask("me", "ui", store.TaskPatch{ID: "KB-2", Human: &human})
-	if code, out := call("delete_story", `{"id":"1"}`); code != 400 || !strings.Contains(out, `confirm=["KB-2"]`) {
-		t.Errorf("delete_story unconfirmed = %d %s", code, out)
+	if code, out := call("delete_story", `{"id":"1"}`); code != 200 || !strings.Contains(out, "Deleted story KB-1") {
+		t.Errorf("delete_story = %d %s", code, out)
 	}
-	if code, out := call("delete_story", `{"id":"1","confirm":["2"]}`); code != 200 || !strings.Contains(out, "Deleted story KB-1") {
-		t.Errorf("delete_story confirmed = %d %s", code, out)
-	}
-	if t2, _ := s.Task("KB-2"); t2.Plan != "" || t2.Story != "" {
+	if t2, _ := s.Task("KB-2"); t2.Plan == "" || t2.Story != "" {
 		t.Errorf("task after delete_story: %+v", t2)
 	}
 }

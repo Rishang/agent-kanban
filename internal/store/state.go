@@ -156,13 +156,6 @@ func (d *DB) ImportState(docs []State) error {
 	if err := importDocs(tx, docs, nil, true); err != nil {
 		return err
 	}
-	for _, s := range docs { // documents from before stories (version 1): their plans get one
-		if s.Project != "" {
-			if _, err := (&Store{DB: d, pid: s.Project}).adoptPlans(tx); err != nil {
-				return err
-			}
-		}
-	}
 	if im, ok := d.sync.(importer); ok {
 		if err := im.imported(tx); err != nil {
 			return err

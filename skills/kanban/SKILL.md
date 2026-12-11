@@ -28,7 +28,7 @@ Close, don't finish, a task that shouldn't be done (duplicate, obsolete, out of 
 
 **Plans:** an implementation plan is a document attached to a task and approved by a human; it is not the `start_task` note and not a list of tasks. Use the `kanban-plan` skill to write one; if that skill is not installed, ask the user to run `npx skills add Rishang/agent-kanban`. Build only once `get_plan` says `approved`: a human approves plans on the board, never you.
 
-**Stories:** a story groups tasks, and every plan belongs to its task's story; `get_task` shows a task's story as `⊂KB-9`. When the user asks to create, show, edit or delete stories, use the `kanban-stories` skill.
+**Stories:** a story (optional) groups tasks and their plans; `get_task` shows a task's story as `⊂KB-9`. When the user asks to create, show, edit or delete stories, use the `kanban-stories` skill.
 
 **@mentions wake you:** a human can address you in a comment with `@<you>` (your agent name from the MCP URL) or `@agent`, any case. Such a comment reaches you as a line like `KB-12 #41 (project p) rishang: @claude please check`, or `… rishang on "quoted passage": …` when it is on a highlighted plan passage (change that passage). For each line, `get_task` it (`get_plan` for a passage comment; the id may be a story's, then `get_story`), do what comment #41 asks, and reply in its thread (`reply_to: 41`); ignore lines for tasks that aren't yours. How the lines arrive depends on your harness:
 - **pi, opencode:** by themselves, as a message starting "Board comment for you", when the agent-kanban extension is installed (`extensions/` in the agent-kanban repo). Nothing to start.
