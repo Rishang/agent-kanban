@@ -37,15 +37,10 @@ func renderStories(q querier, pid string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	in := map[string][]Task{}
-	for _, t := range tasks {
-		if t.Story != "" {
-			in[t.Story] = append(in[t.Story], t)
-		}
-	}
+	tasksByStory, tcols, done := ByStory(tasks), ticketCols(cols), Finished(cols)
 	want := map[string][]byte{}
 	for _, st := range stories {
-		b, err := renderYAML(storyFileOf(st, in[st.ID], ticketCols(cols), Finished(cols)))
+		b, err := renderYAML(storyFileOf(st, tasksByStory[st.ID], tcols, done))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", st.ID, err)
 		}
@@ -76,7 +71,7 @@ func renderTickets(q querier, pid string) (map[string][]byte, error) {
 		if finished[t.Column] {
 			continue
 		}
-		b, err := RenderTicket(ticketFileOf(t, tcols, subs[t.ID]))
+		b, err := renderYAML(ticketFileOf(t, tcols, subs[t.ID]))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", t.ID, err)
 		}

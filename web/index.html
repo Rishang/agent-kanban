@@ -495,6 +495,8 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .story-tasks .sub { padding: 6px 8px; font-size: 13px; }
 .story-tasks .sub.kid { margin-left: 20px; }
 .story-add { display: flex; gap: 8px; align-items: center; }
+.story-labels { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.story-labels select.inp { width: auto; padding: 2px 6px; font-size: 12px; }
 .story-add select { max-width: 320px; }
 .plan-sum { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin: 0 0 12px; }
 .plan-file { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
@@ -819,8 +821,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <div class="id"><span>{{ x.id }}</span><span>{{ x.status }}</span></div>
         <div class="title">{{ x.title }}</div>
         <div class="meta"><span>{{ roll(x).tasksDone }}/{{ roll(x).tasks }} tasks</span>
-          <span v-if="roll(x).plans">{{ roll(x).implemented }}/{{ roll(x).plans }} plans</span>
-          <span v-if="roll(x).awaiting" class="plan-badge" :style="{ '--plc': PLAN_COLOR.awaiting }">{{ roll(x).awaiting }} awaiting</span>
+          <span v-if="roll(x).plans">{{ roll(x).plansImplemented }}/{{ roll(x).plans }} plans</span>
+          <span v-if="roll(x).plansAwaiting" class="plan-badge" :style="{ '--plc': PLAN_COLOR.awaiting }">{{ roll(x).plansAwaiting }} awaiting</span>
           <span v-for="l in x.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}</span></div>
         <div v-if="roll(x).tasks" class="progress"><span :style="{ width: roll(x).tasksDone / roll(x).tasks * 100 + '%' }"></span></div>
       </article>
@@ -829,16 +831,20 @@ mark.pc.flash { animation: pcflash 1.4s; }
   <div v-if="cur" class="column story-doc">
     <div class="col-head plan-head"><span class="pid">{{ cur.id }}</span><span class="pt">Story</span>
       <select class="plan-st" :value="cur.status" title="Set by people; the progress below follows the tasks and plans" @change="update({ status: $event.target.value })">
-        <option v-for="st in STORY_STATUSES" :key="st" :value="st">{{ st }}</option></select>
+        <option v-for="st in S.B.storyStatuses" :key="st" :value="st">{{ st }}</option></select>
       <button class="icon-btn" title="Delete story" aria-label="Delete story" @click="remove"><icon name="trash" :size="15" /></button></div>
     <div class="story-body">
       <input class="story-title" :value="title.draft ?? cur.title" aria-label="Story title" @focus="title.start(cur.title)" @input="title.draft = $event.target.value"
         @keydown.enter="$event.target.blur()" @keydown.esc.stop="title.end(); $event.target.blur()" @blur="saveTitle">
       <textarea :value="desc.draft ?? cur.description" placeholder="What is this story for? (markdown)" @focus="desc.start(cur.description)" @input="desc.draft = $event.target.value; grow($event.target)"
         @keydown.esc.stop="desc.end(); $event.target.blur()" @blur="saveDesc"></textarea>
-      <div class="rollup"><span><b>{{ roll(cur).tasksDone }}/{{ roll(cur).tasks }}</b> tasks done</span><span><b>{{ roll(cur).implemented }}/{{ roll(cur).plans }}</b> plans implemented</span>
-        <span v-if="roll(cur).awaiting"><b>{{ roll(cur).awaiting }}</b> awaiting review</span>
-        <div class="rbar" :title="roll(cur).implemented + ' of ' + roll(cur).plans + ' plans implemented'"><span :style="{ width: (roll(cur).plans ? roll(cur).implemented / roll(cur).plans * 100 : 0) + '%' }"></span></div></div>
+      <div class="chips story-labels">
+        <span v-for="(l, i) in cur.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}<button :aria-label="'Remove ' + l" @click="update({ labels: without(cur.labels, i) })">×</button></span>
+        <select v-if="freeLabels.length" class="inp" aria-label="Add a label to this story" :value="''" @change="update({ labels: [...cur.labels, $event.target.value] }); $event.target.value = ''">
+          <option value="">+ label</option><option v-for="l in freeLabels" :key="l" :value="l">{{ l }}</option></select></div>
+      <div class="rollup"><span><b>{{ roll(cur).tasksDone }}/{{ roll(cur).tasks }}</b> tasks done</span><span><b>{{ roll(cur).plansImplemented }}/{{ roll(cur).plans }}</b> plans implemented</span>
+        <span v-if="roll(cur).plansAwaiting"><b>{{ roll(cur).plansAwaiting }}</b> awaiting review</span>
+        <div class="rbar" :title="roll(cur).plansImplemented + ' of ' + roll(cur).plans + ' plans implemented'"><span :style="{ width: (roll(cur).plans ? roll(cur).plansImplemented / roll(cur).plans * 100 : 0) + '%' }"></span></div></div>
       <div class="d-sec"><h4>Tasks and plans</h4>
         <div class="subs story-tasks">
           <div v-for="k in tasksOf(cur)" :key="k.id" class="sub" :class="{ fin: finished(k), kid: !!k.parent }" :data-open="k.id" :title="k.id + ' · ' + colName(k.column)">
@@ -1152,7 +1158,7 @@ if (!window.Vue || !window.marked || !window.DOMPurify) {
 }
 // ---------- State (from GET /api/board, refreshed on every SSE event) ----------
 // All UI state. S.B is the board from GET /api/board, replaced on every SSE event.
-const S = Vue.reactive({ B: { settings: { perms: {} }, columns: [], members: [], labels: [], priorities: [], tasks: [], stories: [], events: [], seen: {}, db: '' }, openId: null, view: 'board', planId: null, storyId: null, online: null, palOpen: false, projOpen: false, settingsOpen: false, sidePanel: true, saved: '', live: false, q: '', who: '', sort: 'updated', flashId: null,
+const S = Vue.reactive({ B: { settings: { perms: {} }, columns: [], members: [], labels: [], priorities: [], tasks: [], stories: [], storyStatuses: [], events: [], seen: {}, db: '' }, openId: null, view: 'board', planId: null, storyId: null, online: null, palOpen: false, projOpen: false, settingsOpen: false, sidePanel: true, saved: '', live: false, q: '', who: '', sort: 'updated', flashId: null,
   projects: [], proj: null });
 const members = Vue.computed(() => Object.fromEntries(S.B.members.map(m => [m.name, m])));
 const labels = Vue.computed(() => Object.fromEntries(S.B.labels.map(l => [l.name, l.color])));
@@ -1161,7 +1167,6 @@ const PRIO = { urgent: 0, high: 1, medium: 2, low: 3 };
 // Plan lifecycle, as the store's PlanStatuses; agents can't set approved.
 const PLAN_COLOR = { draft: 'var(--muted)', awaiting: 'var(--p-high)', approved: 'var(--ok)', implemented: 'var(--ok)', 'implemented-deviations': 'var(--plan-dev)', superseded: 'var(--muted)' };
 // A story's status is set by people (the store's StoryStatuses); its progress is derived from its tasks and plans.
-const STORY_STATUSES = ['open', 'in-progress', 'done', 'closed'];
 const storyById = id => S.B.stories?.find(x => x.id === id);
 const PRIO_COLOR = { urgent: 'var(--p-urgent)', high: 'var(--p-high)', medium: 'var(--p-med)', low: 'var(--p-low)' };
 // One family (Tailwind 500s): equal weight, readable as text on dark and as button fill with white text.
@@ -1333,7 +1338,7 @@ const CommentBubble = {
 const setMd = (el, b) => { if (el._md !== b.value) { el._md = b.value; renderMd(el, b.value); } };
 const vMd = { mounted: setMd, updated: setMd };
 const shared = { install(app) {
-  Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, STORY_STATUSES, storyById, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
+  Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, storyById, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
   app.config.compilerOptions.isCustomElement = tag => tag === 'selectedcontent'; // native element of the customizable select
   app.component('avatar', Avatar).component('icon', Icon).component('comment', CommentBubble).directive('md', vMd);
 } };
@@ -1724,11 +1729,19 @@ function htmlPlan(page) {
   return DOMPurify.sanitize((defs ? defs.outerHTML : '') + main.innerHTML, { USE_PROFILES: { html: true, svg: true, svgFilters: true } });
 }
 
-// Plans is the board's second view: #project/plans, #project/plans/KB-12.
-function openPlan(id = S.planId) { closeTask(); closeSettings(); S.view = 'plans'; S.planId = id || null; setHash(S.proj, 'plans', ...(id ? [id] : [])); }
-// Stories is the third view: #project/stories, #project/stories/KB-9.
-function openStory(id = S.storyId) { closeTask(); closeSettings(); S.view = 'stories'; S.storyId = id || null; setHash(S.proj, 'stories', ...(id ? [id] : [])); }
-function showBoard() { closeTask(); closeSettings(); S.view = 'board'; S.planId = null; setHash(S.proj); }
+// The views besides the board, each with the item it has open: #project/plans/KB-12, #project/stories/KB-9.
+const VIEW_SEL = { plans: 'planId', stories: 'storyId' };
+// setView shows view with item id open; the board clears every view's open item.
+function setView(view, id) {
+  S.view = view;
+  if (VIEW_SEL[view]) S[VIEW_SEL[view]] = id || null;
+  else for (const k of Object.values(VIEW_SEL)) S[k] = null;
+}
+function viewHash() { const k = VIEW_SEL[S.view]; return k ? [S.view, ...(S[k] ? [S[k]] : [])] : []; }
+function showView(view, id) { closeTask(); closeSettings(); setView(view, id); setHash(S.proj, ...viewHash()); }
+function openPlan(id = S.planId) { showView('plans', id); }
+function openStory(id = S.storyId) { showView('stories', id); }
+function showBoard() { showView('board'); }
 
 // ---------- Drawer (task details, autosave) ----------
 function openTask(id) {
@@ -1738,9 +1751,7 @@ function openTask(id) {
 function closeTask() {
   if (!S.openId) return;
   flush('title'); flush('desc'); S.openId = null;
-  if (S.view === 'plans') setHash(S.proj, 'plans', ...(S.planId ? [S.planId] : []));
-  else if (S.view === 'stories') setHash(S.proj, 'stories', ...(S.storyId ? [S.storyId] : []));
-  else setHash(S.proj);
+  setHash(S.proj, ...viewHash());
 }
 // URLs: http://host/#project opens a board, #project/KB-12 a task, #project/KB-12/plan its plan; back/forward work.
 async function route() {
@@ -1749,9 +1760,8 @@ async function route() {
     if (!S.projects.some(p => p.id === pid)) return toast(`Project ${pid} not found`);
     await switchProject(pid, true);
   }
-  if (id === 'plans') { S.openId = null; S.view = 'plans'; S.planId = sub || null; return; }
-  if (id === 'stories') { S.openId = null; S.view = 'stories'; S.storyId = sub || null; return; }
-  if (!id) { S.view = 'board'; S.planId = null; return closeTask(); }
+  if (VIEW_SEL[id]) { S.openId = null; return setView(id, sub); }
+  if (!id) { setView('board'); return closeTask(); }
   if (id === S.openId) return;
   if (byId(id)) openTask(id); else toast(`Task ${id} not found`);
 }
@@ -2179,11 +2189,9 @@ const Stories = {
     const cur = Vue.computed(() => all.value.find(x => x.id === S.storyId) || all.value[0] || null);
     // A story's tasks: top-level ones in board order, each followed by its sub-tasks.
     const tasksOf = x => S.B.tasks.filter(t => t.story === x.id && isTop(t)).flatMap(t => [t, ...subsOf(t.id).filter(k => k.story === x.id)]);
-    const roll = x => {
-      const ts = S.B.tasks.filter(t => t.story === x.id), ps = ts.filter(t => t.planStatus);
-      return { tasks: ts.length, tasksDone: ts.filter(finished).length, plans: ps.length,
-        implemented: ps.filter(t => t.planStatus.startsWith('implemented')).length, awaiting: ps.filter(t => t.planStatus === 'awaiting').length };
-    };
+    // Progress is counted by the server (StoryRollup), so the board and the agents' list_stories agree.
+    const roll = x => x.progress || { tasks: 0, tasksDone: 0, plans: 0, plansImplemented: 0, plansAwaiting: 0 };
+    const freeLabels = Vue.computed(() => cur.value ? S.B.labels.map(l => l.name).filter(l => !cur.value.labels.includes(l)) : []);
     const newTitle = Vue.ref(''), pick = Vue.ref(''), title = draft(), desc = draft();
     Vue.watch(() => cur.value?.id, () => { title.end(); desc.end(); pick.value = ''; });
     // Top-level tasks not in this story; picking one in another story moves it (and its sub-tasks).
@@ -2216,10 +2224,12 @@ const Stories = {
         planned.map(t => `• ${t.id} ${t.title} (plan v${t.planVersion} ${t.planStatus})`).join('\n') +
         (planned.some(t => t.planPath) ? `\n\nTheir files stay in the repo, unlinked:\n` + planned.filter(t => t.planPath).map(t => '• ' + t.planPath).join('\n') : '');
       if (!confirm(msg + '\n\nThis cannot be undone.')) return;
-      await save('delete_story', { id: x.id, confirm: planned.length > 0 });
-      S.storyId = null; setHash(S.proj, 'stories');
+      // confirm names the plans shown here: if one was added or removed since, the server refuses and nothing is lost
+      const ok = await api('delete_story', { id: x.id, confirm: planned.map(t => t.id) }).then(() => true, () => false);
+      await load();
+      if (ok) { S.storyId = null; setHash(S.proj, 'stories'); } // refused (the toast says why): stay on it, now up to date
     }
-    return { all, cur, tasksOf, roll, newTitle, pick, title, desc, free, add, update, saveTitle, saveDesc, link, remove, grow };
+    return { all, cur, tasksOf, roll, freeLabels, newTitle, pick, title, desc, free, add, update, saveTitle, saveDesc, link, remove, grow };
   },
 };
 

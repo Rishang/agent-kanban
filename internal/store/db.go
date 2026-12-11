@@ -145,7 +145,9 @@ func open(path, me string, sc *SyncConfig, readOnly bool) (*DB, error) {
 	}
 	if !readOnly { // plans from before stories get one; after attach, when an object store has loaded the board
 		d.mu.Lock()
-		d.adoptAll()
+		for _, pid := range d.adoptAll() {
+			d.reconcile(pid) // ticket and plan files, and the mirror, show the new stories now, not on the next write
+		}
 		d.mu.Unlock()
 	}
 	d.warnMixedStorage()
@@ -722,14 +724,7 @@ func (d *DB) write(fn func(tx *sql.Tx) (string, Event, error)) error {
 		e   Event
 		err error
 	)
-	for attempt := 0; ; attempt++ {
-		pid, e, err = d.writeTx(fn)
-		if err == nil || !retryable(err) || attempt == 8 {
-			break
-		}
-		// Another server's transaction won the race: rerun ours on the new state.
-		time.Sleep(time.Duration(5+rand.IntN(20<<attempt)) * time.Millisecond)
-	}
+	err = retry(func() (err error) { pid, e, err = d.writeTx(fn); return })
 	if err != nil {
 		return err
 	}
@@ -744,6 +739,32 @@ func (d *DB) write(fn func(tx *sql.Tx) (string, Event, error)) error {
 }
 
 // begin starts a write transaction. On Postgres it first waits its turn behind other servers' writes.
+// retry runs fn, and again while another server's transaction won the race (up to 8 more times, with jittered
+// backoff), so it reruns on the new state.
+func retry(fn func() error) error {
+	for attempt := 0; ; attempt++ {
+		err := fn()
+		if err == nil || !retryable(err) || attempt == 8 {
+			return err
+		}
+		time.Sleep(time.Duration(5+rand.IntN(20<<attempt)) * time.Millisecond)
+	}
+}
+
+// inTx runs fn in its own transaction for project pid, committed through the adapter so an object store
+// uploads it too (d.db alone is only the in-memory copy there). Callers hold d.mu.
+func (d *DB) inTx(pid string, fn func(*sql.Tx) error) error {
+	tx, err := d.begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return d.commit(tx, pid)
+}
+
 func (d *DB) begin() (*sql.Tx, error) {
 	tx, err := d.db.Begin()
 	if err != nil {

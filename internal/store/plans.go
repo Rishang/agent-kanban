@@ -300,6 +300,8 @@ func (d *DB) linkPlanFiles(pid string) {
 		if t.Plan == "" || IsHTMLPlan(t.Plan) {
 			continue
 		}
+		// ponytail: reads every linked plan file on each write to catch a story move or a hand edit; track the
+		// story each file was written with if plan counts get large.
 		if t.PlanPath != "" { // linked: its front matter shows the task's story (it may have moved)
 			if err := setPlanFileStory(dir, t.PlanPath, t.Story); err != nil {
 				log.Printf("plan file %s: %v", t.PlanPath, err)
@@ -322,16 +324,10 @@ func (d *DB) linkPlanFiles(pid string) {
 	}
 }
 
-// link records a plan file on its task in its own transaction, committed through the adapter so an object
-// store uploads it too (d.db alone is only the in-memory copy there). Callers hold d.mu.
+// link records a plan file on its task in its own transaction. Callers hold d.mu.
 func (d *DB) link(pid, id, rel string) error {
-	tx, err := d.begin()
-	if err != nil {
+	return d.inTx(pid, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE tasks SET plan_path=? WHERE project=? AND id=?`, rel, pid, id)
 		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE tasks SET plan_path=? WHERE project=? AND id=?`, rel, pid, id); err != nil {
-		return err
-	}
-	return d.commit(tx, pid)
+	})
 }

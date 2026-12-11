@@ -19,8 +19,8 @@ var Priorities = []string{"urgent", "high", "medium", "low"}
 
 // Perms an agent may be granted; keys match Settings.Perms.
 var PermNames = map[string]string{
-	"create": "create tasks", "edit": "edit tasks", "move": "move tasks between columns",
-	"finish": "move tasks to the done column", "close": "close tasks (won't do)", "comment": "comment", "delete": "delete tasks",
+	"create": "create tasks and stories", "edit": "edit tasks and stories", "move": "move tasks between columns",
+	"finish": "move tasks to the done column", "close": "close tasks (won't do)", "comment": "comment", "delete": "delete tasks and stories",
 }
 
 type Settings struct {
@@ -242,19 +242,20 @@ type Event struct {
 }
 
 type Board struct {
-	Project    Project          `json:"project"`
-	Settings   Settings         `json:"settings"`
-	Columns    []Column         `json:"columns"`
-	Members    []Member         `json:"members"`
-	Labels     []Label          `json:"labels"`
-	Priorities []string         `json:"priorities"`
-	Stories    []Story          `json:"stories"`
-	Tasks      []Task           `json:"tasks"`
-	Events     []Event          `json:"events"`
-	Seen       map[string]int64 `json:"seen"` // agent -> last MCP call (unix ms)
-	DB         string           `json:"db"`
-	Sync       *SyncStatus      `json:"sync,omitempty"`
-	Supabase   string           `json:"supabase,omitempty"` // what the Supabase mirror still needs ("" when it is set up)
+	Project       Project          `json:"project"`
+	Settings      Settings         `json:"settings"`
+	Columns       []Column         `json:"columns"`
+	Members       []Member         `json:"members"`
+	Labels        []Label          `json:"labels"`
+	Priorities    []string         `json:"priorities"`
+	StoryStatuses []string         `json:"storyStatuses"`
+	Stories       []Story          `json:"stories"`
+	Tasks         []Task           `json:"tasks"`
+	Events        []Event          `json:"events"`
+	Seen          map[string]int64 `json:"seen"` // agent -> last MCP call (unix ms)
+	DB            string           `json:"db"`
+	Sync          *SyncStatus      `json:"sync,omitempty"`
+	Supabase      string           `json:"supabase,omitempty"` // what the Supabase mirror still needs ("" when it is set up)
 }
 
 // Inputs shared by the web API and MCP tools.
@@ -523,7 +524,7 @@ func (s *Store) board(full bool) (Board, error) {
 	if b.Members, err = getMembers(s.db); err != nil {
 		return b, err
 	}
-	b.Priorities, b.DB = Priorities, s.path
+	b.Priorities, b.StoryStatuses, b.DB = Priorities, StoryStatuses, s.path
 	if !full {
 		ts, err := taskLabels(s.db, s.pid)
 		if err != nil {
@@ -538,6 +539,11 @@ func (s *Store) board(full bool) (Board, error) {
 	}
 	if b.Stories, err = getStories(s.db, s.pid); err != nil {
 		return b, err
+	}
+	grouped, fin := ByStory(b.Tasks), Finished(b.Columns)
+	for i := range b.Stories {
+		r := StoryRollup(grouped[b.Stories[i].ID], fin)
+		b.Stories[i].Progress = &r
 	}
 	if b.Labels, err = getLabels(s.db, s.pid, b.Tasks); err != nil {
 		return b, err
@@ -1394,24 +1400,38 @@ func (s *Store) JoinAgent(name string) error {
 	return err
 }
 
-// rewriteLabels applies fn to every task's label list in this project.
+// rewriteLabels applies fn to every task's and story's label list in this project.
 func (s *Store) rewriteLabels(tx *sql.Tx, fn func([]string) []string) error {
 	tasks, err := taskLabels(tx, s.pid)
 	if err != nil {
 		return err
 	}
+	stories, err := getStories(tx, s.pid)
+	if err != nil {
+		return err
+	}
+	set := func(table, id string, old []string) error {
+		nl := fn(slices.Clone(old))
+		if slices.Equal(nl, old) {
+			return nil
+		}
+		_, err := tx.Exec(`UPDATE `+table+` SET labels=? WHERE project=? AND id=?`, jsonStr(nl), s.pid, id)
+		return err
+	}
 	for _, t := range tasks {
-		nl := fn(slices.Clone(t.Labels))
-		if !slices.Equal(nl, t.Labels) {
-			if _, err := tx.Exec(`UPDATE tasks SET labels=? WHERE project=? AND id=?`, jsonStr(nl), s.pid, t.ID); err != nil {
-				return err
-			}
+		if err := set("tasks", t.ID, t.Labels); err != nil {
+			return err
+		}
+	}
+	for _, st := range stories {
+		if err := set("stories", st.ID, st.Labels); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// SaveLabels replaces the label list (names + colors); removed labels are stripped from tasks.
+// SaveLabels replaces the label list (names + colors); removed labels are stripped from tasks and stories.
 func (s *Store) SaveLabels(who string, ls []Label) error {
 	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
 		keep := map[string]bool{}
@@ -1524,7 +1544,7 @@ func (s *Store) Import(who string, b Board) error {
 				st.Labels = []string{}
 			}
 			if checkStoryStatus(st.Status) != nil {
-				st.Status = StoryStatuses[0]
+				st.Status = storyOpen
 			}
 			if err := insertStory(tx, s.pid, st); err != nil {
 				return Event{}, fmt.Errorf("story %s: %w", st.ID, err)
@@ -1559,13 +1579,15 @@ func (s *Store) Import(who string, b Board) error {
 		if err := putMeta(tx, "seq:"+s.pid, maxSeq); err != nil {
 			return Event{}, err
 		}
-		if _, err := s.adoptPlans(tx); err != nil { // an export from before stories: its plans get one
-			return Event{}, err
-		}
 		b.Settings.Me, b.Settings.Board = "", ""
 		if b.Settings.Prefix == "" {
 			b.Settings.Prefix = "KB"
 		}
-		return Event{Action: "imported", Detail: fmt.Sprintf("%d tasks", len(b.Tasks))}, putMeta(tx, "settings:"+s.pid, b.Settings)
+		if err := putMeta(tx, "settings:"+s.pid, b.Settings); err != nil {
+			return Event{}, err
+		}
+		// After the settings: stories it makes for an export from before stories take the imported prefix.
+		_, err := s.adoptPlans(tx)
+		return Event{Action: "imported", Detail: fmt.Sprintf("%d tasks", len(b.Tasks))}, err
 	})
 }

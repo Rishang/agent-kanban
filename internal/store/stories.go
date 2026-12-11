@@ -16,7 +16,10 @@ import (
 // status is set by people on the board; its rollup (tasks done, plans implemented) is derived and only shown.
 
 // StoryStatuses is the status a human gives a story on the board.
-var StoryStatuses = []string{"open", "in-progress", "done", "closed"}
+var StoryStatuses = []string{storyOpen, "in-progress", "done", "closed"}
+
+// storyOpen is a new story's status.
+const storyOpen = "open"
 
 type Story struct {
 	ID          string   `json:"id"`
@@ -26,6 +29,7 @@ type Story struct {
 	Labels      []string `json:"labels"`
 	Created     int64    `json:"created"`
 	Updated     int64    `json:"updated"`
+	Progress    *Rollup  `json:"progress,omitempty"` // Board only: derived from its tasks, so the UI needn't count again
 }
 
 type StoryInput struct {
@@ -38,7 +42,7 @@ type StoryPatch struct {
 	ID          string    `json:"id" jsonschema:"story id, e.g. KB-9"`
 	Title       *string   `json:"title,omitempty" jsonschema:"short story title"`
 	Description *string   `json:"description,omitempty" jsonschema:"markdown (replaces the old one)"`
-	Status      *string   `json:"status,omitempty"` // board only: people set a story's status
+	Status      *string   `json:"status,omitempty" jsonschema:"not for agents: a human sets a story's status on the board"`
 	Labels      *[]string `json:"labels,omitempty" jsonschema:"full label list (replaces the old one)"`
 }
 
@@ -104,7 +108,18 @@ func (s *Store) Story(id string) (Story, error) { return getStory(s.db, s.pid, i
 // StoryTasks is the story's tasks in board order, sub-tasks included.
 func (s *Store) StoryTasks(id string) ([]Task, error) {
 	ts, err := getTasks(s.db, s.pid, false)
-	return slices.DeleteFunc(ts, func(t Task) bool { return t.Story != id }), err
+	return ByStory(ts)[id], err
+}
+
+// ByStory groups tasks by their story, keeping their order; tasks without one are left out.
+func ByStory(tasks []Task) map[string][]Task {
+	m := map[string][]Task{}
+	for _, t := range tasks {
+		if t.Story != "" {
+			m[t.Story] = append(m[t.Story], t)
+		}
+	}
+	return m
 }
 
 // CreateStory adds an empty story. Its id comes from the project's counter, shared with tasks.
@@ -130,7 +145,7 @@ func (s *Store) CreateStory(who, via string, in StoryInput) (st Story, err error
 			return Event{}, err
 		}
 		now := time.Now().UnixMilli()
-		st = Story{ID: id, Title: in.Title, Description: in.Description, Status: StoryStatuses[0], Labels: in.Labels, Created: now, Updated: now}
+		st = Story{ID: id, Title: in.Title, Description: in.Description, Status: storyOpen, Labels: in.Labels, Created: now, Updated: now}
 		return Event{Action: "created story", TaskID: st.ID, Detail: st.Title}, insertStory(tx, s.pid, st)
 	})
 	return
@@ -197,11 +212,15 @@ func planLine(t Task) string {
 	return l + ")"
 }
 
-// DeleteStory deletes a story; its tasks stay and leave it. When any of them has a plan, nothing happens
-// unless confirm is set (the error lists those plans): then, in the same write, the plans are removed too,
-// since every plan belongs to a story. Linked plan files stay in the repo, unlinked, as when a plan is removed.
-func (s *Store) DeleteStory(who, via, id string, confirm bool) error {
-	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
+// DeleteStory deletes a story; its tasks stay and leave it. Every plan belongs to a story, so the plans of its tasks
+// go too, in the same write, but only the ones the caller confirmed: confirmed lists the ids of the planned tasks
+// the person was shown. If the story's planned tasks are not exactly those (none confirmed yet, or a plan came or
+// went since), nothing changes and the error lists them as they are now. Linked plan files stay in the repo, unlinked, without their story: line.
+// Agents (via other than "ui") may not delete a story that holds a human-only task.
+func (s *Store) DeleteStory(who, via, id string, confirmed []string) error {
+	var files []string // linked plan files, unlinked by the delete
+	err := s.write(who, via, func(tx *sql.Tx) (Event, error) {
+		files = nil // a retried write starts over
 		st, err := getStory(tx, s.pid, id)
 		if err != nil {
 			return Event{}, err
@@ -210,19 +229,28 @@ func (s *Store) DeleteStory(who, via, id string, confirm bool) error {
 		if err != nil {
 			return Event{}, err
 		}
-		var planned []string
+		var planned, ids, human []string
 		n := 0
 		for _, t := range tasks {
 			if t.Story == id {
 				n++
+				if t.Human {
+					human = append(human, t.ID)
+				}
 				if t.Plan != "" {
-					planned = append(planned, planLine(t))
+					planned, ids = append(planned, planLine(t)), append(ids, t.ID)
+				}
+				if t.PlanPath != "" {
+					files = append(files, t.PlanPath)
 				}
 			}
 		}
-		if len(planned) > 0 && !confirm {
-			return Event{}, fmt.Errorf("story %s has %d plan(s), which are deleted with it (the tasks stay; plan files stay in the repo, unlinked):\n- %s\nConfirm to delete them",
-				id, len(planned), strings.Join(planned, "\n- "))
+		if via != "ui" && len(human) > 0 { // deleting the story changes them (and may remove their plans): not an agent's call
+			return Event{}, fmt.Errorf("story %s holds human-only task(s) %s, which agents don't change; ask the user to delete it on the board", id, strings.Join(human, ", "))
+		}
+		if !sameSet(ids, confirmed) {
+			return Event{}, fmt.Errorf("story %s has %d plan(s), which are deleted with it (the tasks stay; plan files stay in the repo, unlinked):\n- %s\nIf the user agrees, repeat with confirm=%s",
+				id, len(planned), strings.Join(planned, "\n- "), jsonStr(ids))
 		}
 		now := time.Now().UnixMilli()
 		if len(planned) > 0 { // as SetPlan's remove: plan_version stays, so a later plan continues the numbering
@@ -242,11 +270,32 @@ func (s *Store) DeleteStory(who, via, id string, confirm bool) error {
 		}
 		return Event{Action: "deleted story", TaskID: id, Detail: detail + ")"}, nil
 	})
+	if err != nil || len(files) == 0 {
+		return err
+	}
+	// The files stay in the repo but no longer belong to a story: drop the story: line naming the deleted one.
+	if dir, _ := s.projectDir(s.db, s.pid); dir != "" {
+		for _, rel := range files {
+			if err := setPlanFileStory(dir, rel, ""); err != nil {
+				log.Printf("story %s: unlink %s: %v", id, rel, err)
+			}
+		}
+	}
+	return nil
+}
+
+// sameSet reports whether a and b hold the same strings, in any order.
+func sameSet(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 
 // Rollup is a story's progress, derived from its tasks and their plans; it never changes the story's status.
 type Rollup struct {
-	Tasks, TasksDone, Plans, PlansImplemented, PlansAwaiting int
+	Tasks            int `json:"tasks"`
+	TasksDone        int `json:"tasksDone"`
+	Plans            int `json:"plans"`
+	PlansImplemented int `json:"plansImplemented"`
+	PlansAwaiting    int `json:"plansAwaiting"`
 }
 
 // StoryRollup counts the story's tasks (sub-tasks included) and plans. finished is Finished(columns).
@@ -257,7 +306,7 @@ func StoryRollup(tasks []Task, finished map[string]bool) Rollup {
 		if finished[t.Column] {
 			r.TasksDone++
 		}
-		if t.Plan == "" && t.PlanStatus == "" {
+		if t.PlanStatus == "" { // every plan has a status; the board blanks an html plan's body
 			continue
 		}
 		r.Plans++
@@ -292,77 +341,77 @@ func (s *Store) adoptPlans(tx *sql.Tx) (bool, error) {
 	for i := range tasks {
 		byID[tasks[i].ID] = &tasks[i]
 	}
-	root := func(t *Task) *Task {
-		if p, ok := byID[t.Parent]; ok {
-			return p
-		}
-		return t
+	changed := false
+	setStory := func(t *Task, story string) error {
+		t.Story, changed = story, true
+		_, err := tx.Exec(`UPDATE tasks SET story=? WHERE project=? AND id=?`, story, s.pid, t.ID)
+		return err
 	}
 	var prefix string
-	changed := false
 	for i := range tasks {
 		t := &tasks[i]
-		r := root(t)
+		r := t
+		if p, ok := byID[t.Parent]; ok {
+			r = p
+		}
 		if t.Plan == "" || r.Story != "" {
 			continue
 		}
-		if t.Story != "" { // a sub-task in a story under a parent that isn't: the parent joins it
-			r.Story, changed = t.Story, true
-			if _, err := tx.Exec(`UPDATE tasks SET story=? WHERE project=? AND id=?`, r.Story, s.pid, r.ID); err != nil {
+		story := t.Story // a sub-task in a story under a parent that isn't: the parent joins it
+		if story == "" {
+			if prefix == "" {
+				st, err := getSettings(tx, s.pid)
+				if err != nil {
+					return false, err
+				}
+				prefix = st.Prefix
+			}
+			if story, err = s.nextID(tx, prefix); err != nil {
 				return false, err
 			}
-			continue
-		}
-		if prefix == "" {
-			st, err := getSettings(tx, s.pid)
-			if err != nil {
+			now := time.Now().UnixMilli()
+			if err := insertStory(tx, s.pid, Story{ID: story, Title: r.Title, Status: storyOpen, Labels: []string{}, Created: now, Updated: now}); err != nil {
 				return false, err
 			}
-			prefix = st.Prefix
 		}
-		id, err := s.nextID(tx, prefix)
-		if err != nil {
-			return false, err
-		}
-		now := time.Now().UnixMilli()
-		if err := insertStory(tx, s.pid, Story{ID: id, Title: r.Title, Status: StoryStatuses[0], Labels: []string{}, Created: now, Updated: now}); err != nil {
-			return false, err
-		}
-		r.Story, changed = id, true
-		if _, err := tx.Exec(`UPDATE tasks SET story=? WHERE project=? AND id=?`, id, s.pid, r.ID); err != nil {
+		if err := setStory(r, story); err != nil {
 			return false, err
 		}
 	}
-	for _, t := range tasks { // sub-tasks follow their parent (covers the new stories above too)
-		if p, ok := byID[t.Parent]; ok && t.Story != p.Story {
-			if _, err := tx.Exec(`UPDATE tasks SET story=? WHERE project=? AND id=?`, p.Story, s.pid, t.ID); err != nil {
+	for i := range tasks { // sub-tasks follow their parent (covers the stories above too)
+		if p, ok := byID[tasks[i].Parent]; ok && tasks[i].Story != p.Story {
+			if err := setStory(&tasks[i], p.Story); err != nil {
 				return false, err
 			}
-			changed = true
 		}
 	}
 	return changed, nil
 }
 
 // needsAdopt is the cheap check reconcile runs before adoptPlans: a plan without a story, or a sub-task outside
-// its parent's story.
+// its parent's story. A failed query says no: the next reconcile asks again.
+// ponytail: one indexed count per write; keep a dirty flag per project if writes ever get hot.
 func needsAdopt(q querier, pid string) bool {
 	var n int
-	q.QueryRow(`SELECT count(*) FROM tasks t WHERE t.project=? AND (t.plan<>'' AND t.story='' OR t.parent<>'' AND EXISTS
+	err := q.QueryRow(`SELECT count(*) FROM tasks t WHERE t.project=? AND (t.plan<>'' AND t.story='' OR t.parent<>'' AND EXISTS
 		(SELECT 1 FROM tasks p WHERE p.project=t.project AND p.id=t.parent AND p.story<>t.story))`, pid).Scan(&n)
+	if err != nil {
+		log.Printf("stories (%s): %v", pid, err)
+	}
 	return n > 0
 }
 
-// adoptAll runs adoptPlans for every project that needs it, each in its own transaction committed through the
-// adapter (an object store uploads it). Callers hold d.mu. A read-only server leaves it to the writer.
-func (d *DB) adoptAll(pids ...string) {
+// adoptAll runs adoptPlans for each project in pids (every project when none are given) that needs it, and
+// returns the ones it changed. Callers hold d.mu, so it can't go through DB.write; like write it retries a
+// transaction another Postgres server won. A read-only server leaves it to the writer.
+func (d *DB) adoptAll(pids ...string) (changed []string) {
 	if d.writable() != nil {
-		return
+		return nil
 	}
 	if pids == nil {
 		ps, err := d.Projects()
 		if err != nil {
-			return
+			return nil
 		}
 		for _, p := range ps {
 			pids = append(pids, p.ID)
@@ -372,20 +421,19 @@ func (d *DB) adoptAll(pids ...string) {
 		if !needsAdopt(d.db, pid) {
 			continue
 		}
-		if err := d.adopt(pid); err != nil {
-			log.Printf("stories (%s): give plans a story: %v", pid, err)
+		if err := retry(func() error { return d.adopt(pid) }); err != nil {
+			log.Printf("stories (%s): give plans a story: %v (retried on the next write)", pid, err)
+			continue
 		}
+		changed = append(changed, pid)
 	}
+	return changed
 }
 
+// adopt runs adoptPlans for one project in its own transaction.
 func (d *DB) adopt(pid string) error {
-	tx, err := d.begin()
-	if err != nil {
+	return d.inTx(pid, func(tx *sql.Tx) error {
+		_, err := (&Store{DB: d, pid: pid}).adoptPlans(tx)
 		return err
-	}
-	defer tx.Rollback()
-	if _, err := (&Store{DB: d, pid: pid}).adoptPlans(tx); err != nil {
-		return err
-	}
-	return d.commit(tx, pid)
+	})
 }

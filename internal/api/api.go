@@ -62,8 +62,8 @@ var ops = map[string]opFunc{
 		return s.UpdateStory(who, "ui", in)
 	}),
 	"delete_story": op(func(s *store.Store, who string, in struct {
-		ID      string `json:"id"`
-		Confirm bool   `json:"confirm"` // the person saw the plans that go with it
+		ID      string   `json:"id"`
+		Confirm []string `json:"confirm"` // ids of the planned tasks whose plans the person agreed to delete with it
 	}) (any, error) {
 		return nil, s.DeleteStory(who, "ui", in.ID, in.Confirm)
 	}),

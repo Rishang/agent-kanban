@@ -43,7 +43,7 @@ func TestSupabaseMirror(t *testing.T) {
 	p, _ := db.AddProject("Mirror", "")
 	s, _ := db.Project(p.ID)
 	task, _ := s.CreateTask("me", "ui", TaskInput{Title: "feature"})
-	inStory(t, s, task.ID)
+	story := inStory(t, s, task.ID)
 	from := func(ch chan req) req {
 		t.Helper()
 		select {
@@ -67,7 +67,7 @@ func TestSupabaseMirror(t *testing.T) {
 		t.Fatalf("backfill request: %+v", r)
 	}
 	var rows []planRow
-	if json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != task.ID || rows[0].Plan != "# Plan" || rows[0].ProjectName != "Mirror" {
+	if json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != task.ID || rows[0].Plan != "# Plan" || rows[0].ProjectName != "Mirror" || rows[0].Story != story.ID {
 		t.Fatalf("backfill rows: %s", r.body)
 	}
 	prune := func(what string) { // a full send reads the table's ids page by page, then deletes the rows without a plan
@@ -83,7 +83,8 @@ func TestSupabaseMirror(t *testing.T) {
 	// the open ticket goes to its own table, as its ticket file reads, and the stray row there goes too
 	var trows []ticketRow
 	if r := from(tickets); r.method != "POST" || r.path != "/rest/v1/kanban_tickets?on_conflict=project,task_id" ||
-		json.Unmarshal([]byte(r.body), &trows) != nil || len(trows) != 1 || trows[0].TaskID != task.ID || !strings.Contains(trows[0].Ticket, "title: feature") {
+		json.Unmarshal([]byte(r.body), &trows) != nil || len(trows) != 1 || trows[0].TaskID != task.ID || trows[0].Story != story.ID ||
+		!strings.Contains(trows[0].Ticket, "title: feature") || !strings.Contains(trows[0].Ticket, "story: "+story.ID) {
 		t.Fatalf("ticket backfill: %+v", r)
 	}
 	for _, want := range []string{"GET", "GET", "DELETE"} {
@@ -102,7 +103,7 @@ func TestSupabaseMirror(t *testing.T) {
 	}
 
 	other, _ := s.CreateTask("me", "ui", TaskInput{Title: "other"})
-	inStory(t, s, other.ID)
+	otherStory := inStory(t, s, other.ID)
 	s.SetPlan("bot", "mcp", PlanInput{ID: other.ID, Body: ptr("# Other")})
 	if r = next(); json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != other.ID {
 		t.Fatalf("a new plan sends only its row: %s", r.body)
@@ -140,6 +141,14 @@ func TestSupabaseMirror(t *testing.T) {
 		t.Fatalf("re-enable resend: %+v", r)
 	}
 	prune("re-enable prune")
+
+	// deleting a story with its plan, confirmed, removes the plan's row
+	if err := s.DeleteStory("me", "ui", otherStory.ID, []string{other.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if r = next(); r.method != "DELETE" || r.path != `/rest/v1/kanban_plans?project=eq.`+s.pid+`&task_id=in.%28%22`+other.ID+`%22%29` {
+		t.Fatalf("deleting a story removes its plans' rows: %+v", r)
+	}
 }
 
 // Settings saved before plans and tickets shared one Storage choice (or by such a build on a synced machine) keep

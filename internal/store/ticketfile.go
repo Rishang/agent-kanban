@@ -138,11 +138,9 @@ func ticketFileOf(t Task, cols map[string]ticketCol, subs []Task) TicketFile {
 	return f
 }
 
-// RenderTicket writes f as YAML: fixed key order, labels on one line, multi-line text as literal | blocks.
-// The same content always gives the same bytes, so two machines exporting a ticket don't conflict.
-func RenderTicket(f TicketFile) ([]byte, error) { return renderYAML(f) }
-
-// renderYAML is RenderTicket for any file of the export (tickets, stories).
+// renderYAML writes a file of the export (a ticket or a story) as YAML: fixed key order, labels on one line,
+// multi-line text as literal | blocks. The same content always gives the same bytes, so two machines exporting a
+// ticket don't conflict.
 func renderYAML(f any) ([]byte, error) {
 	var doc yaml.Node
 	if err := doc.Encode(f); err != nil {
@@ -188,12 +186,12 @@ type StoryFile struct {
 }
 
 type StoryFileRef struct {
-	ID     string      `yaml:"id"`
-	Title  string      `yaml:"title"`
-	Status string      `yaml:"status"`
-	Parent string      `yaml:"parent,omitempty"`
-	Plan   *TicketPlan `yaml:"plan,omitempty"`
-	File   string      `yaml:"plan_file,omitempty"`
+	ID       string      `yaml:"id"`
+	Title    string      `yaml:"title"`
+	Status   string      `yaml:"status"`
+	Parent   string      `yaml:"parent,omitempty"`
+	Plan     *TicketPlan `yaml:"plan,omitempty"`
+	PlanFile string      `yaml:"plan_file,omitempty"`
 }
 
 // storyFileOf builds the file content of st; tasks are its tasks in board order.
@@ -204,7 +202,7 @@ func storyFileOf(st Story, tasks []Task, cols map[string]ticketCol, finished map
 		f.Labels = []string{}
 	}
 	for _, t := range tasks {
-		r := StoryFileRef{ID: t.ID, Title: t.Title, Status: "open", Parent: t.Parent, File: t.PlanPath}
+		r := StoryFileRef{ID: t.ID, Title: t.Title, Status: "open", Parent: t.Parent, PlanFile: t.PlanPath}
 		if c, ok := cols[t.Column]; ok {
 			r.Status = c.status
 		}

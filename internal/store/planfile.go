@@ -27,6 +27,11 @@ var (
 	cssLinkRe = regexp.MustCompile(`<link rel="stylesheet" href="_assets/plan\.css">\n?`)
 	jsLinkRe  = regexp.MustCompile(`<script src="_assets/plan\.js"( defer)?></script>\n?`)
 	backRe    = regexp.MustCompile(`\s*<a class="back" href="index\.html">[^<]*</a>`)
+	// frontKeys are the front matter keys the board owns, each matching its line (with its newline, for removal).
+	frontKeys = map[string]*regexp.Regexp{
+		"status": regexp.MustCompile(`(?m)^status:.*(?:\n|$)`),
+		"story":  regexp.MustCompile(`(?m)^story:.*(?:\n|$)`),
+	}
 	mdxHeadRe = regexp.MustCompile(`\A(?:[ \t]*(?:import|export)\s[^\n]*\n|[ \t]*\n)*`) // leading MDX import/export lines
 )
 
@@ -145,7 +150,7 @@ func renderPlanFile(old, body, status string) string {
 	if m := frontRe.FindString(old); m != "" {
 		front, rest = m, old[len(m):]
 	}
-	front = setFileStatus(front, status)
+	front = setFront(front, "status", status)
 	head := strings.TrimSpace(mdxHeadRe.FindString(rest))
 	if head != "" {
 		head += "\n"
@@ -153,13 +158,10 @@ func renderPlanFile(old, body, status string) string {
 	return front + head + "\n" + body + "\n"
 }
 
-// setFileStatus sets status: in the file's front matter (adding one if needed) and leaves everything else.
-func setFileStatus(old, status string) string { return setFront(old, "status", status) }
-
 // setFront sets key: value in the file's front matter (adding one if needed) and leaves everything else.
 // An empty value removes the key.
 func setFront(old, key, value string) string {
-	line := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `:.*$`)
+	line := frontKeys[key]
 	m := frontRe.FindStringSubmatch(old)
 	if m == nil {
 		if value == "" {
@@ -167,17 +169,22 @@ func setFront(old, key, value string) string {
 		}
 		return "---\n" + key + ": " + value + "\n---\n" + old
 	}
-	inner := m[1]
-	switch {
-	case value == "":
-		inner = strings.TrimSpace(line.ReplaceAllLiteralString(inner, ""))
-		inner = regexp.MustCompile(`\n{2,}`).ReplaceAllLiteralString(inner, "\n")
-	case line.MatchString(inner):
-		inner = line.ReplaceAllLiteralString(inner, key+": "+value)
-	default:
-		inner = strings.TrimRight(inner, "\n") + "\n" + key + ": " + value
+	inner := ""
+	if strings.TrimSpace(m[1]) != "" {
+		inner = strings.TrimRight(m[1], "\n") + "\n"
 	}
-	return "---\n" + inner + "\n---\n" + old[len(m[0]):]
+	switch {
+	case value == "": // only that line goes; the rest of the front matter stays as written
+		inner = line.ReplaceAllLiteralString(inner, "")
+	case line.MatchString(inner):
+		inner = line.ReplaceAllLiteralString(inner, key+": "+value+"\n")
+	default:
+		inner += key + ": " + value + "\n"
+	}
+	if inner == "" {
+		return old[len(m[0]):]
+	}
+	return "---\n" + inner + "---\n" + old[len(m[0]):]
 }
 
 // mdTarget resolves a linked markdown plan file for writing: inside dir, a regular file (or not there yet).
@@ -213,7 +220,7 @@ func writePlanFile(dir, rel, body, status, story string, statusOnly bool) error 
 	}
 	next := renderPlanFile(string(old), body, status)
 	if statusOnly && len(old) > 0 {
-		next = setFileStatus(string(old), status)
+		next = setFront(string(old), "status", status)
 	}
 	next = setFront(next, "story", story)
 	if next == string(old) {
