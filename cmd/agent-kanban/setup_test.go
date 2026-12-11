@@ -88,8 +88,13 @@ func TestSaveSetupEnvSecretAndEndpoint(t *testing.T) {
 	if _, err := saveSetup(p, env, map[string]string{"AGENT_KANBAN_SUPABASE_URL": "https://evil.example"}); err == nil {
 		t.Fatal("env key handed to a new Supabase URL")
 	}
-	if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_STATE": "s3://b/x?endpoint=http://evil:9000"}); err == nil {
-		t.Fatal("custom endpoint saved without its own keys")
+	for _, u := range []string{"s3://b/x?endpoint=http://evil:9000", "S3://b/x?%65ndpoint=http://evil:9000"} {
+		if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_STATE": u}); err == nil {
+			t.Fatalf("custom endpoint %s saved without its own keys", u)
+		}
+		if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_STATE": u, "AGENT_KANBAN_S3_ACCESS_KEY_ID": "", "AGENT_KANBAN_S3_SECRET_ACCESS_KEY": ""}); err == nil {
+			t.Fatalf("custom endpoint %s saved with empty keys", u)
+		}
 	}
 	if _, err := saveSetup(p, map[string]string{}, map[string]string{"AGENT_KANBAN_STATE": "s3://b/x?region=eu-west-1"}); err != nil {
 		t.Fatalf("AWS S3 with the server's AWS credentials: %v", err)

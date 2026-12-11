@@ -89,3 +89,16 @@ func TestCanonicalQuery(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// The region goes into the AWS hostname, so it must be a plain region name.
+func TestS3RegionChecked(t *testing.T) {
+	env := func(k string) string {
+		return map[string]string{"AWS_ACCESS_KEY_ID": "k", "AWS_SECRET_ACCESS_KEY": "s"}[k]
+	}
+	if _, _, err := OpenBucketEnv("s3://b?region=evil.example%2F", env); err == nil {
+		t.Fatal("accepted a region that changes the host")
+	}
+	if _, _, err := OpenBucketEnv("s3://b?region=eu-west-1", env); err != nil {
+		t.Fatal(err)
+	}
+}

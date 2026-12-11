@@ -25,6 +25,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -56,6 +57,9 @@ func newS3(u *url.URL, env func(string) string) (Bucket, error) {
 	if b.region == "" {
 		b.region = "us-east-1"
 	}
+	if !validRegion.MatchString(b.region) { // it goes into the AWS hostname below
+		return nil, fmt.Errorf("s3: invalid region %q", b.region)
+	}
 	if b.key == "" || b.secret == "" {
 		return nil, errors.New("s3: set AGENT_KANBAN_S3_ACCESS_KEY_ID and AGENT_KANBAN_S3_SECRET_ACCESS_KEY (or AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY)")
 	}
@@ -67,6 +71,9 @@ func newS3(u *url.URL, env func(string) string) (Bucket, error) {
 	}
 	return b, err
 }
+
+// validRegion is an AWS region name, e.g. eu-west-1.
+var validRegion = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // firstEnv returns v, else the first of the environment variables that is set.
 func firstEnv(env func(string) string, v string, names ...string) string {

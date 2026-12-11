@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -150,17 +151,19 @@ func saveSetup(envPath string, realEnv map[string]string, in map[string]string) 
 	}
 	for url, secrets := range urlSecrets {
 		u, changed := in[url]
-		if !changed || u == "" || u == file[url] || (url == "AGENT_KANBAN_STATE" && !strings.HasPrefix(u, "s3://")) {
+		pu, _ := neturl.Parse(u)
+		isS3 := pu != nil && strings.EqualFold(pu.Scheme, "s3")
+		if !changed || u == "" || u == file[url] || (url == "AGENT_KANBAN_STATE" && !isS3) {
 			continue // unchanged, removed, or a URL that doesn't use these secrets
 		}
-		custom := url == "AGENT_KANBAN_STATE" && strings.Contains(u, "endpoint=")
+		custom := url == "AGENT_KANBAN_STATE" && pu.Query().Get("endpoint") != "" // not AWS: never the server's AWS_* keys
 		for _, s := range secrets {
-			_, typed := in[s]
+			typed := in[s] != ""
 			if !typed && (file[s] != "" || realEnv[s] != "") {
 				return false, fmt.Errorf("the URL changed: enter %s again (a saved secret only goes to the URL it was saved with)", s)
 			}
 			// A custom endpoint would otherwise get the server's own AWS_* credentials at the next start.
-			if !typed && custom && file[s] == "" && realEnv[s] == "" {
+			if !typed && custom {
 				return false, fmt.Errorf("an S3 endpoint other than AWS needs its own keys: enter %s", s)
 			}
 		}
