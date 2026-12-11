@@ -343,6 +343,11 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .compose .row { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
 .d-foot { padding: 10px 16px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
 .danger { color: var(--p-urgent); }
+.field.stack { grid-template-columns: 1fr; align-items: start; gap: 8px; } /* heading on top, fields across the full width */
+.setup { display: grid; gap: 6px; }
+.setup-h { margin-top: 6px; font-size: 13px; }
+.setup-row { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13px; }
+.setup-row small { color: var(--muted); }
 
 /* Settings */
 .s-body { flex: 1; display: grid; grid-template-columns: 190px minmax(0, 1fr); min-height: 0; }
@@ -1023,16 +1028,42 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <span class="grow">{{ l }}</span><input type="checkbox" class="toggle" v-model="f.settings.perms[k]" @change="saveSettings"></label></div>
       </section>
 
-      <section class="s-sec" id="s-data"><h3>Data</h3><p>Everything lives in one Turso (SQLite-compatible) file. Back it up like any other file while the server is stopped.</p>
+      <section class="s-sec" id="s-data"><h3>Data</h3><p v-if="!S.B.sync">Everything lives in one Turso (SQLite-compatible) file. Back it up like any other file while the server is stopped.</p>
+        <p v-else>The board lives at the remote below; this server works on <code>{{ S.B.db }}</code>. Back it up with <code>agent-kanban state export</code>.</p>
         <div class="field"><span>Database</span><span><code>{{ S.B.db }}</code> · {{ S.B.tasks.length }} tasks · {{ S.B.tasks.reduce((n, t) => n + t.comments.length, 0) }} comments</span></div>
-        <div class="field"><span>Cloud sync<small>Set in <code>~/.config/kanban/.env</code> or env vars</small></span>
-          <span v-if="S.B.sync">Remote <code>{{ S.B.sync.remote }}</code> ·
-            <span v-if="S.B.sync.error" class="danger">failing: {{ S.B.sync.error }}</span><template v-else>{{ S.B.sync.lastPull ? 'synced ' + ago(S.B.sync.lastPull) : 'starting…' }}</template></span>
-          <span v-else>Off (local only). Set <code>AGENT_KANBAN_TURSO_URL</code> (and a token for Turso Cloud) to enable.</span></div>
-        <label class="field"><span>Storage<small>One place for plans and tickets. Project files: <code>.agent-kanban/</code> in the repo. Supabase needs <code>AGENT_KANBAN_SUPABASE_URL</code> and <code>_KEY</code> in <code>.env</code>.</small></span>
-          <select class="inp" :value="f.settings.storage || ''" @change="setStorage">
-            <option value="">SQLite (board database)</option><option value="files">Project files (.agent-kanban/)</option>
-            <option value="supabase">Supabase (board + mirror)</option></select></label>
+        <div class="field"><span>Cloud sync<small>Share the board between machines or with a team. Saved to <code>{{ setup.path }}</code>; applies when the server restarts.</small></span>
+          <div class="hrow"><input type="checkbox" class="toggle" v-model="setup.syncOn" :disabled="syncEnv">
+            <span v-if="S.B.sync">Remote <code>{{ S.B.sync.remote }}</code> ·
+              <span v-if="S.B.sync.error" class="danger">failing: {{ S.B.sync.error }}</span><template v-else>{{ S.B.sync.lastPull ? 'synced ' + ago(S.B.sync.lastPull) : 'starting…' }}</template>
+              <span v-if="S.B.sync.readOnly" class="danger"> · {{ S.B.sync.readOnly }}</span></span>
+            <span v-else>{{ !setup.syncOn ? 'Off: this machine only' : setup.saved ? 'On after a restart' : 'Choose where the board lives below, then Save' }}</span>
+            <small v-if="syncEnv">set in the server's environment</small></div></div>
+        <div v-if="!setup.syncOn && syncDirty" class="field"><span></span><div><button class="btn" @click="saveSync">Save</button></div></div>
+        <div v-if="setup.syncOn" class="field stack"><span>Where the board lives</span>
+          <div class="setup">
+            <select class="inp" v-model="setup.kind" :disabled="backendEnv"><option v-if="!setup.kind" value="" disabled>Choose…</option><option v-for="[k, l] in KINDS" :key="k" :value="k">{{ l }}</option></select>
+            <small v-if="backendEnv">Set in the server's environment.</small>
+            <label v-for="i in setupItems(KIND_KEYS[setup.kind])" :key="i.key" class="setup-row"><span>{{ i.key === 'AGENT_KANBAN_STATE' ? URL_LABEL[setup.kind] : i.label }}</span>
+              <small v-if="i.env">set in the server's environment</small>
+              <input v-else class="inp" :type="i.secret ? 'password' : 'text'" v-model="setup.edit[i.key]" autocomplete="off" spellcheck="false" :placeholder="hold(i)">
+              <span></span></label>
+            <div v-if="setup.kind" class="hrow" style="margin-top:8px"><button v-if="syncDirty" class="btn" @click="saveSync">Save</button>
+              <button class="btn ghost" style="white-space:nowrap" :disabled="setup.testing" @click="testSync">{{ setup.testing ? 'Testing…' : 'Test connection' }}</button>
+              <span v-if="setup.tested" :class="setup.tested.ok ? 'muted' : 'danger'" style="font-size:12px">{{ setup.tested.ok ? '✓ ' : '✕ ' }}{{ setup.tested.msg }}</span></div>
+          </div></div>
+        <div v-if="setup.restart" class="field"><span></span><span class="danger">Restart agent-kanban to apply the cloud sync change.</span></div>
+        <label class="field"><span>Storage<small>One place for plans and tickets. Project files: <code>.agent-kanban/</code> in the repo.</small></span>
+          <select class="inp" v-model="setup.storage">
+            <option value="">Board database only</option><option value="files">Project files (.agent-kanban/)</option>
+            <option value="supabase">Supabase (board + mirror){{ S.B.supabase ? ': not set up' : '' }}</option></select></label>
+        <div v-if="showSupabase" class="field stack" id="s-supabase"><span>Supabase mirror<small>Create the <code>kanban_plans</code> and <code>kanban_tickets</code> tables first (README: Mirror to Supabase).</small></span>
+          <div class="setup">
+            <label v-for="i in setupItems(SUPABASE_KEYS)" :key="i.key" class="setup-row"><span>{{ i.label }}</span>
+              <small v-if="i.env">set in the server's environment</small>
+              <input v-else class="inp" :type="i.secret ? 'password' : 'text'" v-model="setup.edit[i.key]" autocomplete="off" spellcheck="false" :placeholder="hold(i)">
+              <button v-if="i.secret && i.set && !i.env" class="icon-btn" type="button" title="Remove" @click.prevent="clearSetup(i)">✕</button><span v-else></span></label>
+          </div></div>
+        <div v-if="storeDirty" class="field"><span></span><div><button class="btn" @click="saveStore">Save</button></div></div>
         <div class="field"><span>Backup</span><span style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn ghost" :href="'api/p/' + encodeURIComponent(S.proj) + '/export'" download style="text-decoration:none">Export JSON</a>
           <label class="btn ghost">Import JSON<input type="file" accept="application/json" hidden @change="importFile"></label></span></div>
@@ -1250,9 +1281,9 @@ const Header = {
     function saveName() { if (!renaming.value) return; renaming.value = false; renameProject(current(), newName.value); } // Enter then blur: once
     const dbName = Vue.computed(() => S.B.db.split(/[\\/]/).pop() || 'kanban.db');
     const status = Vue.computed(() => S.online == null ? 'connecting…' : !S.online ? 'offline · reconnecting…'
-      : !S.B.sync ? 'live' : S.B.sync.error ? 'live · cloud sync failing' : 'live · synced');
+      : !S.B.sync ? 'live' : S.B.sync.error ? 'live · cloud sync failing' : S.B.sync.readOnly ? 'live · read-only' : 'live · synced');
     const syncTitle = Vue.computed(() => S.B.db + (!S.B.sync ? ' · live updates' : ` · sync ${S.B.sync.remote}` +
-      (S.B.sync.error ? ` · last error: ${S.B.sync.error}` : S.B.sync.lastPull ? ` · synced ${ago(S.B.sync.lastPull)}` : '')));
+      (S.B.sync.readOnly ? ` · ${S.B.sync.readOnly}` : '') + (S.B.sync.error ? ` · last error: ${S.B.sync.error}` : S.B.sync.lastPull ? ` · synced ${ago(S.B.sync.lastPull)}` : '')));
     return { renaming, newName, nameEl, dbName, status, syncTitle, startRename, saveName, toggleProjects, newTask };
   },
 };
@@ -1828,15 +1859,112 @@ const Settings = {
     ]);
     const saveSettings = () => later('settings', () => save('save_settings', clone(f.settings)));
     // Storage changes what the board writes into the repo or Supabase: confirm, or put the select back.
-    function setStorage(e) {
-      const v = e.target.value, dir = S.B.project?.dir, at = dir ? dir + '/' : '', noDir = dir ? '' : '\n\nThis project has no folder on disk, so nothing is written until it has one.';
+    function storageMsg(v) { // what switching plan/ticket storage does, for the Save confirm
+      const dir = S.B.project?.dir, at = dir ? dir + '/' : '', noDir = dir ? '' : '\n\nThis project has no folder on disk, so nothing is written until it has one.';
       const msg = {
         files: `Keep plans and tickets as project files?\n\nEach plan becomes an .mdx in ${at}.agent-kanban/plans/, synced both ways: edits in the repo come back as new versions, and board edits and status changes (Approve, …) are written into the files.\n\nEvery open ticket is written to ${at}.agent-kanban/tasks/<id>.yml, one way: edits made in those files are overwritten; done and closed tickets lose their file.` + noDir,
         supabase: 'Mirror plans and tickets to Supabase?\n\nThe board stays the source of truth. Every plan (latest version, status and approval) and every open ticket is pushed to your Supabase tables on each change, starting with what exists now. Edits made in Supabase do not come back. Generated ticket files in .agent-kanban/tasks/ are removed; repo plan files stay where they are. Needs AGENT_KANBAN_SUPABASE_URL and AGENT_KANBAN_SUPABASE_KEY on this machine.',
-        '': 'Keep plans and tickets in SQLite only?\n\nPlans stop syncing with their repo files or Supabase; repo plan files stay where they are. Generated ticket files in .agent-kanban/tasks/ are removed; other files there are left alone.',
+        '': 'Keep plans and tickets in the board database only?\n\nPlans stop syncing with their repo files or Supabase; repo plan files stay where they are. Generated ticket files in .agent-kanban/tasks/ are removed; other files there are left alone.',
       }[v];
-      if (!confirm(msg)) { e.target.value = f.settings.storage || ''; return; }
-      f.settings.storage = v; saveSettings();
+      return msg;
+    }
+    // Data setup (.env on this machine). Only the fields the chosen setup needs are shown. Secrets are
+    // write-only: their inputs start empty and only a typed value is sent.
+    const KINDS = [['turso', 'Turso (sync between machines)'], ['postgres', 'Postgres / Supabase database (team)'],
+      ['s3', 'S3 bucket (one writer at a time)'], ['folder', 'Shared folder (one writer at a time)']];
+    const KIND_KEYS = { turso: ['AGENT_KANBAN_TURSO_URL', 'AGENT_KANBAN_TURSO_TOKEN', 'AGENT_KANBAN_SYNC_INTERVAL'],
+      postgres: ['AGENT_KANBAN_STATE'], s3: ['AGENT_KANBAN_STATE', 'AGENT_KANBAN_S3_ACCESS_KEY_ID', 'AGENT_KANBAN_S3_SECRET_ACCESS_KEY', 'AGENT_KANBAN_SYNC_INTERVAL'],
+      folder: ['AGENT_KANBAN_STATE', 'AGENT_KANBAN_SYNC_INTERVAL'] };
+    const EXAMPLE = { postgres: 'postgres://user:pass@host:5432/kanban?sslmode=require', s3: 's3://bucket/prefix?region=eu-west-1 (or &endpoint=http://host:9000)',
+      folder: 'file:///path/to/shared/folder', AGENT_KANBAN_TURSO_URL: 'libsql://my-kanban-org.turso.io', AGENT_KANBAN_SYNC_INTERVAL: '30s' };
+    const URL_LABEL = { postgres: 'Database URL', s3: 'Bucket URL', folder: 'Folder URL' };
+    const SCHEME = { postgres: /^postgres(ql)?:\/\//, s3: /^s3:\/\//, folder: /^file:\/\// };
+    const SUPABASE_KEYS = ['AGENT_KANBAN_SUPABASE_URL', 'AGENT_KANBAN_SUPABASE_KEY', 'AGENT_KANBAN_SUPABASE_TABLE', 'AGENT_KANBAN_SUPABASE_TICKETS_TABLE'];
+    // Everything below is a draft until Save: the toggle, where the board lives, plan storage and the Supabase keys.
+    const setup = Vue.reactive({ path: '', items: [], restart: false, edit: {}, kind: '', saved: '', syncOn: false, storage: '', testing: false, tested: null });
+    const item = k => setup.items.find(i => i.key === k);
+    const setupItems = keys => (keys || []).map(item).filter(Boolean);
+    const kindNow = () => { // what the saved settings say
+      const t = item('AGENT_KANBAN_TURSO_URL'), st = item('AGENT_KANBAN_STATE');
+      if (t?.set) return 'turso';
+      if (!st?.set) return '';
+      const h = st.hint || '';
+      return h.startsWith('s3:') ? 's3' : h.startsWith('file:') ? 'folder' : 'postgres';
+    };
+    const hold = i => i.secret && i.set ? 'set' + (i.hint ? ' (' + i.hint + ')' : '') + ': type to replace'
+      : EXAMPLE[i.key === 'AGENT_KANBAN_STATE' ? setup.kind : i.key] || '';
+    const showSetup = j => { Object.assign(setup, j, { edit: Object.fromEntries(j.items.map(i => [i.key, i.secret ? '' : i.value || ''])) }); setup.kind = setup.saved = kindNow(); setup.syncOn = syncWas(); setup.storage = f.settings?.storage || ''; };
+    Vue.watch(() => f.settings?.storage, v => setup.storage = v || ''); // the saved value, once the board has loaded or changed
+    const syncWas = () => !!setup.saved && item('AGENT_KANBAN_SYNC')?.value !== 'off';
+    const loadSetup = async () => { const r = await fetch('/api/config'); if (r.ok) showSetup(await r.json()); };
+    Vue.watch(() => S.settingsOpen, open => open && loadSetup(), { immediate: true });
+    const syncEnv = Vue.computed(() => !!item('AGENT_KANBAN_SYNC')?.env || backendEnv.value);
+    const backendEnv = Vue.computed(() => ['AGENT_KANBAN_STATE', 'AGENT_KANBAN_TURSO_URL'].some(k => item(k)?.env));
+    const typed = i => !i.env && (i.secret ? (setup.edit[i.key] || '').trim() !== '' : (setup.edit[i.key] || '').trim() !== (i.value || ''));
+    const backendDirty = Vue.computed(() => !!setup.kind && (setup.kind !== setup.saved || setupItems(KIND_KEYS[setup.kind]).some(typed)));
+    const showSupabase = Vue.computed(() => setup.storage === 'supabase' || setupItems(SUPABASE_KEYS).some(i => i.set));
+    const storageDirty = () => setup.storage !== (f.settings?.storage || '');
+    const syncDirty = Vue.computed(() => setup.syncOn !== syncWas() || (setup.syncOn && backendDirty.value));
+    const storeDirty = Vue.computed(() => storageDirty() || setupItems(SUPABASE_KEYS).some(typed));
+    // Keeps the other section's draft when this one saves.
+    async function postSetup(body) { const st = setup.storage, ed = { ...setup.edit }; showSetup(await post('/api/config', body)); setup.storage = st; Object.assign(setup.edit, ed, Object.fromEntries(Object.keys(body).map(k => [k, setup.edit[k]]))); }
+    // Cloud sync: machine-wide .env, applies on restart.
+    // syncBody turns the Cloud sync draft into the .env change, or returns nothing after a toast saying what's missing.
+    function syncBody() {
+      const body = {}; let note;
+      if (setup.syncOn) {
+        const k = setup.kind;
+        if (!k) return toast('Choose where the board lives');
+        const url = (setup.edit.AGENT_KANBAN_STATE || '').trim();
+        if (SCHEME[k] && (k !== setup.saved || url) && !SCHEME[k].test(url)) return toast('Enter the ' + URL_LABEL[k] + ': ' + EXAMPLE[k]);
+        if (k === 'turso' && !item('AGENT_KANBAN_TURSO_URL').set && !(setup.edit.AGENT_KANBAN_TURSO_URL || '').trim()) return toast('Enter the Turso URL');
+        if (k !== 'turso') for (const key of ['AGENT_KANBAN_TURSO_URL', 'AGENT_KANBAN_TURSO_TOKEN']) if (item(key)?.set) body[key] = ''; // the board lives in one place
+        if (!SCHEME[k] && item('AGENT_KANBAN_STATE')?.set) body.AGENT_KANBAN_STATE = '';
+        setupItems(KIND_KEYS[k]).filter(typed).forEach(i => body[i.key] = (setup.edit[i.key] || '').trim());
+        if (item('AGENT_KANBAN_SYNC')?.value === 'off') body.AGENT_KANBAN_SYNC = '';
+        if (k !== setup.saved || !syncWas()) note = 'After a restart the board will live in ' + KINDS.find(x => x[0] === k)[1] + '.';
+      } else {
+        body.AGENT_KANBAN_SYNC = 'off'; // the remote settings stay saved for turning it back on
+        note = "Turn cloud sync off?\n\nAfter a restart this server uses this machine's kanban.db, not the remote board (keep a copy first with: agent-kanban state export). The remote settings stay saved.";
+      }
+      return { body, note };
+    }
+    Vue.watch(() => [setup.kind, setup.syncOn, JSON.stringify(setup.edit)], () => setup.tested = null); // a result is for what was tested
+    // testSync connects with the draft (typed values, else the saved ones) without saving anything.
+    async function testSync() {
+      const d = syncBody(); if (!d) return false;
+      setup.testing = true; setup.tested = null;
+      try {
+        const r = await fetch('/api/config/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d.body) });
+        const j = await r.json().catch(() => ({}));
+        setup.tested = r.ok ? { ok: true, msg: 'Connected to ' + j.ok } : { ok: false, msg: j.error || r.statusText };
+      } catch (e) { setup.tested = { ok: false, msg: e.message }; }
+      setup.testing = false;
+      return setup.tested.ok;
+    }
+    async function saveSync() {
+      const d = syncBody(); if (!d) return;
+      const { body, note } = d;
+      if (setup.syncOn && !(await testSync()) && !confirm(`The connection test failed:\n\n${setup.tested.msg}\n\nSave anyway?`)) return;
+      if (note && !confirm(note)) return;
+      try { await postSetup(body); toast('Saved. Restart agent-kanban to apply.'); } catch { /* toast already shown */ }
+    }
+    // Plans and tickets storage: this project, applies at once. Supabase keys belong here: only it uses them.
+    async function saveStore() {
+      if (storageDirty() && !confirm(storageMsg(setup.storage))) return;
+      const body = {}; setupItems(SUPABASE_KEYS).filter(typed).forEach(i => body[i.key] = (setup.edit[i.key] || '').trim());
+      try {
+        if (Object.keys(body).length) await postSetup(body);
+        await load();
+        if (storageDirty()) {
+          if (setup.storage === 'supabase' && S.B.supabase) return toast(S.B.supabase); // keys missing: stays a draft
+          f.settings.storage = setup.storage; saveSettings();
+        }
+        toast('Saved');
+      } catch { /* toast already shown */ }
+    }
+    function clearSetup(i) {
+      if (confirm(`Remove ${i.label} from ${setup.path}?`)) post('/api/config', { [i.key]: '' }).then(showSetup).then(load).catch(() => {});
     }
     const saveCols = () => later('cols', () => save('save_columns', clone(f.columns)));
     const saveMembers = () => later('members', () => save('save_members', clone(f.members)));
@@ -1880,7 +2008,8 @@ const Settings = {
       } catch (err) { toast('Import failed: ' + err.message); }
     }
     function deleteAll() { if (confirm(`Delete all ${S.B.tasks.length} tasks? This cannot be undone.`)) act(() => api('delete_all_tasks')); }
-    return { f, NAV, navOn, mainEl, copied, newLabel, newMember, theme, accent, nextId, snippets, setStorage,
+    return { f, NAV, navOn, mainEl, copied, newLabel, newMember, theme, accent, nextId, snippets, setup, saveSync, testSync, saveStore, clearSetup, syncDirty, storeDirty,
+      KINDS, KIND_KEYS, SUPABASE_KEYS, URL_LABEL, syncEnv, setupItems, hold, backendEnv, backendDirty, showSupabase,
       ARCHIVE: [[0, 'Never'], [7, 'After 7 days'], [14, 'After 14 days'], [30, 'After 30 days']],
       THEMES: [['system', '◐ System'], ['light', '☀ Light'], ['dark', '☾ Dark']], ACCENTS, PERMS, GLYPH,
       iconOf, count, go, closeSettings, setTheme, setAccent, deleteProject, setHeader,

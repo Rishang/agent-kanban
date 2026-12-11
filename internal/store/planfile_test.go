@@ -179,6 +179,11 @@ func TestPlanFilesBackfill(t *testing.T) {
 	repo := t.TempDir()
 	p, _ := db.AddProject("Spec", repo)
 	s, _ := db.Project(p.ID)
+	off, _ := getSettings(s.db, s.pid) // start in database mode (files is the default now)
+	off.Storage = ""
+	if err := s.SaveSettings("me", off); err != nil {
+		t.Fatal(err)
+	}
 	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "Search"})
 	b, _ := s.CreateTask("me", "ui", TaskInput{Title: "Taken"})
 	body := "# Search\n\nv1"

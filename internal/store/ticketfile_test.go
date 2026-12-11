@@ -76,7 +76,12 @@ func TestTicketFiles(t *testing.T) {
 		return f, true
 	}
 
-	// off by default: no folder at all
+	// a project with a folder starts in files mode; switched off, no folder at all
+	if st, _ := getSettings(s.db, s.pid); st.Storage != StorageFiles {
+		t.Fatalf("default storage %q, want files", st.Storage)
+	} else if st.Storage = ""; s.SaveSettings("me", st) != nil {
+		t.Fatal("switch off")
+	}
 	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "Parent", Checklist: []string{"step"}})
 	s.AddComment("me", "ui", CommentInput{ID: a.ID, Text: "hi"})
 	if _, err := os.Stat(tdir); !os.IsNotExist(err) {

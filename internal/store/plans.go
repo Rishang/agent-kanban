@@ -70,6 +70,7 @@ func ParsePlan(src string) (body, status string) {
 // With storage = files the plan is also a file in the repo (see planfile.go), written in the same transaction.
 func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 	err = s.write(who, via, func(tx *sql.Tx) (Event, error) {
+		in := in // a retried write (Postgres) must start from the caller's input, not the last attempt's
 		if t, err = getTask(tx, s.pid, in.ID); err != nil {
 			return Event{}, err
 		}
@@ -77,7 +78,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 		if err != nil {
 			return Event{}, err
 		}
-		dir, err := projectDir(tx, s.pid)
+		dir, err := s.projectDir(tx, s.pid)
 		if err != nil {
 			return Event{}, err
 		}
@@ -103,6 +104,16 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 		changed := false
 		if in.Body != nil {
 			body, fm := ParsePlan(*in.Body)
+			// RefreshPlans reads the file outside the write lock. If the file holds something else by now (the
+			// board wrote a newer version, or the editor saved again), this import is stale: drop it, or it
+			// would roll the board back. The newer file content comes in on the next refresh.
+			if via == "file" && files && t.PlanPath != "" {
+				if cur, _, err := ReadPlanFile(dir, t.PlanPath); err != nil {
+					return Event{}, nil
+				} else if fb, _ := ParsePlan(cur); fb != body {
+					return Event{}, nil
+				}
+			}
 			if len(body) > MaxPlan {
 				return Event{}, errors.New("plan is over 1 MB; trim it or split the task")
 			}
@@ -200,7 +211,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Updated, s.pid, t.ID); err != nil {
 			return Event{}, err
 		}
-		if files && t.PlanPath != "" {
+		if files && t.PlanPath != "" && dir != "" { // no checkout here: the machine with one writes it in reconcile
 			if err := writePlanFile(dir, t.PlanPath, t.Plan, t.PlanStatus, !changed || via == "file" || in.Path != ""); err != nil {
 				return Event{}, fmt.Errorf("write %s: %w", t.PlanPath, err)
 			}
@@ -220,7 +231,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 // RefreshPlans reads every linked plan file of this project and records the ones edited in the repo as a
 // new version (needing approval again). Files that are missing or unreadable keep the stored copy.
 func (s *Store) RefreshPlans() {
-	dir, _ := projectDir(s.db, s.pid)
+	dir, _ := s.projectDir(s.db, s.pid)
 	if dir == "" {
 		return
 	}
@@ -271,9 +282,12 @@ func (s *Store) RefreshPlans() {
 // plans as files: plans written before files mode was switched on, imported or pulled by sync. It only creates:
 // a file already at that path is left alone and its plan stays unlinked. Part of reconcile, under d.mu.
 func (d *DB) linkPlanFiles(pid string) {
-	dir, _ := projectDir(d.db, pid)
+	dir, _ := d.projectDir(d.db, pid)
 	if st, err := getSettings(d.db, pid); dir == "" || err != nil || st.Storage != StorageFiles {
 		return
+	}
+	if d.writable() != nil {
+		return // read-only: the plan_path links below would never reach the shared state; the writer links them
 	}
 	tasks, err := getTasks(d.db, pid, true)
 	if err != nil {
@@ -293,8 +307,22 @@ func (d *DB) linkPlanFiles(pid string) {
 			log.Printf("plan file %s: %v", rel, err)
 			continue
 		}
-		if _, err := d.db.Exec(`UPDATE tasks SET plan_path=? WHERE project=? AND id=?`, rel, pid, t.ID); err != nil {
+		if err := d.link(pid, t.ID, rel); err != nil {
 			log.Printf("link %s to %s: %v", t.ID, rel, err)
 		}
 	}
+}
+
+// link records a plan file on its task in its own transaction, committed through the adapter so an object
+// store uploads it too (d.db alone is only the in-memory copy there). Callers hold d.mu.
+func (d *DB) link(pid, id, rel string) error {
+	tx, err := d.begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`UPDATE tasks SET plan_path=? WHERE project=? AND id=?`, rel, pid, id); err != nil {
+		return err
+	}
+	return d.commit(tx, pid)
 }

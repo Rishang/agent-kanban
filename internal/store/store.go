@@ -251,6 +251,7 @@ type Board struct {
 	Seen       map[string]int64 `json:"seen"` // agent -> last MCP call (unix ms)
 	DB         string           `json:"db"`
 	Sync       *SyncStatus      `json:"sync,omitempty"`
+	Supabase   string           `json:"supabase,omitempty"` // what the Supabase mirror still needs ("" when it is set up)
 }
 
 // Inputs shared by the web API and MCP tools.
@@ -537,6 +538,9 @@ func (s *Store) board(full bool) (Board, error) {
 		return b, err
 	}
 	b.Seen, b.Sync = s.seenCopy(), s.syncStatus()
+	if _, err := supabaseConfig(); err != nil {
+		b.Supabase = err.Error()
+	}
 	return b, nil
 }
 
@@ -1042,12 +1046,21 @@ func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err err
 }
 
 func (s *Store) insertComment(tx *sql.Tx, taskID string, c Comment) (int64, error) {
-	res, err := tx.Exec(`INSERT INTO comments(project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-		s.pid, taskID, c.Who, c.Text, c.T, c.Quote, c.Prefix, c.Suffix, c.Section, c.PlanVersion, c.ReplyTo, c.Resolved)
+	// Ids are never reused, even after a delete: a client's reply_to or an @mention watcher's last-seen id
+	// must not land on a different comment. SQLite's rowid would hand the newest deleted id out again, so
+	// the next id is past both the current max and the high-water mark in meta. Writes are serialised, so
+	// this read-then-insert can't race.
+	var id int64
+	err := tx.QueryRow(`SELECT coalesce(max(v),0) FROM (SELECT max(id) AS v FROM comments UNION ALL SELECT CAST(value AS BIGINT) FROM meta WHERE key=?) t`, boardMeta).Scan(&id)
 	if err != nil {
 		return 0, err
 	}
-	return res.LastInsertId()
+	id++
+	if _, err := tx.Exec(`INSERT INTO comments(id,project,task_id,who,text,t,quote,prefix,suffix,section,plan_version,reply_to,resolved) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		id, s.pid, taskID, c.Who, c.Text, c.T, c.Quote, c.Prefix, c.Suffix, c.Section, c.PlanVersion, c.ReplyTo, c.Resolved); err != nil {
+		return 0, err
+	}
+	return id, putMeta(tx, boardMeta, id)
 }
 
 // touchTask bumps a task's updated time after a change to its comments.
@@ -1139,8 +1152,14 @@ func (s *Store) SaveSettings(who string, st Settings) error {
 		if st.Storage != StorageFiles && st.Storage != StorageSupabase {
 			st.Storage = ""
 		}
-		if old, err := getSettings(tx, s.pid); err == nil && old.Storage == st.Storage {
+		old, err := getSettings(tx, s.pid)
+		if err == nil && old.Storage == st.Storage {
 			st.legacy = old.legacy // the UI may not send the old keys back
+		}
+		if st.Storage == StorageSupabase && old.Storage != StorageSupabase {
+			if _, err := supabaseConfig(); err != nil { // never switch to a mirror that can't send anything
+				return Event{}, fmt.Errorf("the Supabase mirror isn't set up: %w", err)
+			}
 		}
 		if name := strings.TrimSpace(st.Board); name != "" {
 			if _, err := tx.Exec(`UPDATE projects SET name=? WHERE id=?`, name, s.pid); err != nil {
@@ -1291,11 +1310,15 @@ func (s *Store) JoinAgent(name string) error {
 	if err := s.db.QueryRow(`SELECT count(*) FROM members WHERE name=?`, name).Scan(&n); err != nil || n > 0 {
 		return err
 	}
-	return s.write(name, "mcp", func(tx *sql.Tx) (Event, error) {
+	err := s.write(name, "mcp", func(tx *sql.Tx) (Event, error) {
 		_, err := tx.Exec(`INSERT INTO members(name,color,agent,pos) VALUES (?,?,1,(SELECT coalesce(max(pos),0)+1 FROM members)) ON CONFLICT(name) DO NOTHING`,
 			name, "#56b6c2")
 		return Event{Action: "joined as an agent"}, err
 	})
+	if errors.Is(err, ErrReadOnly) {
+		return nil // joins once this server may write (it holds the storage lock)
+	}
+	return err
 }
 
 // rewriteLabels applies fn to every task's label list in this project.

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"math/rand/v2"
 	"net/url"
 	"regexp"
 	"slices"
@@ -26,7 +27,7 @@ type DB struct {
 	me   string
 	mu   sync.Mutex // serialises writes (and sync) so validation + write are atomic
 
-	sdb      *turso.TursoSyncDb // nil unless Turso Cloud sync is on
+	sync     Adapter // nil for a plain local file; else Turso, Postgres or the object adapter (adapter.go)
 	syncCfg  *SyncConfig
 	syncSt   SyncStatus
 	pushSoon chan struct{}
@@ -34,9 +35,11 @@ type DB struct {
 	// Notify receives every committed event; project "" means the project list changed.
 	Notify func(project string, e Event)
 
-	stMu    sync.Mutex // guards seen and syncSt
-	seen    map[string]int64
-	planMod map[string]string // linked plan file → mtime+size RefreshPlans last read (guarded by stMu)
+	stMu     sync.Mutex // guards seen and syncSt
+	seen     map[string]int64
+	planMod  map[string]string // linked plan file → mtime+size RefreshPlans last read (guarded by stMu)
+	localDir map[string]string // project → its folder on this machine (guarded by stMu; projectdir.go)
+	readOnly bool              // opened by OpenSource: every write is refused
 
 	mirrorMu     sync.Mutex                   // serialises mirror runs; guards mirrored and mirrorFailed
 	mirrored     map[string]map[string]string // project/table → task → row (JSON) last sent to the mirror
@@ -62,11 +65,13 @@ type SyncStatus struct {
 	LastPull int64  `json:"lastPull,omitempty"`
 	LastPush int64  `json:"lastPush,omitempty"`
 	Error    string `json:"error,omitempty"`
+	ReadOnly string `json:"readOnly,omitempty"` // why writes are refused (object storage lock held elsewhere)
 }
 
 var schema = []string{
 	`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
-	`CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, dir TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, dir TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL,
+		origin TEXT NOT NULL DEFAULT '')`,
 	`CREATE TABLE IF NOT EXISTS columns (project TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL,
 		wip INTEGER NOT NULL DEFAULT 0, pos INTEGER NOT NULL, role TEXT NOT NULL DEFAULT '', PRIMARY KEY (project, id))`,
 	`CREATE TABLE IF NOT EXISTS members (name TEXT PRIMARY KEY, color TEXT NOT NULL, agent INTEGER NOT NULL DEFAULT 0,
@@ -89,8 +94,14 @@ var schema = []string{
 }
 
 // Open opens (or creates) the database. sc is nil for a purely local file.
-func Open(path, me string, sc *SyncConfig) (*DB, error) {
-	d := &DB{path: path, me: me, seen: map[string]int64{}, planMod: map[string]string{}}
+func Open(path, me string, sc *SyncConfig) (*DB, error) { return open(path, me, sc, false) }
+
+// OpenSource opens a board only to read it (`state export`, the source of `state migrate`): it changes
+// nothing, not the schema, not the members, and it never takes an object storage lock.
+func OpenSource(path, me string, sc *SyncConfig) (*DB, error) { return open(path, me, sc, true) }
+
+func open(path, me string, sc *SyncConfig, readOnly bool) (*DB, error) {
+	d := &DB{path: path, me: me, readOnly: readOnly, seen: map[string]int64{}, planMod: map[string]string{}, localDir: map[string]string{}}
 	var err error
 	if sc == nil {
 		d.db, err = sql.Open("turso", path)
@@ -99,33 +110,69 @@ func Open(path, me string, sc *SyncConfig) (*DB, error) {
 		d.syncSt.Remote = redactURL(sc.URL)
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		d.sdb, err = turso.NewTursoSyncDb(ctx, turso.TursoSyncDbConfig{Path: path, RemoteUrl: sc.URL, AuthToken: sc.Token, ClientName: "agent-kanban"})
+		d.sync, err = newAdapter(sc, path)
 		if err == nil {
-			d.db, err = d.sdb.Connect(ctx)
+			d.db, err = d.sync.Connect(ctx)
 		}
 		if err != nil {
-			err = fmt.Errorf("turso sync with %s: %w", d.syncSt.Remote, err)
+			err = fmt.Errorf("storage %s: %w", d.syncSt.Remote, err)
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	for _, q := range schema {
-		if _, err := d.db.Exec(q); err != nil {
+	_, inMemory := d.sync.(*objectAdapter)
+	if readOnly && inMemory {
+		err = d.createSchema() // an empty in-memory engine: the tables must exist before the bucket loads into them
+	} else if !readOnly {
+		err = d.setup()
+	}
+	if err != nil {
+		d.db.Close()
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	if _, ok := d.sync.(remote); ok {
+		d.path = d.syncSt.Remote // what the board reports as its database (Board.db): there is no local file
+	}
+	if a, ok := d.sync.(attacher); ok {
+		if err := a.attach(d); err != nil {
 			d.db.Close()
-			return nil, fmt.Errorf("open %s: %w", path, err)
+			return nil, fmt.Errorf("storage %s: %w", d.syncSt.Remote, err)
 		}
-	}
-	if err := d.migrate(); err != nil {
-		d.db.Close()
-		return nil, fmt.Errorf("upgrade %s: %w", path, err)
-	}
-	if err := d.ensureMembers(me); err != nil {
-		d.db.Close()
-		return nil, err
 	}
 	d.warnMixedStorage()
 	return d, nil
+}
+
+// setup creates the schema, upgrades it and adds the local user. Every step is idempotent, and on Postgres
+// every ADD COLUMN is IF NOT EXISTS, so servers starting together don't trip over each other; the one
+// race left (two first-ever starts creating the same table) fails one of them, and a second try finds the table.
+func (d *DB) setup() error {
+	var err error
+	for try := 0; try < 2; try++ {
+		if try > 0 {
+			time.Sleep(time.Duration(100+rand.IntN(400)) * time.Millisecond)
+		}
+		if err = d.createSchema(); err == nil {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if err := d.migrate(); err != nil {
+		return fmt.Errorf("upgrade: %w", err)
+	}
+	return d.ensureMembers(d.me)
+}
+
+func (d *DB) createSchema() error {
+	for _, q := range schema {
+		if _, err := d.db.Exec(q); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // warnMixedStorage logs projects whose old settings mirrored plans to Supabase but kept tickets as files:
@@ -147,6 +194,8 @@ func (d *DB) migrate() error {
 		probe  string
 		alters []string
 	}{
+		// a project's git remote, so every machine's checkout of one repo finds the same project (projectdir.go).
+		{`SELECT origin FROM projects LIMIT 0`, []string{`ALTER TABLE projects ADD COLUMN origin TEXT NOT NULL DEFAULT ''`}},
 		{`SELECT role FROM columns LIMIT 0`, []string{`ALTER TABLE columns ADD COLUMN role TEXT NOT NULL DEFAULT ''`}},
 		// sub-tasks: the default keeps every existing task top-level; older binaries ignore the column.
 		{`SELECT parent FROM tasks LIMIT 0`, []string{add("parent", `TEXT NOT NULL DEFAULT ''`)}},
@@ -175,7 +224,65 @@ func (d *DB) migrate() error {
 			}
 		}
 	}
-	return d.addColumnRoles()
+	if err := d.addColumnRoles(); err != nil {
+		return err
+	}
+	return d.upgradeProjects()
+}
+
+// upgradeProjects runs once per database and brings projects made before this version in line with it:
+//   - Project files became the default for a project with a folder, so every such project still on the
+//     old default (board database only) moves to it and gets its plan and ticket files now. The setting
+//     can't tell "never chose" from "chose the database": both move.
+//   - a project whose folder is on this machine gets its git remote (origin), so teammates' checkouts of
+//     the repo find it on a shared backend (see projectdir.go).
+func (d *DB) upgradeProjects() error {
+	const key = "migrated:files-default"
+	var n int
+	if err := d.db.QueryRow(`SELECT count(*) FROM meta WHERE key=?`, key).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	tx, err := d.begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ps, err := dumpRows(tx, `SELECT id, dir, origin FROM projects WHERE dir<>'' ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	var moved []string
+	for _, r := range ps {
+		pid, dir := r["id"].(string), r["dir"].(string)
+		if o := gitOrigin(dir); o != "" && r["origin"] == "" {
+			if _, err := tx.Exec(`UPDATE projects SET origin=? WHERE id=?`, o, pid); err != nil {
+				return err
+			}
+		}
+		st, err := getSettings(tx, pid)
+		if err != nil || st.Storage != "" {
+			continue
+		}
+		st.Storage = StorageFiles
+		if err := putMeta(tx, "settings:"+pid, st); err != nil {
+			return err
+		}
+		moved = append(moved, pid)
+	}
+	if err := putMeta(tx, key, 1); err != nil {
+		return err
+	}
+	if err := d.commit(tx, ""); err != nil {
+		return err
+	}
+	for _, pid := range moved {
+		log.Printf("project %s: plans and tickets now also live in its repo (.agent-kanban/); Settings → Data → Storage switches back", pid)
+		d.reconcile(pid)
+	}
+	d.nudgeSync()
+	return nil
 }
 
 // addColumnRoles runs once per database: on every board without roles, the last column becomes the done
@@ -188,7 +295,7 @@ func (d *DB) addColumnRoles() error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	tx, err := d.db.Begin()
+	tx, err := d.begin() // on Postgres, queued behind other servers' writes
 	if err != nil {
 		return err
 	}
@@ -232,7 +339,7 @@ func (d *DB) addColumnRoles() error {
 	if err := putMeta(tx, key, 1); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := d.commit(tx, ""); err != nil {
 		return err
 	}
 	d.nudgeSync()
@@ -243,13 +350,23 @@ func closedColumn(id string) Column {
 	return Column{ID: id, Name: "Not planned", Color: "#7f848e", Role: RoleClosed}
 }
 
+// Close pushes the last edits to the remote (if any), releases remote resources and closes the database.
+// A failed push is returned, so `state import` into a remote reports it.
 func (d *DB) Close() error {
-	if d.sdb != nil {
+	var perr error
+	if d.sync != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		d.sdb.Push(ctx) // best effort: don't lose the last edits on shutdown
+		d.mu.Lock()
+		if perr = d.sync.Push(ctx); perr != nil {
+			perr = fmt.Errorf("storage %s: final push: %w", d.syncSt.Remote, perr)
+		}
+		if r, ok := d.sync.(releaser); ok {
+			r.release(ctx)
+		}
+		d.mu.Unlock()
 	}
-	return d.db.Close()
+	return errors.Join(perr, d.db.Close())
 }
 
 // Me is the human the web UI acts as (the OS user who started the server).
@@ -264,7 +381,7 @@ func (d *DB) ensureMembers(me string) error {
 	}
 	if n == 0 {
 		for i, m := range []Member{{Name: "claude", Color: "#d97757", Agent: true}, {Name: "codex", Color: "#10a37f", Agent: true}} {
-			if _, err := d.db.Exec(`INSERT INTO members(name,color,agent,pos) VALUES (?,?,?,?)`, m.Name, m.Color, m.Agent, i+1); err != nil {
+			if _, err := d.db.Exec(`INSERT INTO members(name,color,agent,pos) VALUES (?,?,?,?) ON CONFLICT(name) DO NOTHING`, m.Name, m.Color, m.Agent, i+1); err != nil {
 				return err
 			}
 		}
@@ -272,13 +389,20 @@ func (d *DB) ensureMembers(me string) error {
 	if err := d.db.QueryRow(`SELECT count(*) FROM members WHERE name=?`, me).Scan(&n); err != nil || n > 0 {
 		return err
 	}
-	_, err := d.db.Exec(`INSERT INTO members(name,color,agent,pos) VALUES (?,?,0,0)`, me, "#c678dd")
+	// ON CONFLICT: two servers starting at once on a shared Postgres both get here
+	_, err := d.db.Exec(`INSERT INTO members(name,color,agent,pos) VALUES (?,?,0,0) ON CONFLICT(name) DO NOTHING`, me, "#c678dd")
 	return err
 }
+
+// Redact keeps only a URL's scheme and host, for showing a secret URL (it may hold a password or token).
+func Redact(raw string) string { return redactURL(raw) }
 
 // redactURL keeps only scheme and host, so tokens or query strings never reach logs or the UI.
 func redactURL(raw string) string {
 	u, err := url.Parse(raw)
+	if err == nil && u.Scheme == "file" {
+		return "file://" + u.Path // a local path holds no secret
+	}
 	if err != nil || u.Host == "" {
 		return "(invalid url)"
 	}
@@ -289,19 +413,22 @@ func redactURL(raw string) string {
 func (d *DB) SyncRemote() string { return d.syncSt.Remote }
 
 func (d *DB) syncStatus() *SyncStatus {
-	if d.sdb == nil {
+	if d.sync == nil {
 		return nil
 	}
 	d.stMu.Lock()
-	defer d.stMu.Unlock()
 	st := d.syncSt
+	d.stMu.Unlock()
+	if err := d.writable(); err != nil {
+		st.ReadOnly = err.Error()
+	}
 	return &st
 }
 
 // RunSync pushes local changes and pulls remote ones every interval (and shortly
 // after local writes) until ctx ends. Remote changes are broadcast so UIs refresh.
 func (d *DB) RunSync(ctx context.Context) {
-	if d.sdb == nil {
+	if d.sync == nil {
 		return
 	}
 	tick := time.NewTicker(d.syncCfg.Interval)
@@ -322,10 +449,10 @@ func (d *DB) syncOnce(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	d.mu.Lock()
-	err := d.sdb.Push(ctx)
+	err := d.sync.Push(ctx)
 	pulled := false
 	if err == nil {
-		pulled, err = d.sdb.Pull(ctx)
+		pulled, err = d.sync.Pull(ctx)
 	}
 	d.mu.Unlock()
 	now := time.Now().UnixMilli()
@@ -344,14 +471,16 @@ func (d *DB) syncOnce(ctx context.Context) {
 
 // pullBeforeID narrows the window in which two synced machines pick the same task number.
 // ponytail: still racy if both create within one sync round trip; per-machine id ranges if that ever bites.
+// Only Turso needs it: the object adapter has one writer, so its counter can't race.
 func (d *DB) pullBeforeID() {
-	if d.sdb == nil {
+	sdb, ok := d.sync.(*turso.TursoSyncDb)
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	d.mu.Lock()
-	d.sdb.Pull(ctx) // offline: carry on with the local counter
+	sdb.Pull(ctx) // offline: carry on with the local counter
 	d.mu.Unlock()
 }
 
@@ -397,6 +526,11 @@ func (d *DB) Projects() ([]Project, error) {
 		if err := rows.Scan(&p.ID, &p.Name, &p.Dir, &p.Created); err != nil {
 			return nil, err
 		}
+		d.stMu.Lock()
+		if dir, ok := d.localDir[p.ID]; ok {
+			p.Dir = dir // this machine's checkout (watch matches on it)
+		}
+		d.stMu.Unlock()
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -419,13 +553,6 @@ func (d *DB) Project(id string) (*Store, error) {
 	return &Store{DB: d, pid: id}, nil
 }
 
-// ProjectByDir finds the project registered from dir.
-func (d *DB) ProjectByDir(dir string) (Project, bool) {
-	var p Project
-	err := d.db.QueryRow(`SELECT id,name,dir,created FROM projects WHERE dir=?`, dir).Scan(&p.ID, &p.Name, &p.Dir, &p.Created)
-	return p, err == nil
-}
-
 var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
 
 // AddProject creates a project with a default board. dir may be empty.
@@ -434,10 +561,16 @@ func (d *DB) AddProject(name, dir string) (Project, error) {
 	if name == "" {
 		return Project{}, errors.New("project name is required")
 	}
-	if dir != "" {
-		if p, ok := d.ProjectByDir(dir); ok {
-			return p, nil
+	origin := gitOrigin(dir)
+	if p, had, ok := d.findProject(d.db, dir, origin); ok {
+		d.rememberDir(p.ID, dir)
+		if origin != "" && had == "" { // backfill projects registered before origins were kept; a read-only server skips it
+			_ = d.write(func(tx *sql.Tx) (string, Event, error) {
+				_, err := tx.Exec(`UPDATE projects SET origin=? WHERE id=? AND origin=''`, origin, p.ID)
+				return "", Event{}, err
+			})
 		}
+		return p, nil
 	}
 	base := strings.Trim(slugRe.ReplaceAllString(strings.ToLower(name), "-"), "-")
 	if base == "" {
@@ -445,7 +578,15 @@ func (d *DB) AddProject(name, dir string) (Project, error) {
 	}
 	base = base[:min(len(base), 32)]
 	p := Project{Name: name, Dir: dir, Created: time.Now().UnixMilli()}
+	found := false
 	err := d.write(func(tx *sql.Tx) (string, Event, error) {
+		// Again inside the write: on a shared Postgres another server may have registered this repo since the
+		// lookup above, and its write committed before ours could start.
+		if q, _, ok := d.findProject(tx, dir, origin); ok {
+			p, found = q, true
+			return "", Event{}, nil
+		}
+		p = Project{Name: name, Dir: dir, Created: p.Created}
 		p.ID = base
 		for n := 2; ; n++ {
 			var c int
@@ -457,12 +598,15 @@ func (d *DB) AddProject(name, dir string) (Project, error) {
 			}
 			p.ID = fmt.Sprintf("%s-%d", base, n)
 		}
-		if _, err := tx.Exec(`INSERT INTO projects VALUES (?,?,?,?)`, p.ID, p.Name, p.Dir, p.Created); err != nil {
+		if _, err := tx.Exec(`INSERT INTO projects (id,name,dir,created,origin) VALUES (?,?,?,?,?)`, p.ID, p.Name, p.Dir, p.Created, origin); err != nil {
 			return "", Event{}, err
 		}
 		return p.ID, Event{Who: d.me, Via: "ui", Action: "created project", Detail: p.Name}, seedProject(tx, p.ID)
 	})
-	if err == nil {
+	if err == nil && found {
+		d.rememberDir(p.ID, dir)
+	} else if err == nil {
+		d.setDir(p.ID, dir) // a new project: a folder left from a removed one with the same id must not win
 		d.publish("", Event{T: time.Now().UnixMilli(), Who: d.me, Via: "ui", Action: "projects changed"})
 	}
 	return p, err
@@ -481,7 +625,9 @@ func seedProject(tx *sql.Tx, pid string) error {
 			return err
 		}
 	}
-	st := Settings{Prefix: "KB", DefaultCol: "todo",
+	// Default: plans and tickets also live in the project's repo. A project without a folder yet writes
+	// nothing until it gets one.
+	st := Settings{Prefix: "KB", DefaultCol: "todo", Storage: StorageFiles,
 		Perms: map[string]bool{"create": true, "edit": true, "move": true, "finish": false, "close": false, "comment": true, "delete": false}}
 	return putMeta(tx, "settings:"+pid, st)
 }
@@ -516,16 +662,11 @@ func (d *DB) RemoveProject(id string) error {
 		if n <= 1 {
 			return "", Event{}, errors.New("can't remove the last project")
 		}
-		for _, q := range []string{`DELETE FROM comments WHERE project=?`, `DELETE FROM tasks WHERE project=?`, `DELETE FROM columns WHERE project=?`,
-			`DELETE FROM labels WHERE project=?`, `DELETE FROM events WHERE project=?`, `DELETE FROM projects WHERE id=?`} {
-			if _, err := tx.Exec(q, id); err != nil {
-				return "", Event{}, err
-			}
-		}
-		_, err := tx.Exec(`DELETE FROM meta WHERE key IN (?,?)`, "settings:"+id, "seq:"+id)
+		err := deleteProject(tx, id)
 		return "", Event{}, err // no event row: the project is gone
 	})
 	if err == nil {
+		d.forgetDir(id)
 		d.publish("", Event{T: time.Now().UnixMilli(), Who: d.me, Via: "ui", Action: "projects changed"})
 	}
 	return err
@@ -560,24 +701,25 @@ func (d *DB) reconcileAll() {
 func (d *DB) write(fn func(tx *sql.Tx) (string, Event, error)) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	tx, err := d.db.Begin()
-	if err != nil {
+	// Read-only while another process holds the object adapter's lock: refuse before running the
+	// write. Checked under d.mu, because a sync round holding it can lose the lock.
+	if err := d.writable(); err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	pid, e, err := fn(tx)
-	if err != nil {
-		return err
-	}
-	if e.Action != "" {
-		e.T = time.Now().UnixMilli()
-		res, err := tx.Exec(`INSERT INTO events(project,t,who,via,action,task_id,detail) VALUES (?,?,?,?,?,?,?)`, pid, e.T, e.Who, e.Via, e.Action, e.TaskID, e.Detail)
-		if err != nil {
-			return err
+	var (
+		pid string
+		e   Event
+		err error
+	)
+	for attempt := 0; ; attempt++ {
+		pid, e, err = d.writeTx(fn)
+		if err == nil || !retryable(err) || attempt == 8 {
+			break
 		}
-		e.ID, _ = res.LastInsertId()
+		// Another server's transaction won the race: rerun ours on the new state.
+		time.Sleep(time.Duration(5+rand.IntN(20<<attempt)) * time.Millisecond)
 	}
-	if err := tx.Commit(); err != nil {
+	if err != nil {
 		return err
 	}
 	if pid != "" {
@@ -588,6 +730,49 @@ func (d *DB) write(fn func(tx *sql.Tx) (string, Event, error)) error {
 	}
 	d.nudgeSync()
 	return nil
+}
+
+// begin starts a write transaction. On Postgres it first waits its turn behind other servers' writes.
+func (d *DB) begin() (*sql.Tx, error) {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	if q, ok := d.sync.(queuer); ok {
+		if err := q.queue(tx); err != nil {
+			tx.Rollback()
+			return nil, err
+		}
+	}
+	return tx, nil
+}
+
+// writeTx runs fn and records its event in one transaction.
+func (d *DB) writeTx(fn func(tx *sql.Tx) (string, Event, error)) (string, Event, error) {
+	tx, err := d.begin()
+	if err != nil {
+		return "", Event{}, err
+	}
+	defer tx.Rollback()
+	pid, e, err := fn(tx)
+	if err != nil {
+		return "", Event{}, err
+	}
+	if e.Action != "" {
+		e.T = time.Now().UnixMilli()
+		// RETURNING works in SQLite and Postgres; pgx has no LastInsertId.
+		err := tx.QueryRow(`INSERT INTO events(project,t,who,via,action,task_id,detail) VALUES (?,?,?,?,?,?,?) RETURNING id`, pid, e.T, e.Who, e.Via, e.Action, e.TaskID, e.Detail).Scan(&e.ID)
+		if err != nil {
+			return "", Event{}, err
+		}
+	}
+	if err := d.commit(tx, pid); err != nil {
+		return "", Event{}, err
+	}
+	if r, ok := d.sync.(recorder); ok && e.ID != 0 {
+		r.recorded(e.ID)
+	}
+	return pid, e, nil
 }
 
 // ---------- search across every project ----------
