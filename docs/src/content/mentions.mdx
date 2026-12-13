@@ -14,21 +14,73 @@ in the thread. Plain comments trigger nothing.
 
 ![A plain comment, then an @claude comment that the agent answers in the thread](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/mentions.gif)
 
-## Set up per harness
+## By harness
 
-| Agent | Setup |
-|---|---|
-| Claude Code | None: the `kanban` skill has the agent run `watch` with its Monitor tool |
-| pi | Copy [`extensions/pi/kanban-watch.ts`](https://github.com/Rishang/agent-kanban/blob/main/extensions/pi/kanban-watch.ts) to `~/.pi/agent/extensions/` |
-| opencode | Copy [`extensions/opencode/kanban-watch.js`](https://github.com/Rishang/agent-kanban/blob/main/extensions/opencode/kanban-watch.js) to `~/.config/opencode/plugins/` |
-| Codex and others | Nothing wakes them; ask them to read the comments |
+Every harness gets mentions from the same command, [`agent-kanban watch`](#agent-kanban-watch), but each one starts
+it and hands the lines to the agent differently.
 
-The extensions watch as `pi` / `opencode`; set `AGENT_KANBAN_AGENT` to use another name. See
-[Connect your agent](/harnesses/) for the copy commands.
+| Harness | How a mention reaches the agent | Setup | Status |
+|---|---|---|---|
+| [Claude Code](#claude-code) | The agent runs `watch` with its Monitor tool | None (the `kanban` skill) | Supported |
+| [opencode](#opencode) | A plugin queues each mention as a prompt | Copy one plugin file | Supported |
+| [pi](#pi) | An extension starts a follow-up turn | Copy one extension file | Supported |
+| [Codex](#codex) | Nothing wakes it yet | n/a | Not supported yet |
+| [Others](#other-harnesses) | Nothing, unless you wire `watch` up | n/a | DIY |
+
+### Claude Code
+
+Nothing to install beyond the [skills](/skills/). When Claude Code starts a task, the `kanban` skill has it run:
+
+```sh
+agent-kanban watch --agent claude --task KB-12
+```
+
+with its **Monitor** tool, which streams each output line back into the session. `--task` scopes it to the tasks that
+session is working on, so two Claude Code sessions don't wake each other. A new task gets a new watch.
+
+### opencode
+
+Copy the plugin into opencode's plugin folder (or a project's `.opencode/plugins/`):
+
+```sh
+curl -fsSL -o ~/.config/opencode/plugins/kanban-watch.js \
+  https://raw.githubusercontent.com/Rishang/agent-kanban/main/extensions/opencode/kanban-watch.js
+```
+
+When opencode starts, the plugin runs `agent-kanban watch --agent opencode` for that folder. Each mention is queued as
+a prompt to the session you used last there, so it lands in the conversation you are already having.
+
+### pi
+
+Copy the extension into pi's extension folder (or a project's `.pi/extensions/`):
+
+```sh
+curl -fsSL -o ~/.pi/agent/extensions/kanban-watch.ts \
+  https://raw.githubusercontent.com/Rishang/agent-kanban/main/extensions/pi/kanban-watch.ts
+```
+
+On session start it runs `agent-kanban watch --agent pi`, and each mention starts a follow-up turn in the running
+session. It stops when the session ends.
+
+<Callout type="note">
+The opencode and pi watchers answer to `opencode` / `pi`; set `AGENT_KANBAN_AGENT` to use another name. Both need
+`agent-kanban` on your `PATH` and the server running, and stay quiet if it isn't installed.
+</Callout>
+
+### Codex
+
+**Not supported yet.** agent-kanban has no Codex watcher yet, so `@codex` comments wait on the board until
+you ask. Until it does, ask in the Codex chat: *"Read the comments on KB-12 and answer them."* The agent reads them with
+`get_task` and replies in the thread with `add_comment reply_to`.
+
+### Other harnesses
+
+Any agent you can feed text to can use mentions: run `watch` yourself and pipe each line wherever your harness takes
+input (a headless run, a chat bot, a notifier). Each line carries the task id, the comment number and the text.
 
 ## `agent-kanban watch`
 
-All of the above run one command, which you can also run yourself:
+Every harness above runs this command. You can run it yourself too:
 
 ```sh
 agent-kanban watch --agent claude [--project ID] [--task KB-12,...] [--addr 127.0.0.1:7777]

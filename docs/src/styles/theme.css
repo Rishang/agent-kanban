@@ -106,7 +106,8 @@ kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--b
 .board[data-view='list'] .go { align-self: center; }
 
 /* ---------- doc page ---------- */
-.doc { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 56px; padding: 36px 40px 40px; }
+.doc { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 56px; padding: 36px 40px 40px;
+  width: 100%; max-width: 1300px; margin: 0 auto; }  /* centered; the outline sits at its right edge */
 .doc > article { max-width: 920px; }  /* readable line length; the outline sits at the right edge */
 .crumbs { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin-bottom: 18px; }
 .crumbs a:hover { color: var(--text); }
