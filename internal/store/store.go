@@ -805,7 +805,10 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 			}
 		}
 		if in.Parent != "" { // a sub-task is in its parent's story
-			p, _ := getTask(tx, s.pid, in.Parent)
+			p, err := getTask(tx, s.pid, in.Parent)
+			if err != nil {
+				return Event{}, err
+			}
 			if in.Story != "" && in.Story != p.Story {
 				return Event{}, fmt.Errorf("a sub-task is always in its parent's story; %s is in %s", p.ID, cmp.Or(p.Story, "no story"))
 			}
@@ -925,6 +928,28 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 				return Event{}, err
 			}
 			story = ns
+		}
+		if story != t.Story && t.Parent == "" && via != "ui" { // its sub-tasks follow: human-only ones are not an agent's call
+			var human []string
+			rows, err := tx.Query(`SELECT id FROM tasks WHERE project=? AND parent=? AND human<>0`, s.pid, t.ID)
+			if err != nil {
+				return Event{}, err
+			}
+			for rows.Next() {
+				var id string
+				if err := rows.Scan(&id); err != nil {
+					rows.Close()
+					return Event{}, err
+				}
+				human = append(human, id)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return Event{}, err
+			}
+			if len(human) > 0 {
+				return Event{}, fmt.Errorf("%s has human-only sub-task(s) %s, which follow its story and agents don't change; ask the user to change the story on the board", t.ID, strings.Join(human, ", "))
+			}
 		}
 		if story != t.Story {
 			changed = append(changed, map[bool]string{true: "story → " + story, false: "removed from story " + t.Story}[story != ""])
@@ -1106,7 +1131,8 @@ func checkImportParents(ts []Task) error {
 	return nil
 }
 
-// checkImportStories checks an import file's stories: unique ids, and every task's story among them.
+// checkImportStories checks an import file's stories: unique ids, every task's story among them, and every
+// sub-task in its parent's story.
 func checkImportStories(b Board) error {
 	ids := map[string]bool{}
 	for _, st := range b.Stories {
@@ -1115,12 +1141,19 @@ func checkImportStories(b Board) error {
 		}
 		ids[st.ID] = true
 	}
+	storyOf := map[string]string{}
+	for _, t := range b.Tasks {
+		storyOf[t.ID] = t.Story
+	}
 	for _, t := range b.Tasks {
 		if ids[t.ID] {
 			return fmt.Errorf("%s is both a task and a story", t.ID)
 		}
 		if t.Story != "" && !ids[t.Story] {
 			return fmt.Errorf("task %s: story %s is not in the import", t.ID, t.Story)
+		}
+		if ps, ok := storyOf[t.Parent]; ok && t.Parent != "" && ps != t.Story {
+			return fmt.Errorf("sub-task %s: story %q differs from its parent %s's %q; a sub-task is always in its parent's story", t.ID, t.Story, t.Parent, ps)
 		}
 	}
 	return nil

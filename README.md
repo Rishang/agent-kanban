@@ -297,7 +297,7 @@ Precedence: flags > environment > `.env` > `settings.json`.
 
 **Edit the data setup from the board:** Settings → Data → Setup writes these `.env` keys for you: the storage URL, Turso URL and token, S3 keys, sync interval, and the Supabase mirror. A **Cloud sync** toggle turns sharing off without forgetting the setup (`AGENT_KANBAN_SYNC=off`); the board then runs on this machine's `kanban.db`. Secrets are write-only (the board shows that one is set, never its value). Supabase changes apply at once; a storage change applies when the server restarts. A key set in the server's real environment wins and isn't editable there. `.env` stays mode 0600, and the API that writes it only answers on loopback.
 
-**Upgrading a shared Turso board:** upgrade every machine together. This version adds a column to `projects` that older versions can't insert into, so they can't add new projects until they upgrade too. Stories add a `stories` table and a `tasks.story` column. An older version keeps working on the board but doesn't know stories: a plan it sets on a task outside a story gets one the next time an upgraded server writes or syncs.
+**Upgrading a shared Turso board:** upgrade every machine together. This version adds a column to `projects` that older versions can't insert into, so they can't add new projects until they upgrade too. Stories add a `stories` table and a `tasks.story` column. An older version keeps working on the board but doesn't know stories: a sub-task it creates under a parent in a story starts outside that story, until an upgraded server next updates the parent.
 
 Older versions kept everything in `~/.config/kanban/`; the first `agent-kanban` server start moves that folder to `~/.config/agent-kanban/`.
 

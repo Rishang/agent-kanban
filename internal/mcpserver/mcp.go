@@ -40,8 +40,8 @@ type CommentToolInput struct {
 	ReplyTo int64  `json:"reply_to,omitempty" jsonschema:"comment id to answer, e.g. #41 from get_plan's open comments: say what you changed (or why not)"`
 }
 
-type StoryDeleteInput struct {
-	ID string `json:"id" jsonschema:"story id"`
+type StoryIDInput struct {
+	ID string `json:"id" jsonschema:"story id, e.g. KB-9 (or just 9)"`
 }
 
 type CheckInput struct {
@@ -1247,7 +1247,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_story", Annotations: ro,
 		Description: "A story: description, progress, its tasks with their plans' status and version (human-only tasks are left out), its comments (with ids for reply_to) " +
 			"and reviewers' open comments on passages of the description (revise it with update_story, then answer each with add_comment reply_to). id accepts 9 or KB-9."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, any, error) {
+		func(ctx context.Context, _ *mcp.CallToolRequest, in StoryIDInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
 				return nil, nil, err
@@ -1327,7 +1327,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 	mcp.AddTool(srv, &mcp.Tool{Name: "delete_story", Annotations: &mcp.ToolAnnotations{DestructiveHint: new(true)},
 		Description: "Delete a story and its comments. Its tasks stay, with their plans, and leave it. " +
 			"Only when the user explicitly asks. Needs the delete permission."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in StoryDeleteInput) (*mcp.CallToolResult, any, error) {
+		func(ctx context.Context, _ *mcp.CallToolRequest, in StoryIDInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
 				return nil, nil, err
