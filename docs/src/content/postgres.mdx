@@ -24,7 +24,7 @@ transaction pooler all work.
   committed state (READ COMMITTED). There are no lost updates or duplicate task numbers, and deadlocks are retried.
   A write takes milliseconds, so the queue is fine for a team.
 - Each server polls for the others' edits every 2 s (`AGENT_KANBAN_SYNC_INTERVAL`), so boards and
-  [ticket files](/project-files/) stay current.
+  [task files](/project-files/) stay current.
 - The server keeps no local copy: the database is the board.
 
 ## Move an existing board in
