@@ -9,6 +9,8 @@
 A local kanban board your coding agents work on alongside you: Claude Code, Codex, opencode, pi,
 or anything that speaks [MCP](https://modelcontextprotocol.io). One small binary, nothing to sign up for.
 
+📖 **Full documentation: [rishang.github.io/agent-kanban](https://rishang.github.io/agent-kanban/)**
+
 [Docs](https://rishang.github.io/agent-kanban/) · [Quick start](#quick-start) · [Demos](#see-it-work) · [Download](https://github.com/Rishang/agent-kanban/releases/latest)
 
 </div>
@@ -51,7 +53,7 @@ npx skills add Rishang/agent-kanban
 claude mcp add --transport http kanban "http://127.0.0.1:7777/mcp?agent=claude&project=my-app"
 ```
 
-Codex, opencode, pi, Cursor and others: see [Connect your agent](https://rishang.github.io/agent-kanban/harnesses/).
+Codex, opencode, pi, Cursor, VS Code and others: copy the snippet for your harness from the [docs quick start](https://rishang.github.io/agent-kanban/quick-start/#4-connect-your-agent).
 The board's **Settings → MCP & skill** also shows the command with your project filled in.
 
 **5. Hand it a task.** Add a task on the board (press `n`), then tell your agent:
