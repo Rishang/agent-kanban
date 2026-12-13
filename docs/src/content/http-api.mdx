@@ -1,0 +1,84 @@
+---
+title: HTTP API
+description: The JSON API the board's own UI uses, plus the server-sent event stream, for scripts and integrations.
+column: internals
+order: 2
+icon: code
+tag: API
+---
+import Callout from '../components/Callout.astro';
+
+The browser UI talks to the server through a small JSON API under `/api`. Scripts on the same machine can use it too.
+For agents, prefer [MCP](/mcp-tools/) or [UTCP](/utcp/): they check permissions and attribute changes to the agent,
+while `/api` acts as you.
+
+<Callout type="warn" title="Local only, and internal">
+`/api` refuses requests whose Host header isn't `localhost`, `127.0.0.1` or `::1`, and every `POST` must be
+`Content-Type: application/json`. That stops web pages, not other programs: keep the server on a loopback address. It is the UI's API, not a versioned public one: shapes can change between releases.
+</Callout>
+
+## Endpoints
+
+| Method and path | Does |
+|---|---|
+| `GET /api/projects` | Every project with open / total task counts, and whether agent auth is on |
+| `POST /api/projects/add` | `{"name", "dir"}`: register a project |
+| `POST /api/projects/rename` | `{"id", "name"}` |
+| `POST /api/projects/remove` | `{"id"}` |
+| `GET /api/search?q=` | Search every project; same filters as the board (`is:open @claude #bug`) |
+| `GET /api/p/{pid}/board` | One board: settings, columns, labels, members, tasks, stories, events |
+| `GET /api/p/{pid}/plan/{id}` | A task's HTML plan page, sandboxed |
+| `GET /api/p/{pid}/export` | The board as a JSON download |
+| `POST /api/p/{pid}/{op}` | A board operation, below |
+| `GET /api/events` | Server-sent events for every project |
+| `GET`, `POST /api/config` | The data setup in `.env` (secrets write-only) |
+| `POST /api/config/test` | Test a storage or Supabase setup before saving |
+
+## Board operations
+
+`POST /api/p/{pid}/{op}` with a JSON body. Errors come back as `{"error": "..."}`:
+
+| Status | When |
+|---|---|
+| 400 | Invalid input, with the reason (an unknown label lists the valid ones) |
+| 403 | The `Host` header is not `localhost`, `127.0.0.1` or `::1` |
+| 404 | Unknown project or op |
+| 415 | A `POST` that isn't `application/json` |
+| 423 | Another server holds the [storage lock](/object-storage/#one-writer-at-a-time); retry later |
+
+| Op | Body |
+|---|---|
+| `create_task` | task fields: `title`, `description`, `column`, `priority`, `labels`, `assignee`, `due`, `parent`, `story`, `checklist`, … |
+| `update_task` | `id` plus the fields to change |
+| `move_task` | `id`, `column`, optional `before` |
+| `delete_task` | `id` |
+| `set_human` | `id`, `human` |
+| `add_comment` | `id` (task or story id), `text`, optional `reply_to` and `anchor` (the passage) |
+| `resolve_comment` | `task`, `id`, `resolved` |
+| `delete_comment` | `task`, `id` |
+| `set_plan` | the plan input, as for the MCP tool |
+| `create_story`, `update_story`, `delete_story` | story fields; `id` |
+| `save_settings`, `save_columns`, `save_members`, `save_labels` | the whole object or list |
+| `rename_label` | `from`, `to` |
+| `delete_all_tasks` | `{}` |
+| `import` | a board export |
+
+## Example
+
+```sh
+curl -s http://127.0.0.1:7777/api/p/my-app/create_task \
+  -H 'Content-Type: application/json' \
+  -d '{"title": "Rotate the API keys", "priority": "high", "labels": ["bug"]}'
+
+curl -s 'http://127.0.0.1:7777/api/search?q=is:open%20prio:high' | jq '.[].title'
+```
+
+## Live events
+
+```sh
+curl -N http://127.0.0.1:7777/api/events
+```
+
+Each message is `data: {"project": "my-app", ...event}`; an empty `project` means the project list or the whole
+database changed. The UI refetches what changed. A `: ping` comment keeps the connection open every 25 s, and
+`retry: 2000` tells the client to reconnect after two seconds. `agent-kanban watch` is built on this stream.

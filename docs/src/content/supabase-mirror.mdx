@@ -1,0 +1,64 @@
+---
+title: Supabase mirror
+description: Push every plan and open ticket to two Supabase tables, one-way, for dashboards and other tools.
+column: storage
+order: 6
+icon: mirror
+tag: Supabase
+---
+import Callout from '../components/Callout.astro';
+
+**Settings → Data → Storage → Supabase** pushes every plan (latest version, status, approval) and every open ticket (as
+its [YAML file](/project-files/#tickets-as-yaml) reads) to two Supabase tables whenever they change, plus everything
+that exists when you switch it on.
+
+It sends only what changed: a deleted task, a removed plan, a ticket moved to done, an import or a sync pull updates or
+removes just the rows involved. The board stays the source of truth: edits in Supabase don't come back. The setting
+is per project; credentials are per machine.
+
+<Callout type="note">
+This is a mirror for reading. To run the board itself on Supabase, see [Team board on Postgres](/postgres/).
+</Callout>
+
+## 1. Create the tables
+
+In the Supabase SQL editor:
+
+```sql
+create table kanban_plans (
+  project text not null, task_id text not null, project_name text, title text,
+  story text, plan text, plan_format text, plan_status text,
+  plan_version int, plan_approved int, updated timestamptz,
+  primary key (project, task_id));
+create table kanban_tickets (
+  project text not null, task_id text not null, project_name text, title text,
+  story text, ticket text, updated timestamptz,
+  primary key (project, task_id));
+alter table kanban_plans enable row level security;   -- no policies: only the service key can read or write
+alter table kanban_tickets enable row level security;
+```
+
+Tables made before stories need the new column:
+
+```sql
+alter table kanban_plans add column story text;
+alter table kanban_tickets add column story text;
+```
+
+## 2. Add the credentials
+
+```sh
+# ~/.config/agent-kanban/.env
+AGENT_KANBAN_SUPABASE_URL=https://<ref>.supabase.co
+AGENT_KANBAN_SUPABASE_KEY=<service_role or secret key>
+# optional
+AGENT_KANBAN_SUPABASE_TABLE=kanban_plans
+AGENT_KANBAN_SUPABASE_TICKETS_TABLE=kanban_tickets
+```
+
+Or enter them in **Settings → Data → Storage → Supabase**; Supabase changes apply at once.
+
+## When it fails
+
+A wrong key, a missing table or being offline is logged by the server, and that table is sent again in full a
+minute later. Storage is one choice per project, so the mirror replaces the Project files mode while it is on.

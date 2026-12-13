@@ -1,0 +1,89 @@
+---
+title: MCP tools
+description: Every tool and prompt the server gives an agent, grouped by what you would use it for.
+column: agents
+order: 1
+icon: tools
+tag: Reference
+---
+import Callout from '../components/Callout.astro';
+
+Agents work in a four-call loop:
+
+```text
+next_task  →  start_task  →  update_progress  →  finish_task
+```
+
+The [`kanban` skill](/skills/) teaches that loop. The same tools are served over [UTCP](/utcp/) for clients without
+MCP.
+
+## Read the board
+
+| Tool | What it does |
+|---|---|
+| `get_board` | Columns in order (task counts, WIP limits, role), labels, members, priorities and the agent's own permissions. Call it first. |
+| `next_task` | What to work on: the agent's in-progress task if it has one, otherwise the most urgent unassigned todo, with the reason |
+| `my_tasks` | The agent's open tasks, for resuming work |
+| `list_tasks` | One line per task in board order. Filters: `column`, `assignee` (`me`, `none`, a name), `label`, `q`. Human-only tasks are left out (the count is reported) |
+| `get_task` | Full task: description, checklist, sub-tasks and comments with ids for `reply_to` |
+| `list_labels` | Labels with task counts |
+
+## Do the work
+
+| Tool | What it does |
+|---|---|
+| `start_task` | Assign to self, move to in progress and post the approach as a comment, in one call |
+| `update_progress` | Tick checklist items (by index or text), append items, post a note |
+| `finish_task` | Post the summary and PR link, move to review; or to done with `done: true` and the *finish* permission |
+| `close_task` | Won't do (duplicate, obsolete, out of scope): posts the reason, moves to **Not planned**. Needs the *close* permission, off by default |
+| `add_comment` | Markdown comment on a task or story; `reply_to` answers a thread |
+
+## Create and edit
+
+| Tool | What it does |
+|---|---|
+| `create_task` | One task. `parent` makes a sub-task, `story` puts it in a story |
+| `create_tasks` | Up to 50 at once, with an error per failed item |
+| `update_task` | Change only the fields passed; labels and checklist replace the whole list |
+| `move_task` | Move to another column, or reorder within one (`before` = task id) |
+| `check_item` | Tick or untick one checklist item |
+| `delete_task` | Permanently delete a task. Needs the *delete* permission, off by default |
+
+## Plans
+
+| Tool | What it does |
+|---|---|
+| `list_plans` | Every plan: id, status, version, title and one-line description. Search with `q` (BM25), `regex` or `status` |
+| `get_plan` | A task's plan with status, version and reviewers' open comments on its passages |
+| `set_plan` | Attach or revise a plan from a file in the project or inline, or change its status. Each change is a new numbered version. A mermaid diagram that won't render is refused with the fixes |
+
+Details in [Plans](/plans/).
+
+## Stories
+
+| Tool | What it does |
+|---|---|
+| `list_stories` | id, status, title and progress (tasks done, plans implemented) |
+| `get_story` | Description, progress, tasks with their plans' status, and comments |
+| `create_story` | An empty story; add tasks with `create_task story=` or `update_task` |
+| `update_story` | Title, description or labels. Status is set by a person on the board |
+| `delete_story` | Deletes the story and its comments; its tasks and plans stay. Needs the *delete* permission |
+
+Details in [Stories](/stories/).
+
+## Prompts
+
+| Prompt | What it does |
+|---|---|
+| `plan` (`goal`) | Break a goal into tasks on this board. It does not write an implementation plan; that is `set_plan` and the `kanban-plan` skill |
+| `standup` | Summarize the board: in progress, in review, blocked, next up |
+
+## Forgiving inputs
+
+Columns and labels accept names in any case (`"In Progress"`, `"#Bug"`), ids accept `12` or `SHOP-12`, and assignee
+accepts `me`. Agents can't set due dates; those are for people on the board. A wrong value comes back with the list of valid ones, so the agent can correct itself in one step.
+
+<Callout type="note" title="Audit trail">
+Every change lands in **Activity** with who made it and how (UI or MCP). When a permission blocks an agent, that is
+logged too. See [Permissions & safety](/permissions/).
+</Callout>

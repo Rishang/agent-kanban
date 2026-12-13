@@ -1,0 +1,68 @@
+---
+title: Stories
+description: Group tasks, and with them their plans, into a larger piece of work with derived progress.
+column: agents
+order: 4
+icon: stack
+tag: New
+---
+import Callout from '../components/Callout.astro';
+
+<Callout type="note" title="New">
+Stories arrive with [PR #28](https://github.com/Rishang/agent-kanban/pull/28). On an older release these tools and the
+**Stories** rail are not there yet.
+</Callout>
+
+A **story** is a larger piece of work. It groups tasks, and with them their plans. Stories are optional: a task, and
+its plan, need not be in one. A story with three planned tasks has three plans; a new story starts empty.
+
+## Rules
+
+- A task is in at most one story.
+- A sub-task is always in its parent's story; moving the parent moves its sub-tasks.
+- Story ids come from the task counter (`KB-9`), so a story never shares a number with a task.
+
+## Status and progress
+
+A story's **status** (`open`, `in-progress`, `done`, `closed`) is set by a person on the board. Its **progress** (tasks
+done, plans implemented, plans awaiting review) is derived from its tasks and never changes the status.
+
+## On the board
+
+- The **Stories** rail lists every story with its progress. Open one to edit its title and description, set its
+  status and open its tasks' plans.
+- A task's drawer has a **Story** field; that is how a task joins a story. Cards show their story.
+
+## Comments
+
+A story takes comments the way a plan does: select text in its description to comment on that passage (threads,
+resolve, marked outdated when the text changes), or comment on the whole story. Agents read them with `get_story` and
+answer with `add_comment reply_to`; only a person resolves one. `@claude` on a story wakes the agent like on a task.
+
+## For agents
+
+```text
+list_stories                    → id, status, title, progress
+get_story KB-20                 → description, tasks with plan status, comments
+create_story title=…            → an empty story
+create_task story=KB-20 …       → a task inside it
+update_task id=KB-12 story=KB-20
+update_story / delete_story
+```
+
+The [`kanban-stories`](/skills/) skill covers these, and is used only when you ask for story work.
+
+## Delete
+
+Deleting a story deletes its comments. Its tasks stay, with their plans, and leave the story; plan files lose their
+`story:` line. It needs the *delete* permission and is refused over a human-only task.
+
+## Files and mirrors
+
+With [Project files](/project-files/) on, every story is also written to `.agent-kanban/stories/<id>.yml`, and plan
+files name their `story:`. The [Supabase mirror](/supabase-mirror/) adds a `story` column.
+
+<Callout type="warn" title="Upgrading">
+Board documents (`state export`, S3 / folder storage) move to version 2: older versions open such a board read-only
+and refuse to import it. Upgrade every machine together.
+</Callout>

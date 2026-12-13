@@ -1,0 +1,53 @@
+---
+title: "@mentions"
+description: Write @claude in a board comment and that agent's session picks it up and answers in the thread.
+column: agents
+order: 5
+icon: at
+tag: Workflow
+---
+import Callout from '../components/Callout.astro';
+
+A board comment that mentions `@<agent>` or `@agent` (any case), on a task, a story or a highlighted passage of a plan
+or story description, starts a turn in that agent's session. It reads the task, does what the comment asks and replies
+in the thread. Plain comments trigger nothing.
+
+![A plain comment, then an @claude comment that the agent answers in the thread](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/mentions.gif)
+
+## Set up per harness
+
+| Agent | Setup |
+|---|---|
+| Claude Code | None: the `kanban` skill has the agent run `watch` with its Monitor tool |
+| pi | Copy [`extensions/pi/kanban-watch.ts`](https://github.com/Rishang/agent-kanban/blob/main/extensions/pi/kanban-watch.ts) to `~/.pi/agent/extensions/` |
+| opencode | Copy [`extensions/opencode/kanban-watch.js`](https://github.com/Rishang/agent-kanban/blob/main/extensions/opencode/kanban-watch.js) to `~/.config/opencode/plugins/` |
+| Codex and others | Nothing wakes them; ask them to read the comments |
+
+The extensions watch as `pi` / `opencode`; set `AGENT_KANBAN_AGENT` to use another name. See
+[Connect your agent](/harnesses/) for the copy commands.
+
+## `agent-kanban watch`
+
+All of the above run one command, which you can also run yourself:
+
+```sh
+agent-kanban watch --agent claude [--project ID] [--task KB-12,...] [--addr 127.0.0.1:7777]
+# KB-12 #41 (project my-app) rishang on "quoted passage": @claude please check
+```
+
+It follows the board's event stream and prints one line per mention.
+
+- `--project` defaults to the project of the current folder.
+- `--task` limits it to some tasks, so parallel sessions each get their own.
+- After a reconnect it catches up from the boards, so a mention written while the server was down still arrives.
+
+Pipe it into anything: a notifier, a script that starts a headless agent, a chat bot.
+
+## Who can trigger
+
+Only people's comments trigger, so agents can't wake each other in a loop.
+
+<Callout type="warn">
+With [sync](/sync/) or a [shared Postgres board](/postgres/), comments written on other machines trigger your agent
+too. Share such a board only with people you would let instruct your agents.
+</Callout>

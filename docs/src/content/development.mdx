@@ -1,0 +1,75 @@
+---
+title: Development
+description: Build, test and run agent-kanban from source, edit the skills, and work on these docs.
+column: internals
+order: 5
+icon: github
+tag: Contributing
+---
+import Callout from '../components/Callout.astro';
+
+## Build and test
+
+```sh
+git clone https://github.com/Rishang/agent-kanban && cd agent-kanban
+task dev     # server on :7788 with a throwaway config in ./tmp
+task test    # also: task fmt, task lint, task build
+```
+
+Needs Go (version in `go.mod`) and [Task](https://taskfile.dev).
+
+| Path | Holds |
+|---|---|
+| `cmd/agent-kanban` | CLI: serve, watch, state, setup |
+| `internal/api` | `/api` routes and the SSE hub |
+| `internal/mcpserver` | MCP tools, prompts and UTCP |
+| `internal/store` | Domain logic, schema, adapters, file export, Supabase mirror |
+| `internal/objstore` | S3 and folder backends |
+| `web/index.html` | The whole UI |
+| `skills/` | The agent skills |
+| `extensions/` | pi and opencode @mention watchers |
+
+## Editing the skills
+
+`npx skills` installs `skills/` from `main`, so a skill edit reaches users of older releases too:
+
+- Make guidance for a new tool or permission conditional, with a fallback: *"If your tools include `close_task` and
+  `get_board` lists `+close`, …; otherwise …"*. Agents can see their own tool list.
+- Don't remove or rename guidance for a tool that a release still ships.
+- Refer to permissions and column roles as `get_board` reports them, not as a fixed list.
+- Before merging, compare the tools and permissions the skill names with the oldest supported release's `tools/list`
+  and `get_board`.
+
+## These docs
+
+The site lives on the `pages` branch in `docs/`: [Astro](https://astro.build) with MDX, styled with the board's own
+colors.
+
+```sh
+git switch pages && cd docs
+npm ci
+npm run dev        # http://localhost:4321/agent-kanban/
+```
+
+- One page = one `.mdx` file in `docs/src/content/`. Its front matter puts it on the home board and in the sidebar:
+
+  ```yaml
+  ---
+  title: Plans
+  description: One line, shown on the card and under the title.
+  column: agents        # start | agents | storage | internals
+  order: 3              # position in the column
+  icon: plan            # a name from src/components/Icon.astro
+  tag: Workflow         # the pill on the card
+  ---
+  ```
+
+- Link to other pages root-relative (`/plans/`); the base path is added at build time.
+- `<Callout type="tip|note|warn">` is available after `import Callout from '../components/Callout.astro'`.
+- ` ```mermaid ` blocks render as diagrams.
+- The home page's feature grid is `docs/src/features.ts`.
+
+<Callout type="tip">
+Pushing to `pages` deploys the site through GitHub Actions. In the repository settings, set **Pages → Source** to
+**GitHub Actions** once.
+</Callout>

@@ -1,0 +1,68 @@
+---
+// Layout for every .mdx page (set with `layout:` in its front matter).
+import Base from './Base.astro';
+import Icon from '../components/Icon.astro';
+import { docs, columns, url } from '../docs';
+
+const { frontmatter, headings = [] } = Astro.props;
+const i = docs.findIndex((d) => d.title === frontmatter.title);
+const prev = docs[i - 1], next = docs[i + 1];
+const col = columns.find((c) => c.id === frontmatter.column);
+const toc = headings.filter((h: { depth: number }) => h.depth === 2 || h.depth === 3);
+// MDX links are written root-relative ("/plans/"); serve them under the site base.
+const body = (await Astro.slots.render('default')).replace(/href="\/(?!\/)/g, `href="${url()}`);
+const hasMermaid = body.includes('language-mermaid');
+---
+<Base title={frontmatter.title} description={frontmatter.description}>
+  <div class="doc">
+    <article>
+      <div class="crumbs"><a href={url()}>Docs</a> <span>/</span> <i style={`--dot:${col?.color}`}></i> {col?.title}</div>
+      <header class="doc-head">
+        <span class="doc-icon" style={`--c:${col?.color}`}><Icon name={frontmatter.icon} size={22} /></span>
+        <div>
+          <h1>{frontmatter.title}</h1>
+          <p class="lede">{frontmatter.description}</p>
+        </div>
+      </header>
+      <div class="prose" set:html={body} />
+      <nav class="pager">
+        {prev ? <a href={prev.href}><span>Previous</span>{prev.title}</a> : <span />}
+        {next && <a class="next" href={next.href}><span>Next</span>{next.title}</a>}
+      </nav>
+    </article>
+    {toc.length > 1 && (
+      <aside class="toc">
+        <div class="toc-head">On this page</div>
+        {toc.map((h: { depth: number; slug: string; text: string }) => <a class={`d${h.depth}`} href={`#${h.slug}`}>{h.text}</a>)}
+      </aside>
+    )}
+  </div>
+  {hasMermaid && (
+    <>
+      {/* the same pinned, SRI-checked build the board uses */}
+      <script is:inline defer src="https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.min.js"
+        integrity="sha384-HHW54r639fK42Ip0coGF3mz8oSiGn0eEoWNTLs75X7H63pLSDBa0Tqs0RwGmLlXE" crossorigin="anonymous"></script>
+      <script is:inline>
+        addEventListener('DOMContentLoaded', () => {
+          const nodes = [...document.querySelectorAll('pre > code.language-mermaid')].map((code) => {
+            const div = document.createElement('div');
+            div.className = 'mermaid';
+            div.dataset.src = code.textContent;
+            code.parentElement.replaceWith(div);
+            return div;
+          });
+          const draw = async () => {
+            if (!window.mermaid) return; // CDN blocked: the source stays as text
+            const dark = document.documentElement.dataset.theme === 'dark';
+            mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral', fontFamily: 'Inter, sans-serif' });
+            await document.fonts.ready;
+            nodes.forEach((n) => { n.removeAttribute('data-processed'); n.textContent = n.dataset.src; });
+            await mermaid.run({ nodes });
+          };
+          draw();
+          addEventListener('themechange', draw);
+        });
+      </script>
+    </>
+  )}
+</Base>

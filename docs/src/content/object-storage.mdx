@@ -1,0 +1,54 @@
+---
+title: S3 or a folder
+description: Keep the whole board as readable JSON in S3, MinIO, R2, RustFS or a folder, with one writer at a time.
+column: storage
+order: 4
+icon: bucket
+tag: S3
+---
+import Callout from '../components/Callout.astro';
+
+The whole board (every project, task, plan, comment and event) can live in object storage as readable JSON: one file
+per project, plus `members.json` and a `lock.json`.
+
+```sh
+# ~/.config/agent-kanban/.env
+AGENT_KANBAN_STATE=s3://my-bucket/kanban?region=eu-west-1            # AWS S3
+AGENT_KANBAN_STATE=s3://kanban/team?endpoint=http://127.0.0.1:9000   # RustFS, MinIO, R2 (path-style)
+AGENT_KANBAN_STATE=file:///mnt/s3files/kanban                        # a folder, NFS, or an S3 Files mount
+AGENT_KANBAN_S3_ACCESS_KEY_ID=...      # else AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_SESSION_TOKEN
+AGENT_KANBAN_S3_SECRET_ACCESS_KEY=...
+```
+
+(Pick one `AGENT_KANBAN_STATE` line.)
+
+## One writer at a time
+
+Like Terraform's S3 state, the first server takes a lease in `lock.json` with a conditional write and renews it every
+sync. Servers on other machines open the board **read-only**: they see each change within one sync interval, the
+board shows *read-only*, and their edits are refused (HTTP 423). When the writer stops, the next server takes over.
+
+## The bucket is the only copy
+
+The server keeps nothing on disk. It loads the board into memory when it starts, and every edit is uploaded before
+it is confirmed. If the bucket can't be reached, the edit fails and the board stays readable.
+
+## Move boards between backends
+
+```sh
+agent-kanban state migrate --from ~/.config/agent-kanban/kanban.db \
+  --to 's3://kanban/team?endpoint=http://127.0.0.1:9000'
+agent-kanban state export > board.json          # backup of the configured board (stop the server first)
+agent-kanban state import --to file:///mnt/kanban board.json
+```
+
+## Try it locally
+
+```sh
+docker run -d -p 9000:9000 -e RUSTFS_ACCESS_KEY=rustfsadmin -e RUSTFS_SECRET_KEY=rustfsadmin rustfs/rustfs
+# then create the bucket
+```
+
+<Callout type="tip">
+Need several writers at once? Use [Postgres](/postgres/) instead.
+</Callout>
