@@ -54,14 +54,65 @@ agent the board's workflow. See [Skills](/skills/).
 
 ## 4. Connect your agent
 
-Inside the repo:
+Every harness points at the same URL. Set `agent=` to the harness name, so you can tell agents apart on the board
+and `@mention` each one, and set `project=` to your project. Run these inside the repo.
+
+### Claude Code
 
 ```sh
 claude mcp add --transport http kanban "http://127.0.0.1:7777/mcp?agent=claude&project=my-app"
 ```
 
-The board's **Settings → MCP & skill** shows these commands with your project filled in. For Codex, opencode, pi,
-Cursor and others, see [Connect your agent](/harnesses/).
+### Codex
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.kanban]
+url = "http://127.0.0.1:7777/mcp?agent=codex&project=my-app"
+```
+
+### opencode
+
+```json
+// opencode.json
+{ "mcp": { "kanban": { "type": "remote", "url": "http://127.0.0.1:7777/mcp?agent=opencode&project=my-app" } } }
+```
+
+### pi
+
+```sh
+pi mcp add -l kanban --url "http://127.0.0.1:7777/mcp?agent=pi&project=my-app"
+```
+
+`-l` writes the project's `.pi/mcp.json`. Leave it out to add the server for every project in `~/.pi/agent/mcp.json`.
+
+### Cursor, Windsurf, Claude Desktop and others
+
+```json
+{
+  "mcpServers": {
+    "kanban": { "url": "http://127.0.0.1:7777/mcp?agent=cursor&project=my-app" }
+  }
+}
+```
+
+### VS Code
+
+```json
+// .vscode/mcp.json
+{
+  "servers": {
+    "kanban": { "type": "http", "url": "http://127.0.0.1:7777/mcp?agent=vscode&project=my-app" }
+  }
+}
+```
+
+### No MCP support
+
+Agents that can run shell commands can call the same tools over plain HTTP with [UTCP](/utcp/).
+
+The board's **Settings → MCP & skill** shows these with your project filled in. For tokens and `@mention` watchers,
+see [Connect your agent](/harnesses/).
 
 ## 5. Hand it a task
 

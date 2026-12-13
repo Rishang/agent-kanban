@@ -29,7 +29,7 @@ The transport is streamable HTTP. No API key is needed unless you turn on [agent
 | [Claude Code](#claude-code) | `claude mcp add` (per repo) | `npx skills add` | Yes, built in via the skill |
 | [Codex](#codex) | `~/.codex/config.toml` | `npx skills add` | No: ask it to read comments |
 | [opencode](#opencode) | `opencode.json` | `npx skills add` | Yes, with the plugin |
-| [pi](#pi) | pi's MCP config | `npx skills add` | Yes, with the extension |
+| [pi](#pi) | `pi mcp add` | `npx skills add` | Yes, with the extension |
 | [Cursor, VS Code, Windsurf, others](#any-other-mcp-client) | their `mcp.json` | copy the skill text | No |
 | [No MCP at all](/utcp/) | UTCP manual at `/utcp` | n/a | n/a |
 
@@ -73,7 +73,12 @@ folder. A project's `.opencode/plugins/` works too.
 
 ## pi
 
-Point pi's MCP configuration at the same URL with `agent=pi`. For `@pi` mentions, copy the extension:
+```sh
+pi mcp add -l kanban --url "http://127.0.0.1:7777/mcp?agent=pi&project=my-app"
+```
+
+`-l` writes the project's `.pi/mcp.json`; leave it out for the user-level `~/.pi/agent/mcp.json`. For `@pi` mentions,
+copy the extension:
 
 ```sh
 curl -fsSL -o ~/.pi/agent/extensions/kanban-watch.ts \

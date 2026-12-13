@@ -117,9 +117,9 @@ kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--b
 .doc-head h1 { font: 400 42px/1.12 var(--serif); letter-spacing: -.015em; margin: 0 0 8px; }
 .lede { margin: 0; color: var(--muted); font-size: 17px; }
 
-.toc { position: sticky; top: 96px; align-self: start; display: grid; gap: 2px; font-size: 13px; max-height: calc(100vh - 120px); overflow-y: auto; }
-.toc-head { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 8px; }
-.toc a { color: var(--muted); padding: 3px 0 3px 12px; border-left: 1px solid var(--border); }
+.toc { position: sticky; top: 96px; align-self: start; display: grid; gap: 2px; font-size: 14.5px; max-height: calc(100vh - 120px); overflow-y: auto; }
+.toc-head { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin-bottom: 8px; }
+.toc a { color: var(--muted); padding: 4px 0 4px 12px; line-height: 1.4; border-left: 1px solid var(--border); }
 .toc a.d3 { padding-left: 24px; }
 .toc a:hover { color: var(--text); border-color: var(--accent); }
 
