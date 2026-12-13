@@ -16,7 +16,7 @@ export type ColumnId = 'start' | 'agents' | 'storage' | 'internals';
 export const columns: { id: ColumnId; title: string; color: string }[] = [
   { id: 'start', title: 'Start here', color: 'var(--ht)' },
   { id: 'agents', title: 'Agent workflow', color: 'var(--hs)' },
-  { id: 'storage', title: 'Storage & sync', color: 'var(--hb)' },
+  { id: 'storage', title: 'Storage providers', color: 'var(--hb)' },
   { id: 'internals', title: 'Under the hood', color: 'var(--hk)' },
 ];
 
