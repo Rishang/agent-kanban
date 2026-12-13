@@ -53,11 +53,31 @@ const hasMermaid = body.includes('language-mermaid');
           });
           const draw = async () => {
             if (!window.mermaid) return; // CDN blocked: the source stays as text
+            // D2-style: navy ink, a different pastel fill per box, italic edge labels.
+            // For a sketchy look instead, set LOOK to 'handDrawn'.
+            const LOOK = 'classic';
             const dark = document.documentElement.dataset.theme === 'dark';
-            mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'neutral', fontFamily: 'Inter, sans-serif' });
+            const ink = dark ? '#8fb3ff' : '#1d3fa8';
+            const fills = dark ? ['#1c2a44', '#3a3220', '#1f3329', '#3a2226', '#2c2540'] : ['#e7f1ff', '#fff3cd', '#d1e7dd', '#f8d7da', '#ece4f7'];
+            mermaid.initialize({
+              startOnLoad: false, look: LOOK, theme: 'base', fontFamily: 'Inter, sans-serif',
+              flowchart: { curve: 'basis' },
+              themeVariables: {
+                fontFamily: 'Inter, sans-serif', fontSize: '15px', darkMode: dark, background: 'transparent',
+                primaryColor: fills[0], primaryBorderColor: ink, primaryTextColor: dark ? '#e6ecff' : '#0f1b3d',
+                lineColor: ink, textColor: dark ? '#e6ecff' : '#0f1b3d',
+                clusterBkg: dark ? 'rgba(97,140,239,.10)' : '#e4eafc', clusterBorder: ink,
+                edgeLabelBackground: dark ? '#141821' : '#f4f6fd',
+              },
+            });
             await document.fonts.ready;
             nodes.forEach((n) => { n.removeAttribute('data-processed'); n.textContent = n.dataset.src; });
             await mermaid.run({ nodes });
+            // one pastel per box, in order, like D2's per-shape fills
+            nodes.forEach((n) => n.querySelectorAll('g.node').forEach((g, i) =>
+              g.querySelectorAll('rect, polygon, path, circle, ellipse').forEach((el) => {
+                if (el.getAttribute('fill') !== 'none') el.style.fill = fills[i % fills.length];
+              })));
           };
           draw();
           addEventListener('themechange', draw);

@@ -212,3 +212,8 @@ kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--b
 /* serif headings: text optical size and a little weight, so large sizes stay sturdy instead of thin and high-contrast.
    Declared last: the `font:` shorthands above reset these properties. */
 .hero h1, .doc-head h1, .features h2 { font-optical-sizing: none; font-variation-settings: 'opsz' 18; font-weight: 500; }
+
+/* diagrams: bold node labels, italic muted edge labels (D2 style) */
+.prose .mermaid .nodeLabel { font-weight: 600; }
+.prose .mermaid .edgeLabel, .prose .mermaid .edgeLabel p { font-style: italic; color: var(--muted) !important; }
+.prose .mermaid .cluster-label .nodeLabel { font-size: 17px; font-weight: 500; }
