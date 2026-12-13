@@ -22,6 +22,28 @@ AGENT_KANBAN_S3_SECRET_ACCESS_KEY=...
 
 (Pick one `AGENT_KANBAN_STATE` line.)
 
+## How it flows
+
+```mermaid
+flowchart TB
+  subgraph W["Machine 1: the writer"]
+    direction TB
+    u1["You + agent"] --> s1["agent-kanban"]
+  end
+  subgraph R["Machine 2: read-only"]
+    direction TB
+    u2["You + agent"] --> s2["agent-kanban"]
+  end
+  subgraph BK["Bucket or folder"]
+    lock["lock.json<br/>the lease"]
+    data[("project JSON files<br/>members.json")]
+  end
+  s1 -->|"holds and renews"| lock
+  s1 -->|"uploads each edit<br/>before confirming"| data
+  data -.->|"reloads every sync"| s2
+  s2 -.->|"edits refused (423)<br/>until the lease frees"| lock
+```
+
 ## One writer at a time
 
 Like Terraform's S3 state, the first server takes a lease in `lock.json` with a conditional write and renews it every

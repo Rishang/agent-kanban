@@ -20,6 +20,19 @@ is per project; credentials are per machine.
 This is a mirror for reading. To run the board itself on Supabase, see [Team board on Postgres](/postgres/).
 </Callout>
 
+## How it flows
+
+```mermaid
+flowchart LR
+  you["You + agent"] --> srv["agent-kanban"]
+  srv <--> db[("Board database<br/>source of truth")]
+  srv -->|"changed rows only"| t1[("kanban_plans")]
+  srv -->|"changed rows only"| t2[("kanban_tickets")]
+  t1 --> dash["Dashboards, SQL,<br/>other tools"]
+  t2 --> dash
+  dash -.-x|"edits don't come back"| srv
+```
+
 ## 1. Create the tables
 
 In the Supabase SQL editor:

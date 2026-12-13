@@ -17,6 +17,25 @@ database always keeps everything, so sync, export and the board work in every mo
 | **Project files** (default) | Plans synced both ways as `.mdx`; open tasks and stories written as YAML, one way |
 | Supabase | Plans and open tasks pushed to two tables, one way. See [Supabase mirror](/supabase-mirror/) |
 
+## How it flows
+
+```mermaid
+flowchart LR
+  you["You, on the board"] --> srv["agent-kanban"]
+  agent["Agent over MCP"] --> srv
+  srv <--> db[("Board database<br/>keeps everything")]
+  subgraph repo[".agent-kanban/ in your repo"]
+    plans["plans/*.mdx"]
+    tasks["tasks/*.yml"]
+    stories["stories/*.yml"]
+  end
+  srv <-->|"both ways"| plans
+  srv -->|"one way"| tasks
+  srv -->|"one way"| stories
+  edit["You or an agent<br/>edits a plan file"] --> plans
+  repo --> git["git, grep, any agent"]
+```
+
 ## Plans as files
 
 Each markdown plan is also `.agent-kanban/plans/<id>-<title>.mdx`, synced both ways:

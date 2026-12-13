@@ -20,6 +20,23 @@ transaction pooler all work.
 
 ## How it stays consistent
 
+```mermaid
+sequenceDiagram
+  participant A as Alice's agent
+  participant SA as Alice's server
+  participant DB as Postgres
+  participant SB as Bob's server
+  participant B as Bob's board
+  A->>SA: move_task KB-7
+  SA->>DB: take the advisory lock
+  SA->>DB: write, commit, release
+  SA-->>A: done
+  loop every 2 s
+    SB->>DB: anything new?
+  end
+  SB-->>B: KB-7 moves live
+```
+
 - Every write first takes a board-wide advisory lock, so writes from all servers run one at a time against the latest
   committed state (READ COMMITTED). There are no lost updates or duplicate task numbers, and deadlocks are retried.
   A write takes milliseconds, so the queue is fine for a team.

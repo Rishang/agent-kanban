@@ -35,6 +35,18 @@ Precedence: **flags > environment > `.env` > `settings.json`**.
 | Postgres or Supabase | A team editing at the same time | [Team board on Postgres](/postgres/) |
 | S3 or a folder | The board as JSON files in a bucket, one writer at a time | [S3 or a folder](/object-storage/) |
 
+```mermaid
+flowchart LR
+  you["You, on the board"] --> srv["agent-kanban server<br/>127.0.0.1:7777"]
+  agent["Your agent, over MCP"] --> srv
+  srv -->|"nothing set"| sqlite[("kanban.db<br/>local SQLite")]
+  srv -->|"TURSO_URL"| turso[("local kanban.db<br/>synced through Turso")]
+  srv -->|"STATE=postgres://"| pg[("Postgres or Supabase")]
+  srv -->|"STATE=s3:// or file://"| s3[("JSON in a bucket<br/>or folder")]
+  srv -.->|"per project, optional"| files["Files in your repo"]
+  srv -.->|"per project, optional"| mirror["Supabase mirror"]
+```
+
 Separately, per project, plans and tasks can also be written as [files in your repo](/project-files/) or pushed to
 a [Supabase mirror](/supabase-mirror/).
 

@@ -12,6 +12,29 @@ Local-only by default. Set a remote in `~/.config/agent-kanban/.env` and every m
 pushes its edits shortly after they happen, and pulls everyone else's every `syncInterval` (default `30s`). One remote
 holds all projects.
 
+## How it flows
+
+You and your agent always work against the local copy, so the board stays fast and works offline. The remote only
+passes edits between machines.
+
+```mermaid
+flowchart TB
+  subgraph L["Laptop"]
+    direction TB
+    ua["You + agent"] --> sa["agent-kanban"]
+    sa <--> da[("kanban.db")]
+  end
+  subgraph D["Desktop"]
+    direction TB
+    ub["You + agent"] --> sb["agent-kanban"]
+    sb <--> db[("kanban.db")]
+  end
+  da -->|"push edits"| remote[("Turso Cloud or<br/>self-hosted tursodb")]
+  db -->|"push edits"| remote
+  remote -.->|"pull every 30s"| da
+  remote -.->|"pull every 30s"| db
+```
+
 ## Option A: Turso Cloud
 
 ```sh

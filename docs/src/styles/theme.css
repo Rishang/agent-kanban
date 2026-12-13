@@ -216,4 +216,5 @@ kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--b
 /* diagrams: bold node labels, italic muted edge labels (D2 style) */
 .prose .mermaid .nodeLabel { font-weight: 600; }
 .prose .mermaid .edgeLabel, .prose .mermaid .edgeLabel p { font-style: italic; color: var(--muted) !important; }
+.prose .mermaid foreignObject { overflow: visible; }
 .prose .mermaid .cluster-label .nodeLabel { font-size: 17px; font-weight: 500; }
