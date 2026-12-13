@@ -9,7 +9,7 @@
   --hk: light-dark(#a626a4, #c678dd); --hs: light-dark(#50a14f, #98c379); --hb: light-dark(#c18401, #e5c07b);
   --ht: light-dark(#4078f2, #61afef); --hl: light-dark(#0184bc, #56b6c2); --hv: light-dark(#e45649, #e06c75);
   --code: light-dark(rgba(129,139,152,.12), rgba(101,108,118,.2)); --pre: light-dark(#f6f8fa, #141417);
-  --sans: Inter, system-ui, sans-serif; --serif: 'Instrument Serif', Georgia, serif; --mono: 'JetBrains Mono', ui-monospace, monospace;
+  --sans: Inter, system-ui, sans-serif; --serif: 'Source Serif 4', Georgia, serif; --mono: 'JetBrains Mono', ui-monospace, monospace;
   --rail-w: 264px;
 }
 :root[data-theme='light'] { color-scheme: light; }
@@ -61,7 +61,7 @@ kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--b
 
 /* ---------- home ---------- */
 .hero { display: flex; align-items: center; gap: 24px; padding: 48px 40px 20px; }
-.hero h1 { font: 400 clamp(48px, 6vw, 76px)/1 var(--serif); letter-spacing: -.01em; margin: 0 0 16px; }
+.hero h1 { font: 400 clamp(40px, 4.6vw, 64px)/1.08 var(--serif); letter-spacing: -.02em; margin: 0 0 18px; }
 .hero p { font-size: 19px; color: var(--muted); max-width: 640px; margin: 0; line-height: 1.5; }
 .hero-art { width: 360px; flex-shrink: 0; margin-left: auto; }
 .hero-art .orbit { fill: none; stroke: var(--hl); stroke-opacity: .45; stroke-width: 1.2; }
@@ -112,7 +112,7 @@ kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--b
 .doc-head { display: flex; gap: 18px; align-items: flex-start; padding-bottom: 22px; margin-bottom: 8px; border-bottom: 1px solid var(--border); }
 .doc-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 13px; flex-shrink: 0; margin-top: 6px;
   color: var(--c); background: color-mix(in oklab, var(--c) 14%, var(--card)); border: 1px solid color-mix(in oklab, var(--c) 25%, var(--border)); }
-.doc-head h1 { font: 400 46px/1.1 var(--serif); margin: 0 0 6px; }
+.doc-head h1 { font: 400 42px/1.12 var(--serif); letter-spacing: -.015em; margin: 0 0 8px; }
 .lede { margin: 0; color: var(--muted); font-size: 17px; }
 
 .toc { position: sticky; top: 96px; align-self: start; display: grid; gap: 2px; font-size: 13px; max-height: calc(100vh - 120px); overflow-y: auto; }
@@ -196,7 +196,7 @@ kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--b
 .ghost { color: var(--muted); font-weight: 500; font-size: 14px; border-bottom: 1px dashed var(--border); }
 .ghost:hover { color: var(--text); border-color: var(--muted); }
 .features { padding: 8px 40px 48px; }
-.features h2 { font: 400 36px/1.1 var(--serif); margin: 0 0 4px; }
+.features h2 { font: 400 34px/1.15 var(--serif); letter-spacing: -.015em; margin: 0 0 6px; }
 .features > p { color: var(--muted); margin: 0 0 18px; }
 .feature-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .feature { display: grid; grid-template-columns: 20px 1fr; gap: 2px 12px; padding: 14px 16px; border-radius: 11px; background: var(--card);
@@ -206,3 +206,7 @@ kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--b
 .feature span { color: var(--muted); font-size: 13px; line-height: 1.45; }
 .feature:hover { border-color: color-mix(in oklab, var(--c) 45%, var(--border)); background: color-mix(in oklab, var(--c) 5%, var(--card)); }
 @media (max-width: 900px) { .features { padding: 8px 20px 40px; } }
+
+/* serif headings: text optical size and a little weight, so large sizes stay sturdy instead of thin and high-contrast.
+   Declared last: the `font:` shorthands above reset these properties. */
+.hero h1, .doc-head h1, .features h2 { font-optical-sizing: none; font-variation-settings: 'opsz' 18; font-weight: 500; }
