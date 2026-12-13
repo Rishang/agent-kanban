@@ -12,7 +12,7 @@ export const features: { icon: string; title: string; text: string; href: string
   { icon: 'search', title: 'Search everything', text: 'Every project, ranked, with is:open @claude #bug prio:high.', href: 'board/#search', color: 'var(--hv)' },
   { icon: 'pulse', title: 'Live + Activity', text: 'Changes stream over SSE; Activity shows who did what, and how.', href: 'board/#live-updates-and-activity', color: 'var(--hv)' },
   { icon: 'palette', title: 'Themes', text: 'Warm light and dark, eleven accents, your columns and labels.', href: 'board/#settings', color: 'var(--hv)' },
-  { icon: 'sync', title: 'Sync machines', text: 'Turso Cloud or self-hosted tursodb; local-only by default.', href: 'sync/', color: 'var(--hb)' },
+  { icon: 'sync', title: 'Cloud sync', text: 'Turso Cloud or self-hosted tursodb; local-only by default.', href: 'sync/', color: 'var(--hb)' },
   { icon: 'database', title: 'Team on Postgres', text: 'Many servers, one database, writes queued so none are lost.', href: 'postgres/', color: 'var(--hb)' },
   { icon: 'bucket', title: 'S3 or a folder', text: 'The board as JSON in a bucket, one writer at a time.', href: 'object-storage/', color: 'var(--hb)' },
   { icon: 'file', title: 'Files in git', text: 'Plans as .mdx synced both ways; tasks and stories as YAML.', href: 'project-files/', color: 'var(--hb)' },
