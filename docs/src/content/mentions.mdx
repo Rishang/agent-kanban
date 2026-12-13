@@ -25,6 +25,7 @@ it and hands the lines to the agent differently.
 | [opencode](#opencode) | A plugin queues each mention as a prompt | Copy one plugin file | Supported |
 | [pi](#pi) | An extension starts a follow-up turn | Copy one extension file | Supported |
 | [Codex](#codex) | Nothing wakes it yet | n/a | Not supported yet |
+| [Cursor](#cursor) | Nothing wakes it yet | n/a | Not supported yet |
 | [Others](#other-harnesses) | Nothing, unless you wire `watch` up | n/a | DIY |
 
 ### Claude Code
@@ -72,6 +73,11 @@ The opencode and pi watchers answer to `opencode` / `pi`; set `AGENT_KANBAN_AGEN
 **Not supported yet.** agent-kanban has no Codex watcher yet, so `@codex` comments wait on the board until
 you ask. Until it does, ask in the Codex chat: *"Read the comments on KB-12 and answer them."* The agent reads them with
 `get_task` and replies in the thread with `add_comment reply_to`.
+
+### Cursor
+
+**Not supported yet.** Cursor has no watcher either, so `@cursor` comments wait the same way. Ask in Cursor's chat:
+*"Read the comments on KB-12 and answer them."*
 
 ### Other harnesses
 

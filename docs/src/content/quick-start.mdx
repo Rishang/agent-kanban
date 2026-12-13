@@ -9,7 +9,7 @@ tag: Beginner
 import Callout from '../components/Callout.astro';
 
 agent-kanban is a local kanban board your coding agents work on alongside you. One Go binary serves the board, the
-database and an [MCP](https://modelcontextprotocol.io) endpoint, so Claude Code, Codex, opencode, pi or any MCP client
+database and an [MCP](https://modelcontextprotocol.io) endpoint, so Claude Code, Codex, opencode, pi, Cursor or any MCP client
 can pick up a task, post progress and hand it back for review.
 
 ![opencode in the terminal picks SHOP-1, fixes it and moves it to Review while the board updates live](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/agent.gif)
@@ -86,12 +86,23 @@ pi mcp add -l kanban --url "http://127.0.0.1:7777/mcp?agent=pi&project=my-app"
 
 `-l` writes the project's `.pi/mcp.json`. Leave it out to add the server for every project in `~/.pi/agent/mcp.json`.
 
-### Cursor, Windsurf, Claude Desktop and others
+### Cursor
+
+```json
+// .cursor/mcp.json (this project) or ~/.cursor/mcp.json (every project)
+{
+  "mcpServers": {
+    "kanban": { "url": "http://127.0.0.1:7777/mcp?agent=cursor&project=my-app" }
+  }
+}
+```
+
+### Windsurf, Claude Desktop and others
 
 ```json
 {
   "mcpServers": {
-    "kanban": { "url": "http://127.0.0.1:7777/mcp?agent=cursor&project=my-app" }
+    "kanban": { "url": "http://127.0.0.1:7777/mcp?agent=windsurf&project=my-app" }
   }
 }
 ```
