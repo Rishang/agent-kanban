@@ -7,6 +7,10 @@
 # Env overrides:
 #   VERSION=v1.0.0   install a specific tag (default: latest)
 #   INSTALL_DIR=...  install into this directory instead of the auto-detected one
+#   AUTOSTART=0      skip registering the server to start at login/boot
+#
+# Autostart: systemd --user on Linux and WSL2 (needs systemd=true in /etc/wsl.conf),
+# a launchd LaunchAgent on macOS. Native Windows: use install.ps1.
 #
 set -euo pipefail
 
@@ -14,6 +18,7 @@ REPO="Rishang/agent-kanban"
 BINARY="agent-kanban"
 VERSION="${VERSION:-latest}"
 INSTALL_DIR="${INSTALL_DIR:-}"
+AUTOSTART="${AUTOSTART:-1}"
 
 info() { printf '\033[0;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[0;33mwarn:\033[0m %s\n' "$*" >&2; }
@@ -141,6 +146,59 @@ else
   sudo mv "${TMPDIR_}/${BINARY}" "${INSTALL_DIR}/${BINARY}"
 fi
 
+# --- autostart ----------------------------------------------------------------
+# Best effort: a failure here warns but never fails the install.
+setup_autostart() {
+  local bin="${INSTALL_DIR}/${BINARY}"
+  case "$OS" in
+    linux)
+      if ! systemctl --user show-environment >/dev/null 2>&1; then
+        warn "no systemd user session, skipping autostart (WSL: add 'systemd=true' under [boot] in /etc/wsl.conf, then 'wsl --shutdown')"
+        return 0
+      fi
+      local unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+      mkdir -p "$unit_dir"
+      cat >"${unit_dir}/${BINARY}.service" <<EOF
+[Unit]
+Description=agent-kanban server
+
+[Service]
+ExecStart=${bin} serve
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+EOF
+      systemctl --user daemon-reload
+      systemctl --user enable "${BINARY}.service" >/dev/null 2>&1
+      systemctl --user restart "${BINARY}.service" || { warn "service failed to start: journalctl --user -u ${BINARY}"; return 0; }
+      # Linger = start at boot without a login session (may need polkit/root; optional).
+      loginctl enable-linger "$USER" >/dev/null 2>&1 || warn "could not enable linger: starts at first login, not boot (sudo loginctl enable-linger $USER)"
+      info "systemd user service enabled: systemctl --user status ${BINARY}"
+      ;;
+    darwin)
+      local plist="$HOME/Library/LaunchAgents/com.rishang.${BINARY}.plist"
+      mkdir -p "$(dirname "$plist")" "$HOME/Library/Logs"
+      cat >"$plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.rishang.${BINARY}</string>
+  <key>ProgramArguments</key><array><string>${bin}</string><string>serve</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardErrorPath</key><string>${HOME}/Library/Logs/${BINARY}.log</string>
+  <key>StandardOutPath</key><string>${HOME}/Library/Logs/${BINARY}.log</string>
+</dict></plist>
+EOF
+      launchctl bootout "gui/$(id -u)" "$plist" >/dev/null 2>&1 || true
+      launchctl bootstrap "gui/$(id -u)" "$plist" || { warn "launchctl bootstrap failed"; return 0; }
+      info "LaunchAgent loaded: ${plist}"
+      ;;
+  esac
+}
+
 printf '\n'
 info "Installed ${BINARY} ${VERSION} to ${INSTALL_DIR}/${BINARY}"
 
@@ -151,4 +209,5 @@ case ":${PATH}:" in
     printf '     Add it with:  export PATH="%s:$PATH"\n' "$INSTALL_DIR"
     ;;
 esac
+[ "$AUTOSTART" = 0 ] || setup_autostart
 info "Next: cd your-project && ${BINARY}   (then: npx skills add Rishang/agent-kanban)"

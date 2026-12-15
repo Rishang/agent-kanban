@@ -37,6 +37,8 @@ irm https://raw.githubusercontent.com/Rishang/agent-kanban/main/install.ps1 | ie
 
 Both scripts download the release archive, verify its SHA-256 against `checksums.txt`, and install into a user-level directory (no admin rights or sudo needed as long as that directory is writable). Set `VERSION=v1.2.3` to pin a release and `INSTALL_DIR` to choose the folder. You can also grab an archive from [Releases](https://github.com/Rishang/agent-kanban/releases/latest), or build with `task build`.
 
+Both scripts also start the server automatically: a systemd user service on Linux and WSL2 (WSL needs `systemd=true` in `/etc/wsl.conf`), a LaunchAgent on macOS, and a logon scheduled task on Windows. Set `AUTOSTART=0` to skip it.
+
 ```sh
 cd ~/code/my-app && agent-kanban # board at http://127.0.0.1:7777/#my-app
 npx skills add Rishang/agent-kanban   # installs the kanban and kanban-plan skills for Claude Code, Codex, opencode, pi and other agents (-g: for all projects)

@@ -107,6 +107,18 @@ function Install-AgentKanban {
     }
     if (($env:Path -split ';') -notcontains $installDir) { $env:Path = "$env:Path;$installDir" }
 
+    # Autostart: a per-user scheduled task at logon (no admin needed). Opt out with $env:AUTOSTART = "0".
+    if ($env:AUTOSTART -ne '0') {
+        try {
+            $action = New-ScheduledTaskAction -Execute $target -Argument 'serve'
+            $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+            $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+            Register-ScheduledTask -TaskName $Binary -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+            Start-ScheduledTask -TaskName $Binary
+            Info "Scheduled task '$Binary' registered: starts at logon"
+        } catch { Write-Warning "autostart not set up: $_" }
+    }
+
     Info "Next: cd your-project; $Binary   (then: npx skills add Rishang/agent-kanban)"
 }
 
