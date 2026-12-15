@@ -33,6 +33,16 @@ folder, so no sudo or admin rights are needed. `VERSION=v1.2.3` pins a release a
 You can also download an archive from [Releases](https://github.com/Rishang/agent-kanban/releases/latest), or build
 from source with `task build`.
 
+Both scripts also start the server automatically, so the board is up after a reboot or login:
+
+| Platform | Mechanism |
+| --- | --- |
+| Linux, WSL2 | systemd user service `agent-kanban` (WSL needs `systemd=true` under `[boot]` in `/etc/wsl.conf`) |
+| macOS | LaunchAgent `com.rishang.agent-kanban`, log in `~/Library/Logs/agent-kanban.log` |
+| Windows | per-user scheduled task `agent-kanban`, runs at logon |
+
+Set `AUTOSTART=0` to skip it. On Linux the installer also tries `loginctl enable-linger` so the service starts at boot, not only at login.
+
 ## 2. Start the board in a repo
 
 ```sh
