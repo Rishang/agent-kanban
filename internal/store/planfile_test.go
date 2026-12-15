@@ -139,7 +139,7 @@ func TestPlanFiles(t *testing.T) {
 	other := filepath.Join(t.TempDir(), "victim.mdx")
 	os.WriteFile(other, []byte("keep"), 0o644)
 	os.Symlink(other, filepath.Join(repo, PlanDir, "sym.mdx"))
-	if err := writePlanFile(repo, PlanDir+"/sym.mdx", "# x", "draft", false); err == nil {
+	if err := writePlanFile(repo, PlanDir+"/sym.mdx", "# x", "draft", "", false); err == nil {
 		t.Error("write through a symlinked plan file should fail")
 	}
 	if b, _ := os.ReadFile(other); string(b) != "keep" {
@@ -148,7 +148,7 @@ func TestPlanFiles(t *testing.T) {
 	// nor a symlink to another file inside the repo
 	os.WriteFile(filepath.Join(repo, "main.go"), []byte("package main"), 0o644)
 	os.Symlink(filepath.Join(repo, "main.go"), filepath.Join(repo, PlanDir, "in.mdx"))
-	if err := writePlanFile(repo, PlanDir+"/in.mdx", "# x", "draft", false); err == nil {
+	if err := writePlanFile(repo, PlanDir+"/in.mdx", "# x", "draft", "", false); err == nil {
 		t.Error("write through a symlink to a repo file should fail")
 	}
 	if b, _ := os.ReadFile(filepath.Join(repo, "main.go")); string(b) != "package main" {

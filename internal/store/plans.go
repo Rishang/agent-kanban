@@ -212,7 +212,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			return Event{}, err
 		}
 		if files && t.PlanPath != "" && dir != "" { // no checkout here: the machine with one writes it in reconcile
-			if err := writePlanFile(dir, t.PlanPath, t.Plan, t.PlanStatus, !changed || via == "file" || in.Path != ""); err != nil {
+			if err := writePlanFile(dir, t.PlanPath, t.Plan, t.PlanStatus, t.Story, !changed || via == "file" || in.Path != ""); err != nil {
 				return Event{}, fmt.Errorf("write %s: %w", t.PlanPath, err)
 			}
 		}
@@ -289,12 +289,20 @@ func (d *DB) linkPlanFiles(pid string) {
 	if d.writable() != nil {
 		return // read-only: the plan_path links below would never reach the shared state; the writer links them
 	}
-	tasks, err := getTasks(d.db, pid, true)
+	tasks, err := getTasks(d.db, pid, nil)
 	if err != nil {
 		return
 	}
 	for _, t := range tasks {
-		if t.Plan == "" || t.PlanPath != "" || IsHTMLPlan(t.Plan) {
+		if t.Plan == "" || IsHTMLPlan(t.Plan) {
+			continue
+		}
+		// ponytail: reads every linked plan file on each write to catch a story move or a hand edit; track the
+		// story each file was written with if plan counts get large.
+		if t.PlanPath != "" { // linked: its front matter shows the task's story (it may have moved)
+			if err := setPlanFileStory(dir, t.PlanPath, t.Story); err != nil {
+				log.Printf("plan file %s: %v", t.PlanPath, err)
+			}
 			continue
 		}
 		rel := newPlanPath(t)
@@ -303,7 +311,7 @@ func (d *DB) linkPlanFiles(pid string) {
 		} else if _, err := os.Lstat(abs); err == nil {
 			continue
 		}
-		if err := writePlanFile(dir, rel, t.Plan, t.PlanStatus, false); err != nil {
+		if err := writePlanFile(dir, rel, t.Plan, t.PlanStatus, t.Story, false); err != nil {
 			log.Printf("plan file %s: %v", rel, err)
 			continue
 		}
