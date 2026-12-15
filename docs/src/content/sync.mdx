@@ -1,0 +1,80 @@
+---
+title: Cloud sync
+description: Keep a local copy on every machine and sync through Turso Cloud or a self-hosted tursodb server.
+column: storage
+order: 2
+icon: sync
+tag: Turso
+---
+import Callout from '../components/Callout.astro';
+
+Local-only by default. Set a remote in `~/.config/agent-kanban/.env` and every machine keeps its own `kanban.db`,
+pushes its edits shortly after they happen, and pulls everyone else's every `syncInterval` (default `30s`). One remote
+holds all projects.
+
+## How it flows
+
+You and your agent always work against the local copy, so the board stays fast and works offline. The remote only
+passes edits between machines.
+
+```mermaid
+flowchart TB
+  subgraph L["Laptop"]
+    direction TB
+    ua["You + agent"] --> sa["agent-kanban"]
+    sa <--> da[("kanban.db")]
+  end
+  subgraph D["Desktop"]
+    direction TB
+    ub["You + agent"] --> sb["agent-kanban"]
+    sb <--> db[("kanban.db")]
+  end
+  da -->|"push edits"| remote[("Turso Cloud or<br/>self-hosted tursodb")]
+  db -->|"push edits"| remote
+  remote -.->|"pull every 30s"| da
+  remote -.->|"pull every 30s"| db
+```
+
+## Option A: Turso Cloud
+
+```sh
+turso db create kanban && turso db show kanban --url && turso db tokens create kanban
+```
+
+```sh
+# ~/.config/agent-kanban/.env
+AGENT_KANBAN_TURSO_URL=libsql://kanban-<org>.turso.io
+AGENT_KANBAN_TURSO_TOKEN=eyJ...
+```
+
+## Option B: self-hosted
+
+`tursodb` has a sync server that speaks the same protocol as Turso Cloud.
+
+```sh
+# on the machine that holds the shared copy
+# (download tursodb from github.com/tursodatabase/turso/releases)
+tursodb ./kanban-remote.db --sync-server 0.0.0.0:8080
+```
+
+```sh
+# ~/.config/agent-kanban/.env on every machine
+AGENT_KANBAN_TURSO_URL=http://my-server:8080
+# AGENT_KANBAN_TURSO_TOKEN is optional for a self-hosted server
+```
+
+<Callout type="warn">
+The self-hosted server has no auth or TLS of its own. Keep it on a private network or VPN (Tailscale, say), or put it
+behind a reverse proxy. Turso documents it for development and testing.
+</Callout>
+
+## Good to know
+
+- The first start with sync needs the remote, to set up the local copy. Start with a fresh `--db` when you turn
+  sync on; an existing local database is not merged in. To bring an existing board, export it first and import it
+  after.
+- Conflicts resolve as last push wins. Keep JSON exports (**Settings → Data**) as backups.
+- Upgrade every machine together: a newer version can add columns that older ones can't write.
+- [@mentions](/mentions/) written on other machines wake your agents too.
+
+For several people editing at once, [Postgres](/postgres/) handles concurrent writes better.

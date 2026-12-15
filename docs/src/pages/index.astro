@@ -1,0 +1,88 @@
+---
+import Base from '../layouts/Base.astro';
+import Icon from '../components/Icon.astro';
+import { columns, byColumn, url } from '../docs';
+import { features } from '../features';
+---
+<Base title="agent-kanban docs">
+  <section class="hero">
+    <div>
+      <h1>Hand your agent a task.<br />You steer, it ships.</h1>
+      <p>Everything you need to run agent-kanban, connect Claude Code, Codex, opencode, pi or Cursor, and keep the board
+        where your team can reach it.</p>
+      <div class="hero-links">
+        <a class="btn" href={url('quick-start/')}>Quick start <Icon name="arrow" size={15} /></a>
+        <a class="ghost" href="#features">Every feature at a glance</a>
+      </div>
+    </div>
+    <svg class="hero-art" viewBox="0 0 360 200" aria-hidden="true">
+      <ellipse class="orbit" cx="190" cy="118" rx="168" ry="52" transform="rotate(-12 190 118)" />
+      <g class="sheet back" transform="rotate(8 230 80)"><rect class="paper" x="160" y="22" width="140" height="132" rx="16" /><path d="M182 48h70M182 66h90M182 84h56" /></g>
+      <g class="sheet front" transform="rotate(-4 150 110)">
+        <rect class="shade" x="94" y="58" width="132" height="126" rx="18" />
+        <rect class="paper" x="88" y="46" width="132" height="126" rx="18" />
+        <rect class="bar" x="110" y="72" width="24" height="62" rx="6" fill="#61afef" />
+        <rect class="bar" x="142" y="72" width="24" height="42" rx="6" fill="#e5c07b" />
+        <rect class="bar" x="174" y="72" width="24" height="76" rx="6" fill="#98c379" />
+      </g>
+      <circle class="glow" cx="342" cy="86" r="11" /><circle class="moon" cx="342" cy="86" r="6" />
+      <path class="spark" d="M318 14l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" />
+      <circle class="spark" cx="282" cy="30" r="1.6" />
+    </svg>
+  </section>
+
+  <div class="views" role="group" aria-label="Layout">
+    <button class="active" data-view="kanban"><Icon name="grid" /> Kanban view</button>
+    <button data-view="list"><Icon name="list" /> List view</button>
+  </div>
+
+  <section class="board" id="board" data-view="kanban">
+    {columns.map((col) => {
+      const items = byColumn(col.id);
+      return (
+        <div class="column" style={`--c:${col.color}`}>
+          <div class="col-head">
+            <i></i><h2>{col.title}</h2><span class="count">{items.length}</span>
+          </div>
+          {items.map((d) => (
+            <a class="card" href={d.href}>
+              <span class="card-icon"><Icon name={d.icon} size={22} /></span>
+              <span class="card-body">
+                <b>{d.title}</b>
+                <span class="desc">{d.description}</span>
+                <span class="pill">{d.tag}</span>
+              </span>
+              <Icon name="arrow" size={16} class="go" />
+            </a>
+          ))}
+        </div>
+      );
+    })}
+  </section>
+
+  <section class="features" id="features">
+    <h2>Every feature at a glance</h2>
+    <p>Each tile opens the page that explains it.</p>
+    <div class="feature-grid">
+      {features.map((f) => (
+        <a class="feature" href={url(f.href)} style={`--c:${f.color}`}>
+          <Icon name={f.icon} size={20} />
+          <b>{f.title}</b>
+          <span>{f.text}</span>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <script>
+    const board = document.getElementById('board')!;
+    const buttons = document.querySelectorAll<HTMLButtonElement>('.views button');
+    const set = (view: string) => {
+      board.dataset.view = view;
+      buttons.forEach((b) => { b.classList.toggle('active', b.dataset.view === view); b.setAttribute('aria-pressed', String(b.dataset.view === view)); });
+      localStorage.setItem('docs-view', view);
+    };
+    buttons.forEach((b) => (b.onclick = () => set(b.dataset.view!)));
+    set(localStorage.getItem('docs-view') ?? 'kanban');
+  </script>
+</Base>

@@ -1,0 +1,154 @@
+---
+import '../styles/theme.css';
+import Icon from '../components/Icon.astro';
+import { columns, byColumn, url, repo } from '../docs';
+
+interface Props { title: string; description?: string }
+const { title, description = 'A local kanban board your coding agents work on alongside you.' } = Astro.props;
+const here = Astro.url.pathname;
+const isHome = here === url();
+const pageTitle = isHome ? 'agent-kanban docs' : `${title} · agent-kanban docs`;
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{pageTitle}</title>
+  <meta name="description" content={description} />
+  <link rel="icon" href={url('logo.svg')} type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400..600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script is:inline>
+    document.documentElement.dataset.theme = localStorage.getItem('docs-theme') ?? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  </script>
+</head>
+<body>
+  <aside class="rail" id="rail">
+    <a class="brand" href={url()}>
+      <img src={url('logo.svg')} width="30" height="30" alt="" />
+      <span>agent-kanban</span>
+    </a>
+    <nav class="rail-nav" aria-label="Docs">
+      <a class:list={['nav-item', { active: isHome }]} href={url()}><Icon name="home" /> Home</a>
+      {columns.map((col) => (
+        <div class="nav-group">
+          <div class="nav-head"><i style={`--dot:${col.color}`}></i>{col.title}</div>
+          {byColumn(col.id).map((d) => (
+            <a class:list={['nav-item', { active: here === d.href }]} href={d.href}><Icon name={d.icon} /> {d.title}</a>
+          ))}
+        </div>
+      ))}
+      <hr />
+      <a class="nav-item" href={repo}><Icon name="github" /> GitHub</a>
+      <a class="nav-item" href={`${repo}/releases`}><Icon name="tag" /> Releases</a>
+    </nav>
+    <div class="rail-card">
+      <Icon name="rocket" size={26} />
+      <strong>Start exploring</strong>
+      <p>One binary, one prompt, and your agent takes the next task.</p>
+      <a class="btn" href={url('quick-start/')}>Get started <Icon name="arrow" size={15} /></a>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn menu" id="menu" aria-label="Menu" aria-controls="rail" aria-expanded="false"><Icon name="menu" /></button>
+      <nav class="tabs">
+        <a class="active" href={url()}>Docs</a>
+        <a href={url('mcp-tools/')}>MCP tools</a>
+        <a href={`${repo}/releases`}>Changelog</a>
+        <a href={repo}>GitHub</a>
+      </nav>
+      <button class="search-box" id="search-open" aria-label="Search documentation">
+        <Icon name="search" /> <span>Search documentation…</span> <kbd>⌘ K</kbd>
+      </button>
+      <button class="icon-btn" id="theme" aria-label="Toggle theme"><Icon name="sun" class="i-sun" /><Icon name="moon" class="i-moon" /></button>
+    </header>
+    <slot />
+    <footer class="foot">
+      <span>agent-kanban · MIT</span>
+      <a href={`${repo}/tree/pages/docs`}>Edit these docs</a>
+    </footer>
+  </div>
+
+  <dialog class="search" id="search" aria-label="Search docs">
+    <div class="search-in"><Icon name="search" /><input id="q" placeholder="Search docs" aria-label="Search docs" autocomplete="off"
+      role="combobox" aria-controls="results" aria-expanded="true" aria-autocomplete="list" /><kbd>esc</kbd></div>
+    <ul id="results" role="listbox" aria-label="Results"></ul>
+  </dialog>
+
+  <script define:vars={{ index: url('search.json') }}>
+    const root = document.documentElement;
+    document.getElementById('theme').onclick = () => {
+      root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      localStorage.setItem('docs-theme', root.dataset.theme);
+      dispatchEvent(new Event('themechange')); // diagrams redraw in the new theme
+    };
+    const rail = document.getElementById('rail'), menu = document.getElementById('menu');
+    const setRail = (open) => { rail.classList.toggle('open', open); menu.setAttribute('aria-expanded', String(open)); };
+    menu.onclick = (e) => { e.stopPropagation(); setRail(!rail.classList.contains('open')); };
+    document.querySelector('.main').addEventListener('click', () => setRail(false));
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') setRail(false); });
+
+    const dlg = document.getElementById('search'), q = document.getElementById('q'), out = document.getElementById('results');
+    let pages, sel = 0;
+    const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    async function open() {
+      dlg.showModal(); q.select();
+      try {
+        pages ??= await fetch(index).then((r) => { if (!r.ok) throw new Error(r.statusText); return r.json(); });
+      } catch {
+        out.innerHTML = '<li class="none">Search is unavailable right now.</li>';
+        return;
+      }
+      render();
+    }
+    function render() {
+      const terms = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const hits = [];
+      for (const p of pages ?? []) {
+        if (!terms.length) { hits.push({ p, score: 0, href: p.href, label: p.title, sub: p.description }); continue; }
+        // a page matches when every word appears somewhere on it; each word then scores by where it appears
+        const all = `${p.title} ${p.description} ${p.text}`.toLowerCase();
+        if (!terms.every((t) => all.includes(t))) continue;
+        const has = (s, t) => s.toLowerCase().includes(t);
+        const score = terms.reduce((n, t) => n + (has(p.title, t) ? 10 : 0) + (has(p.description, t) ? 4 : 0) + 1, 0);
+        hits.push({ p, score, href: p.href, label: p.title, sub: p.description });
+        for (const h of p.headings) {
+          const n = terms.filter((t) => has(h.text, t)).length;
+          if (n) hits.push({ p, score: score / 2 + n * 6, href: `${p.href}#${h.slug}`, label: h.text, sub: p.title });
+        }
+      }
+      hits.sort((a, b) => b.score - a.score);
+      sel = 0;
+      out.innerHTML = hits.slice(0, 12).map((h, i) =>
+        `<li role="none"><a id="r${i}" role="option" aria-selected="${i === 0}" href="${h.href}" class="${i === 0 ? 'sel' : ''}"><b>${esc(h.label)}</b><span>${esc(h.sub)}</span></a></li>`).join('')
+        || '<li class="none" role="none">No matches</li>';
+      mark(0);
+    }
+    function mark(i) {
+      const links = [...out.querySelectorAll('a')];
+      links.forEach((a, j) => { a.classList.toggle('sel', j === i); a.setAttribute('aria-selected', String(j === i)); });
+      sel = i;
+      if (links[i]) { q.setAttribute('aria-activedescendant', links[i].id); links[i].scrollIntoView({ block: 'nearest' }); }
+      else q.removeAttribute('aria-activedescendant');
+    }
+    q.oninput = render;
+    q.onkeydown = (e) => {
+      const links = [...out.querySelectorAll('a')];
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && links.length) {
+        e.preventDefault();
+        mark((sel + (e.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length);
+      } else if (e.key === 'Enter' && links[sel]) location.href = links[sel].href;
+    };
+    dlg.onclick = (e) => { if (e.target === dlg) dlg.close(); };
+    document.getElementById('search-open').onclick = open;
+    addEventListener('keydown', (e) => {
+      const typing = /INPUT|TEXTAREA/.test(document.activeElement?.tagName);
+      if ((e.key === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) { e.preventDefault(); open(); }
+    });
+  </script>
+</body>
+</html>

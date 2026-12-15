@@ -1,0 +1,90 @@
+---
+title: UTCP
+description: Call every board tool as a plain HTTP request, from a UTCP client, curl or a script, with no MCP session.
+column: internals
+order: 1
+icon: api
+tag: Protocol
+---
+import Callout from '../components/Callout.astro';
+
+The same tools the [MCP endpoint](/mcp-tools/) serves are also published over [UTCP](https://www.utcp.io): a manual at
+`GET /utcp` with one HTTP call template per tool, and `POST /utcp/<tool>` to call one. No session, no handshake.
+Changes are attributed exactly as over MCP.
+
+## The manual
+
+```sh
+curl "http://127.0.0.1:7777/utcp?agent=my-agent&project=my-app"
+```
+
+```json
+{
+  "utcp_version": "1.0.1",
+  "manual_version": "v1.4.0",
+  "tools": [
+    {
+      "name": "create_task",
+      "description": "Create a task. …",
+      "inputs": { "type": "object", "required": ["body"], "properties": { "body": { "…": "the tool's own schema" } } },
+      "tool_call_template": {
+        "call_template_type": "http",
+        "http_method": "POST",
+        "url": "http://127.0.0.1:7777/utcp/create_task?agent=my-agent&project=my-app",
+        "body_field": "body"
+      }
+    }
+  ]
+}
+```
+
+The `agent` and `project` query works as on `/mcp`.
+
+## From a UTCP client
+
+```python
+from utcp.utcp_client import UtcpClient
+
+client = await UtcpClient.create(config={"manual_call_templates": [{
+    "name": "kanban", "call_template_type": "http", "http_method": "GET",
+    "url": "http://127.0.0.1:7777/utcp?agent=my-agent&project=my-app"}]})
+
+await client.call_tool("kanban.create_task", {"body": {"title": "Fix login"}})
+await client.call_tool("kanban.next_task", {})
+```
+
+## With curl
+
+```sh
+curl -X POST "http://127.0.0.1:7777/utcp/create_task?agent=bot&project=my-app" \
+  -H 'Content-Type: application/json' -d '{"title": "Fix login", "labels": ["bug"]}'
+
+curl -X POST "http://127.0.0.1:7777/utcp/next_task?agent=bot&project=my-app"
+```
+
+## Rules
+
+- A tool's arguments go under `body` and are sent as the JSON request body. Arguments outside `body` arrive as query
+  parameters, and are refused with a 400 that says so rather than silently dropped.
+- A tool without arguments is called with `{}`, or with no body at all.
+- Results come back as text. A tool error is an HTTP 400 with the message; an unknown tool is a 400 too.
+
+## With auth
+
+With [`AGENT_KANBAN_TOKEN`](/harnesses/#agent-auth) set, the manual declares the auth as `Bearer ${TOKEN}` and the
+client fills `${TOKEN}` from its own variables, namespaced by the manual name (`kanban_TOKEN` for a manual named
+`kanban`). The token itself never appears in the manual. Add the same auth to the manual call template so discovery
+passes too:
+
+```python
+{"name": "kanban", "call_template_type": "http", "http_method": "GET",
+ "url": "http://127.0.0.1:7777/utcp?agent=my-agent&project=my-app",
+ "auth": {"auth_type": "api_key", "api_key": "Bearer ${TOKEN}",
+          "var_name": "Authorization", "location": "header"}}
+# with config "variables": {"kanban_TOKEN": "<token>"} or env kanban_TOKEN
+```
+
+<Callout type="note">
+Fetching the manual registers the `agent` as a board member, like connecting over MCP. Requests that a browser marks
+as cross-site are refused, so a web page can't do that behind your back.
+</Callout>

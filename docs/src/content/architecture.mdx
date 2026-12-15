@@ -1,0 +1,67 @@
+---
+title: Architecture
+description: How one binary serves the UI, MCP and UTCP, and how the store keeps each backend consistent.
+column: internals
+order: 4
+icon: layers
+tag: Internals
+---
+
+## The shape
+
+```mermaid
+flowchart LR
+    B["Browser UI"] -->|"/api · SSE"| S["agent-kanban server"]
+    A["Agents"] -->|"/mcp · /utcp"| S
+    W["agent-kanban watch"] -->|"/api/events"| S
+    S --> St["store"]
+    St --> DB[("SQLite · Turso · Postgres · S3 / folder")]
+    St --> F[".agent-kanban/ files"]
+    St --> SB["Supabase mirror"]
+```
+
+One Go binary holds the server, the embedded web UI and the database engine. It is meant to listen on loopback (`127.0.0.1:7777` by default). The browser
+loads Vue, markdown and diagram libraries from jsDelivr, pinned and SRI-checked.
+
+## Store layers
+
+```mermaid
+flowchart TD
+    UI["API · MCP · Web UI"] -->|"exported store methods"| Domain["store domain<br/>tasks, plans, stories, comments, permissions"]
+    Domain -->|"write: writable? → begin → txn → commit → sync"| DB["DB<br/>*sql.DB + optional Adapter"]
+    DB --> Local["no URL<br/>local SQLite kanban.db"]
+    DB --> Turso["Turso<br/>libsql / https / http"]
+    DB --> Obj["object adapter<br/>s3:// · file://"]
+    DB --> PG["Postgres adapter<br/>postgres://"]
+```
+
+The domain code only runs SQL against the `*sql.DB` an adapter returns; no SQL or driver code lives outside
+`internal/store`.
+
+## Adapters
+
+```go
+type Adapter interface {
+	Connect(ctx) (*sql.DB, error)       // the SQL engine the store runs on
+	Push(ctx) error                     // send local changes to the remote
+	Pull(ctx) (changed bool, err error) // fetch remote changes
+}
+```
+
+Each adapter registers its URL schemes, so a new backend is one new file:
+
+| Scheme | Adapter | Consistency |
+|---|---|---|
+| none | local SQLite | single process |
+| `libsql`, `https`, `http` | Turso replica | local copy, push / pull, last push wins |
+| `s3`, `file` | object adapter | in-memory SQL loaded from the bucket; `lock.json` lease, one writer; every write uploads before commit |
+| `postgres`, `postgresql` | Postgres | one board-wide advisory lock per write transaction (READ COMMITTED), deadlocks retried |
+
+## Canonical state
+
+`state export` writes a row-level JSON dump that keeps the original ids, ordered by key, so exports are byte-stable:
+one document per project plus a members document. Imports run in one transaction, skip unknown columns, and move
+comment and event ids past the target's when they clash.
+
+The full design notes live in
+[`notes/architecture.md`](https://github.com/Rishang/agent-kanban/blob/main/notes/architecture.md).

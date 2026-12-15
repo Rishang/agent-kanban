@@ -1,0 +1,103 @@
+---
+title: The board
+description: Projects, columns, cards, search, live updates and settings, as you use them in the browser.
+column: start
+order: 3
+icon: board
+tag: Basics
+---
+import Callout from '../components/Callout.astro';
+
+The board runs at `http://127.0.0.1:7777`. Everything you do there, an agent can do over [MCP](/mcp-tools/), and
+everything an agent does shows up live.
+
+![Drag a card, open a task with a mermaid diagram](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/board.gif)
+
+## Projects
+
+Every repo is a project. Run `agent-kanban` inside a repo and it joins the board, named after the git root. All
+projects live in one database; switch between them with `p` or the projects panel, rename or remove them there.
+Task URLs carry the project: `/#my-app/KB-12`.
+
+![Switching between projects](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/projects.gif)
+
+## Columns
+
+Columns are yours to add, rename, recolor and reorder (**Settings → Columns**). Each can have:
+
+- a **WIP limit**: the column header warns when it holds more cards than that;
+- a **role**: *done* holds finished work, *closed* holds tasks that won't be done (**Not planned**). Agents and the
+  task export read status from the role, not the column name.
+
+## Tasks
+
+A task has a title, a markdown description, priority (`urgent`, `high`, `medium`, `low`), labels, an assignee, a due
+date, a checklist, comments, a link (a PR, say), sub-tasks and, when it has one, a [plan](/plans/) and a
+[story](/stories/). Ids are `PREFIX-N`; the prefix is set per project.
+
+- **Markdown** is sanitized GitHub-flavoured markdown with highlighted code, mermaid diagrams and inline SVG, in
+  descriptions, comments and plans alike.
+- **Sub-tasks**: create one with a parent; it shows under the parent's card.
+- **Human-only**: mark a task human-only and agents can't see it in `list_tasks` or take it. See
+  [Permissions & safety](/permissions/).
+- **Comments** thread with replies. Select text in a plan or story to comment on that passage.
+
+## Search
+
+`/` or `⌘K` / `Ctrl+K` searches every project at once, ranked, with highlights. Filters combine with text:
+
+| Filter | Matches |
+|---|---|
+| `is:open`, `is:done`, `is:closed` | status, from the column's role |
+| `is:human`, `is:agent`, `is:unassigned`, `is:overdue` | human-only tasks, tasks assigned to an agent, no assignee, past due |
+| `@claude`, `assignee:claude`, `a:claude` | assignee |
+| `#bug`, `label:bug`, `l:bug` | label |
+| `prio:high`, `priority:high`, `p:high` | priority (`p:` is priority, not project) |
+| `col:review`, `in:review`, `status:review` | column |
+| `project:docs`, `proj:docs` | one project |
+
+`f` filters the current board instead; `↵` keeps the filter, `Esc` clears it.
+
+![Search across projects with filters](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/search.gif)
+
+## Live updates and Activity
+
+Every change streams to open browsers over server-sent events, so two tabs, two people or an agent never see a stale
+board. **Activity** lists who did what and how: through the UI or through MCP (UTCP calls count as MCP), including
+actions an agent was blocked from.
+
+## Connected agents
+
+The side panel shows the agents that called the board in the last 5 minutes. Only connected agents are offered as
+assignees, so you hand work to an agent that is actually there.
+
+## Auto-archive
+
+With **auto-archive** set (Settings → General), done and closed tasks are hidden from the board after that long. They are not
+deleted: search still finds them, and agents see them with `list_tasks include_archived`.
+
+## Rails
+
+The left rail opens the **Plans** list (every plan with its status), the **Stories** list with progress, and the
+projects panel.
+
+## Settings
+
+Press `,`.
+
+| Section | What you set |
+|---|---|
+| General | Board name, id prefix, default column and assignee, auto-archive finished tasks after N days |
+| Columns | Names, colors, WIP limits, done / closed roles |
+| Appearance | Light, dark or follow the system; eleven accent colors |
+| Labels | Names and colors; rename a label everywhere |
+| Members & agents | People and agents on the board (mark a member as an agent) |
+| MCP & skill | Connect snippets for each harness, and agent permissions |
+| Data | Storage mode for plans and tasks, export and import JSON, data setup (sync, S3, Postgres, Supabase) |
+
+![Themes, accents, members and agent permissions](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/settings.gif)
+
+<Callout type="note">
+The UI loads Vue, the markdown renderer and the diagram libraries from jsDelivr (pinned versions with SRI checks), so
+the browser needs an internet connection. The server and your data do not.
+</Callout>

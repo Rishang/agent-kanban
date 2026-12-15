@@ -1,0 +1,61 @@
+---
+title: CLI
+description: serve, watch, state export / import / migrate and version, with every flag.
+column: internals
+order: 3
+icon: terminal
+tag: Reference
+---
+
+## `agent-kanban [serve]`
+
+```sh
+agent-kanban [serve] [--addr 127.0.0.1:7777] [--db FILE]
+```
+
+Starts the server and registers the current project (the git root, or this folder). If a server is already running,
+it only registers the project with it.
+
+| Flag | Default | Env |
+|---|---|---|
+| `--addr` | `127.0.0.1:7777` (from `settings.json`) | `AGENT_KANBAN_ADDR` |
+| `--db` | `~/.config/agent-kanban/kanban.db` | `AGENT_KANBAN_DB` |
+
+Keep it on a loopback address. The server doesn't enforce that: on a non-loopback address, any machine that can
+reach the port can use `/mcp`, `/utcp` and `/api`.
+
+## `agent-kanban watch`
+
+```sh
+agent-kanban watch --agent NAME [--project ID] [--task KB-12,...] [--addr ADDR]
+```
+
+Prints one line per board comment that @mentions `NAME` or `@agent`. Used by Claude Code's Monitor tool and the pi
+and opencode extensions. See [@mentions](/mentions/).
+
+| Flag | Does |
+|---|---|
+| `--agent` | Name to watch for (required); `@agent` also matches |
+| `--project` | Only this project (default: the project registered for this folder, else all) |
+| `--task` | Only these tasks, comma-separated, so parallel sessions each get their own |
+| `--addr` | Server address |
+
+## `agent-kanban state`
+
+Moves a whole board between storage backends as canonical JSON. Either side can be a SQLite file, `s3://`, `file://` or
+`postgres://`. Turso sides are refused.
+
+```sh
+agent-kanban state export > board.json                       # the configured board (stop the server first)
+agent-kanban state export --from s3://kanban/team > team.json # or any other side
+agent-kanban state import --to file:///mnt/kanban board.json  # replaces projects that exist there
+agent-kanban state migrate --from ~/.config/agent-kanban/kanban.db --to postgres://…
+```
+
+- `migrate` refuses a project the target already has; `import` replaces it.
+- Exports keep original ids and are byte-stable, so they diff well in git.
+- An import merges members and skips unknown columns with a warning, so a newer export still loads.
+
+## `agent-kanban version`
+
+Prints the version.

@@ -1,0 +1,11 @@
+---
+import Doc from '../layouts/Doc.astro';
+import { pages } from '../docs';
+
+export function getStaticPaths() {
+  return Object.keys(pages).map((slug) => ({ params: { slug } }));
+}
+const page = pages[Astro.params.slug!];
+const { default: Content, frontmatter } = page;
+---
+<Doc frontmatter={frontmatter} headings={page.getHeadings()}><Content /></Doc>

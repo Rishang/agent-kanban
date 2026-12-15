@@ -1,0 +1,157 @@
+---
+title: Quick start
+description: Install the binary, open the board, connect an agent and hand it a task. Five minutes.
+column: start
+order: 1
+icon: bolt
+tag: Beginner
+---
+import Callout from '../components/Callout.astro';
+
+agent-kanban is a local kanban board your coding agents work on alongside you. One Go binary serves the board, the
+database and an [MCP](https://modelcontextprotocol.io) endpoint, so Claude Code, Codex, opencode, pi, Cursor or any MCP client
+can pick up a task, post progress and hand it back for review.
+
+![opencode in the terminal picks SHOP-1, fixes it and moves it to Review while the board updates live](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/agent.gif)
+
+## 1. Install
+
+Prebuilt binaries for Linux amd64/arm64, macOS arm64 and Windows amd64:
+
+```sh
+# Linux / macOS
+curl -fsSL https://raw.githubusercontent.com/Rishang/agent-kanban/main/install.sh | bash
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/Rishang/agent-kanban/main/install.ps1 | iex
+```
+
+Both scripts download the release archive, check its SHA-256 against `checksums.txt` and install into a user-level
+folder, so no sudo or admin rights are needed. `VERSION=v1.2.3` pins a release and `INSTALL_DIR` picks the folder.
+You can also download an archive from [Releases](https://github.com/Rishang/agent-kanban/releases/latest), or build
+from source with `task build`.
+
+Both scripts also start the server automatically, so the board is up after a reboot or login:
+
+| Platform | Mechanism |
+| --- | --- |
+| Linux, WSL2 | systemd user service `agent-kanban` (WSL needs `systemd=true` under `[boot]` in `/etc/wsl.conf`) |
+| macOS | LaunchAgent `com.rishang.agent-kanban`, log in `~/Library/Logs/agent-kanban.log` |
+| Windows | per-user scheduled task `agent-kanban`, runs at logon |
+
+Set `AUTOSTART=0` to skip it. On Linux the installer also tries `loginctl enable-linger` so the service starts at boot, not only at login.
+
+## 2. Start the board in a repo
+
+```sh
+cd ~/code/my-app
+agent-kanban            # board at http://127.0.0.1:7777/#my-app
+```
+
+The project is named after the git root. Run `agent-kanban` in another repo and it joins the same server as a new
+project; if a server is already running, the command only registers the project with it.
+
+## 3. Install the skills
+
+```sh
+npx skills add Rishang/agent-kanban     # -g installs them for every project
+```
+
+This installs the `kanban`, `kanban-plan` and `kanban-stories` skills into each agent's skills folder. They teach the
+agent the board's workflow. See [Skills](/skills/).
+
+## 4. Connect your agent
+
+Every harness points at the same URL. Set `agent=` to the harness name, so you can tell agents apart on the board
+and `@mention` each one, and set `project=` to your project. Run these inside the repo.
+
+### Claude Code
+
+```sh
+claude mcp add --transport http kanban "http://127.0.0.1:7777/mcp?agent=claude&project=my-app"
+```
+
+### Codex
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.kanban]
+url = "http://127.0.0.1:7777/mcp?agent=codex&project=my-app"
+```
+
+### opencode
+
+```json
+// opencode.json
+{ "mcp": { "kanban": { "type": "remote", "url": "http://127.0.0.1:7777/mcp?agent=opencode&project=my-app" } } }
+```
+
+### pi
+
+```sh
+pi mcp add -l kanban --url "http://127.0.0.1:7777/mcp?agent=pi&project=my-app"
+```
+
+`-l` writes the project's `.pi/mcp.json`. Leave it out to add the server for every project in `~/.pi/agent/mcp.json`.
+
+### Cursor
+
+```json
+// .cursor/mcp.json (this project) or ~/.cursor/mcp.json (every project)
+{
+  "mcpServers": {
+    "kanban": { "url": "http://127.0.0.1:7777/mcp?agent=cursor&project=my-app" }
+  }
+}
+```
+
+### Windsurf, Claude Desktop and others
+
+```json
+{
+  "mcpServers": {
+    "kanban": { "url": "http://127.0.0.1:7777/mcp?agent=windsurf&project=my-app" }
+  }
+}
+```
+
+### VS Code
+
+```json
+// .vscode/mcp.json
+{
+  "servers": {
+    "kanban": { "type": "http", "url": "http://127.0.0.1:7777/mcp?agent=vscode&project=my-app" }
+  }
+}
+```
+
+### No MCP support
+
+Agents that can run shell commands can call the same tools over plain HTTP with [UTCP](/utcp/).
+
+The board's **Settings → MCP & skill** shows these with your project filled in. For tokens and `@mention` watchers,
+see [Connect your agent](/harnesses/).
+
+## 5. Hand it a task
+
+Create a task on the board (press `n`), then tell the agent:
+
+> Pick the next task from the kanban board and finish it.
+
+The agent calls `next_task`, then `start_task`, ticks the checklist with `update_progress`, and moves the task to
+**Review** with `finish_task`. You watch it happen live on the board.
+
+<Callout type="tip" title="Want a plan first?">
+For anything bigger than a bug fix, ask the agent to *plan first*. The `kanban-plan` skill has it attach a plan to the
+task and wait for your **Approve** on the board before it writes code. See [Plans](/plans/).
+</Callout>
+
+## What next
+
+- [The board](/board/): projects, columns, cards, search and settings.
+- [MCP tools](/mcp-tools/): everything an agent can call.
+- [@mentions](/mentions/): write `@claude` in a comment and the agent answers.
+- [Storage providers](/configuration/): share the board across machines or with a team.

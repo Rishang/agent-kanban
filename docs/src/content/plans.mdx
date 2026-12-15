@@ -1,0 +1,80 @@
+---
+title: Plans
+description: The agent writes a plan, you review and approve it on the board, then the agent builds.
+column: agents
+order: 3
+icon: plan
+tag: Workflow
+---
+import Callout from '../components/Callout.astro';
+
+An agent attaches an implementation plan to a task. You read it on the board, comment on any passage, edit it, and
+press **Approve**. Only then does the agent write code. The [`kanban-plan`](/skills/) skill teaches agents this loop.
+
+![Highlight a plan passage, ask @claude about it, and the agent replies in the thread](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/plan.gif)
+
+## The loop
+
+```mermaid
+flowchart LR
+    A["Agent: set_plan"] --> B["awaiting"]
+    B -->|"you comment"| C["Agent revises: new version"]
+    C --> B
+    B -->|"you Approve"| D["approved"]
+    D -->|"agent builds"| E["implemented"]
+    D -->|"build departs, logged"| F["implemented-deviations"]
+```
+
+## Formats
+
+- **Markdown or MDX.** Front matter and leading `import` / `export` lines are stripped; mermaid, code and SVG render.
+- **An html-plan-report page**, shown as a page with its `_assets` inlined, in a sandbox that can't reach the board.
+- Up to 1 MB.
+
+## Versions and status
+
+Every content change is a new numbered version and goes back to **awaiting**. Removing a plan keeps the numbering, so
+comments still say which version they were about.
+
+| Status | Meaning |
+|---|---|
+| `draft` | Not ready for review |
+| `awaiting` | Waiting for a person to review |
+| `approved` | A person approved this exact version on the board |
+| `implemented` | Built as approved |
+| `implemented-deviations` | Built, with departures logged by the agent; the approval stands |
+| `superseded` | Replaced by a new plan |
+
+Only a person approves, on the board, and only the exact version they were shown. A plan can be marked
+`implemented` only if that version was approved.
+
+## Review on the board
+
+- Read and edit the plan in the task drawer. Expand diagrams full screen with zoom and pan.
+- Select any passage to comment on it. `get_plan` shows the agent the open comments; it answers with
+  `add_comment reply_to`, and you resolve the thread. Comment `@claude` and the agent answers right away (see
+  [@mentions](/mentions/)).
+- An edit based on an older version is refused instead of overwriting a newer one.
+
+## Find plans
+
+The **Plans** rail on the board lists every plan with its status. Agents use `list_plans` (BM25 over title,
+description and body, plus `regex` and `status`).
+
+## Diagram checks
+
+`set_plan` lints an agent's mermaid. A diagram that won't render (unknown type, bad quoting, unbalanced
+brackets, wrong ER relations) is refused with the list of fixes; style advice (direction, size, themes) comes back with
+the saved version. [diagrams.md](https://github.com/Rishang/agent-kanban/blob/main/skills/kanban-plan/diagrams.md)
+says which diagram fits what.
+
+## Where plans live
+
+By default each markdown plan is also a file in the repo, `.agent-kanban/plans/<id>-<title>.mdx`, synced both ways.
+See [Files in your repo](/project-files/) for the storage modes, and [Supabase mirror](/supabase-mirror/) to
+push plans to a table.
+
+<Callout type="tip">
+A document can't approve itself: in a plan file's front matter only `draft`, `awaiting` and `superseded` count.
+Approval happens on the board.
+</Callout>

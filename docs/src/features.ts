@@ -1,0 +1,23 @@
+// The "every feature at a glance" grid on the home page. `href` is a doc page, optionally with an #anchor.
+export const features: { icon: string; title: string; text: string; href: string; color: string }[] = [
+  { icon: 'plug', title: 'MCP for any agent', text: 'Claude Code, Codex, opencode, pi, Cursor: one URL per project.', href: 'harnesses/', color: 'var(--ht)' },
+  { icon: 'tools', title: '25 MCP tools', text: 'next_task → start_task → update_progress → finish_task, and the rest.', href: 'mcp-tools/', color: 'var(--ht)' },
+  { icon: 'api', title: 'UTCP', text: 'The same tools as plain HTTP calls, no MCP session.', href: 'utcp/', color: 'var(--ht)' },
+  { icon: 'book', title: 'Skills', text: 'kanban, kanban-plan, kanban-stories: one npx command.', href: 'skills/', color: 'var(--ht)' },
+  { icon: 'plan', title: 'Plans, approved first', text: 'Agent writes a versioned plan; you comment, edit and Approve.', href: 'plans/', color: 'var(--hs)' },
+  { icon: 'stack', title: 'Stories', text: 'Group tasks and their plans into a larger piece of work.', href: 'stories/', color: 'var(--hs)' },
+  { icon: 'at', title: '@mentions', text: 'Comment @claude and the agent answers in the thread.', href: 'mentions/', color: 'var(--hs)' },
+  { icon: 'shield', title: 'Guardrails', text: 'Per-project permissions, human-only tasks, bearer token.', href: 'permissions/', color: 'var(--hs)' },
+  { icon: 'board', title: 'A board that reads like a doc', text: 'Markdown, mermaid, code, checklists, sub-tasks, WIP limits.', href: 'board/', color: 'var(--hv)' },
+  { icon: 'search', title: 'Search everything', text: 'Every project, ranked, with is:open @claude #bug prio:high.', href: 'board/#search', color: 'var(--hv)' },
+  { icon: 'pulse', title: 'Live + Activity', text: 'Changes stream over SSE; Activity shows who did what, and how.', href: 'board/#live-updates-and-activity', color: 'var(--hv)' },
+  { icon: 'palette', title: 'Themes', text: 'Warm light and dark, eleven accents, your columns and labels.', href: 'board/#settings', color: 'var(--hv)' },
+  { icon: 'sync', title: 'Cloud sync', text: 'Turso Cloud or self-hosted tursodb; local-only by default.', href: 'sync/', color: 'var(--hb)' },
+  { icon: 'database', title: 'Team on Postgres', text: 'Many servers, one database, writes queued so none are lost.', href: 'postgres/', color: 'var(--hb)' },
+  { icon: 'bucket', title: 'S3 or a folder', text: 'The board as JSON in a bucket, one writer at a time.', href: 'object-storage/', color: 'var(--hb)' },
+  { icon: 'file', title: 'Files in git', text: 'Plans as .mdx synced both ways; tasks and stories as YAML.', href: 'project-files/', color: 'var(--hb)' },
+  { icon: 'mirror', title: 'Supabase mirror', text: 'Push plans and open tasks to two tables, one-way.', href: 'supabase-mirror/', color: 'var(--hb)' },
+  { icon: 'code', title: 'HTTP API', text: 'The JSON API the board uses, plus the SSE event stream.', href: 'http-api/', color: 'var(--hk)' },
+  { icon: 'terminal', title: 'CLI', text: 'serve, watch, state export / import / migrate, version.', href: 'cli/', color: 'var(--hk)' },
+  { icon: 'box', title: 'One binary', text: 'Server, UI and database engine in one Go executable.', href: 'quick-start/', color: 'var(--hk)' },
+];
