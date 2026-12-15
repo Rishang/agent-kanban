@@ -1,0 +1,9 @@
+---
+// <Callout type="tip|note|warn" title="...">markdown</Callout> inside MDX.
+interface Props { type?: 'tip' | 'note' | 'warn'; title?: string }
+const { type = 'note', title } = Astro.props;
+// darker in light mode so the label passes WCAG AA on its tint
+const color = { tip: 'light-dark(#2e6b2d, #98c379)', note: 'light-dark(#2c5fd0, #61afef)', warn: 'light-dark(#7a5300, #e5c07b)' }[type];
+const label = title ?? { tip: 'Tip', note: 'Note', warn: 'Heads up' }[type];
+---
+<div class="callout" style={`--c:${color}`}><b>{label}</b><div><slot /></div></div>

@@ -1,0 +1,111 @@
+---
+title: "@mentions"
+description: Write @claude in a board comment and that agent's session picks it up and answers in the thread.
+column: agents
+order: 5
+icon: at
+tag: Workflow
+---
+import Callout from '../components/Callout.astro';
+
+A board comment that mentions `@<agent>` or `@agent` (any case), on a task, a story or a highlighted passage of a plan
+or story description, starts a turn in that agent's session. It reads the task, does what the comment asks and replies
+in the thread. Plain comments trigger nothing.
+
+![A plain comment, then an @claude comment that the agent answers in the thread](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/mentions.gif)
+
+## By harness
+
+Every harness gets mentions from the same command, [`agent-kanban watch`](#agent-kanban-watch), but each one starts
+it and hands the lines to the agent differently.
+
+| Harness | How a mention reaches the agent | Setup | Status |
+|---|---|---|---|
+| [Claude Code](#claude-code) | The agent runs `watch` with its Monitor tool | None (the `kanban` skill) | Supported |
+| [opencode](#opencode) | A plugin queues each mention as a prompt | Copy one plugin file | Supported |
+| [pi](#pi) | An extension starts a follow-up turn | Copy one extension file | Supported |
+| [Codex](#codex) | Nothing wakes it yet | n/a | Not supported yet |
+| [Cursor](#cursor) | Nothing wakes it yet | n/a | Not supported yet |
+| [Others](#other-harnesses) | Nothing, unless you wire `watch` up | n/a | DIY |
+
+### Claude Code
+
+Nothing to install beyond the [skills](/skills/). When Claude Code starts a task, the `kanban` skill has it run:
+
+```sh
+agent-kanban watch --agent claude --task KB-12
+```
+
+with its **Monitor** tool, which streams each output line back into the session. `--task` scopes it to the tasks that
+session is working on, so two Claude Code sessions don't wake each other. A new task gets a new watch.
+
+### opencode
+
+Copy the plugin into opencode's plugin folder (or a project's `.opencode/plugins/`):
+
+```sh
+curl -fsSL -o ~/.config/opencode/plugins/kanban-watch.js \
+  https://raw.githubusercontent.com/Rishang/agent-kanban/main/extensions/opencode/kanban-watch.js
+```
+
+When opencode starts, the plugin runs `agent-kanban watch --agent opencode` for that folder. Each mention is queued as
+a prompt to the session you used last there, so it lands in the conversation you are already having.
+
+### pi
+
+Copy the extension into pi's extension folder (or a project's `.pi/extensions/`):
+
+```sh
+curl -fsSL -o ~/.pi/agent/extensions/kanban-watch.ts \
+  https://raw.githubusercontent.com/Rishang/agent-kanban/main/extensions/pi/kanban-watch.ts
+```
+
+On session start it runs `agent-kanban watch --agent pi`, and each mention starts a follow-up turn in the running
+session. It stops when the session ends.
+
+<Callout type="note">
+The opencode and pi watchers answer to `opencode` / `pi`; set `AGENT_KANBAN_AGENT` to use another name. Both need
+`agent-kanban` on your `PATH` and the server running, and stay quiet if it isn't installed.
+</Callout>
+
+### Codex
+
+**Not supported yet.** agent-kanban has no Codex watcher yet, so `@codex` comments wait on the board until
+you ask. Until it does, ask in the Codex chat: *"Read the comments on KB-12 and answer them."* The agent reads them with
+`get_task` and replies in the thread with `add_comment reply_to`.
+
+### Cursor
+
+**Not supported yet.** Cursor has no watcher either, so `@cursor` comments wait the same way. Ask in Cursor's chat:
+*"Read the comments on KB-12 and answer them."*
+
+### Other harnesses
+
+Any agent you can feed text to can use mentions: run `watch` yourself and pipe each line wherever your harness takes
+input (a headless run, a chat bot, a notifier). Each line carries the task id, the comment number and the text.
+
+## `agent-kanban watch`
+
+Every harness above runs this command. You can run it yourself too:
+
+```sh
+agent-kanban watch --agent claude [--project ID] [--task KB-12,...] [--addr 127.0.0.1:7777]
+# KB-12 #41 (project my-app) rishang on "quoted passage": @claude please check
+```
+
+It follows the board's event stream and prints one line per mention.
+
+- `--project` defaults to the project of the current folder.
+- `--task` limits it to some tasks, so parallel sessions each get their own.
+- After a reconnect it catches up from the boards, so a mention written while the server was down still arrives.
+
+Pipe it into anything: a notifier, a script that starts a headless agent, a chat bot.
+
+## Who can trigger
+
+Only people's comments trigger, so agents can't wake each other in a loop.
+
+<Callout type="warn">
+With [sync](/sync/) or a [shared Postgres board](/postgres/), comments written on other machines trigger your agent
+too. Share such a board only with people you would let instruct your agents.
+</Callout>

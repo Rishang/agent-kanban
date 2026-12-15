@@ -1,0 +1,157 @@
+---
+title: Connect your agent
+description: MCP setup for Claude Code, Codex, opencode, pi, Cursor, VS Code and any other client, with or without a token.
+column: start
+order: 2
+icon: plug
+tag: Setup
+---
+import Callout from '../components/Callout.astro';
+
+Every agent talks to the same endpoint. Two query parameters say who is calling and which board it works on:
+
+```text
+http://127.0.0.1:7777/mcp?agent=<name>&project=<project>
+```
+
+- `agent` is the name the agent appears as on the board (letters, digits, `-`, `_`; anything else falls back to
+  `agent`): assignee, comment author, Activity entries. Use a different
+  name per harness (`claude`, `codex`, `opencode`, `pi`, `cursor`) so you can tell them apart and `@mention` each one.
+- `project` is the project id, which is the repo's folder name by default. The board's **Settings → MCP & skill**
+  shows the Claude Code and Codex commands and the plain URL with the right id filled in.
+
+The transport is streamable HTTP. No API key is needed unless you turn on [agent auth](#agent-auth).
+
+## At a glance
+
+| Harness | Where the config goes | Skills | @mentions wake it |
+|---|---|---|---|
+| [Claude Code](#claude-code) | `claude mcp add` (per repo) | `npx skills add` | Yes, built in via the skill |
+| [Codex](#codex) | `~/.codex/config.toml` | `npx skills add` | No: ask it to read comments |
+| [opencode](#opencode) | `opencode.json` | `npx skills add` | Yes, with the plugin |
+| [pi](#pi) | `pi mcp add` | `npx skills add` | Yes, with the extension |
+| [Cursor](#cursor) | `.cursor/mcp.json` | `npx skills add` | No: ask it to read comments |
+| [VS Code, Windsurf, others](#any-other-mcp-client) | their `mcp.json` | copy the skill text | No |
+| [No MCP at all](/utcp/) | UTCP manual at `/utcp` | n/a | n/a |
+
+## Claude Code
+
+Run inside the repo, so the server is added for that project:
+
+```sh
+claude mcp add --transport http kanban "http://127.0.0.1:7777/mcp?agent=claude&project=my-app"
+```
+
+Install the skills with `npx skills add Rishang/agent-kanban`. The `kanban` skill also has Claude Code run
+`agent-kanban watch` with its Monitor tool, so a board comment that says `@claude` starts a turn. Nothing else to set up.
+
+## Codex
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.kanban]
+url = "http://127.0.0.1:7777/mcp?agent=codex&project=my-app"
+```
+
+Codex has no way to be woken by the board, so `@codex` comments wait until you ask it to read the task.
+
+## opencode
+
+```json
+// opencode.json
+{ "mcp": { "kanban": { "type": "remote", "url": "http://127.0.0.1:7777/mcp?agent=opencode&project=my-app" } } }
+```
+
+For `@opencode` mentions, copy the watcher plugin into opencode's plugin folder:
+
+```sh
+curl -fsSL -o ~/.config/opencode/plugins/kanban-watch.js \
+  https://raw.githubusercontent.com/Rishang/agent-kanban/main/extensions/opencode/kanban-watch.js
+```
+
+It runs `agent-kanban watch --agent opencode` and sends each mention as a prompt to the session last used in that
+folder. A project's `.opencode/plugins/` works too.
+
+## pi
+
+```sh
+pi mcp add -l kanban --url "http://127.0.0.1:7777/mcp?agent=pi&project=my-app"
+```
+
+`-l` writes the project's `.pi/mcp.json`; leave it out for the user-level `~/.pi/agent/mcp.json`. For `@pi` mentions,
+copy the extension:
+
+```sh
+curl -fsSL -o ~/.pi/agent/extensions/kanban-watch.ts \
+  https://raw.githubusercontent.com/Rishang/agent-kanban/main/extensions/pi/kanban-watch.ts
+```
+
+Each mention starts a follow-up turn in the running session. A project's `.pi/extensions/` works too.
+
+<Callout type="note">
+Both watchers use the name in `AGENT_KANBAN_AGENT` if it is set, otherwise `opencode` / `pi`. They need
+`agent-kanban` on your `PATH` and the server running.
+</Callout>
+
+## Cursor
+
+```json
+// .cursor/mcp.json (this project) or ~/.cursor/mcp.json (every project)
+{
+  "mcpServers": {
+    "kanban": { "url": "http://127.0.0.1:7777/mcp?agent=cursor&project=my-app" }
+  }
+}
+```
+
+Install the skills with `npx skills add Rishang/agent-kanban` and pick Cursor. Nothing wakes Cursor from the board, so
+`@cursor` comments wait until you ask it to read the task.
+
+## Any other MCP client
+
+VS Code, Windsurf, Zed, Claude Desktop and others take a remote MCP server in a JSON file. The shape is
+usually:
+
+```json
+{
+  "mcpServers": {
+    "kanban": { "url": "http://127.0.0.1:7777/mcp?agent=windsurf&project=my-app" }
+  }
+}
+```
+
+VS Code uses `"servers"` with `"type": "http"` in `.vscode/mcp.json`. Check your client's docs for the exact key; the
+URL is the only part that matters. If the client has no skills support, paste the text of
+[`skills/kanban/SKILL.md`](https://github.com/Rishang/agent-kanban/blob/main/skills/kanban/SKILL.md) into its rules file
+(for example `AGENTS.md`).
+
+## Agent auth
+
+Off by default: the server listens on loopback (`127.0.0.1`), and any local program can call `/mcp`. Set
+`AGENT_KANBAN_TOKEN` (in the environment or `~/.config/agent-kanban/.env`) and `/mcp` and `/utcp` then require
+`Authorization: Bearer <token>`.
+
+```sh
+claude mcp add --transport http kanban "http://127.0.0.1:7777/mcp?agent=claude&project=my-app" \
+  --header "Authorization: Bearer $AGENT_KANBAN_TOKEN"
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.kanban]
+url = "http://127.0.0.1:7777/mcp?agent=codex&project=my-app"
+bearer_token_env_var = "AGENT_KANBAN_TOKEN"
+```
+
+With auth on, **Settings → MCP & skill** shows the snippets with the header included.
+
+<Callout type="warn">
+The token only guards `/mcp` and `/utcp`. The board's own `/api` stays open to local programs because the browser
+uses it, so the token is not protection against untrusted code running on the same machine. See
+[Permissions & safety](/permissions/).
+</Callout>
+
+## Check it works
+
+Ask the agent to call `get_board`. It returns the columns, labels, members, priorities and the agent's own
+permissions. If the call fails, check that `agent-kanban` is running and the `project` id matches the one on the board.

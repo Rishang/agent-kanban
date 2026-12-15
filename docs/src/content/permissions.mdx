@@ -1,0 +1,53 @@
+---
+title: Permissions & safety
+description: What agents may do per project, human-only tasks, the bearer token, and what the server guards against.
+column: agents
+order: 6
+icon: shield
+tag: Security
+---
+import Callout from '../components/Callout.astro';
+
+## Agent permissions
+
+Each project decides what agents may do, in **Settings → MCP & skill → Agent permissions**. `get_board` tells an agent its own
+permissions, and a blocked action is refused with the reason and logged in Activity.
+
+| Permission | Allows | Default |
+|---|---|---|
+| `create` | create tasks and stories | on |
+| `edit` | edit tasks and stories | on |
+| `move` | move tasks between columns | on |
+| `comment` | comment | on |
+| `finish` | move tasks to the done column (`finish_task done: true`); without it, finished work goes to review | off |
+| `close` | close tasks as won't do (`close_task`) | off |
+| `delete` | delete tasks and stories | off |
+
+So out of the box an agent can create, edit, move and comment, hands finished work to review, and can't close or delete.
+
+## Human-only tasks
+
+Mark a task **human-only** and it is off limits to agents: `list_tasks` leaves it out (and reports how many it hid),
+`next_task` never suggests it (nor a parent whose sub-tasks are still open), and story tools skip it.
+
+## The bearer token
+
+Set `AGENT_KANBAN_TOKEN` and `/mcp` and `/utcp` require `Authorization: Bearer <token>`. See
+[Connect your agent](/harnesses/#agent-auth) for each harness.
+
+## What the server guards
+
+- **Loopback by default.** The server listens on `127.0.0.1:7777`. It doesn't stop you choosing another address,
+  so keep `--addr` on loopback: on a LAN address anyone who can reach the port can use the board and its tools.
+- **No DNS rebinding.** Requests whose `Host` is not `localhost`, `127.0.0.1` or `::1` are refused, so a web page
+  can't reach the board through a hostname it controls.
+- **No cross-site posts.** `/api` writes must be `application/json`, which a cross-site form can't send.
+- **Sanitized markdown** everywhere: descriptions, comments, plans.
+- **Sandboxed HTML plans.** An html-plan-report page is served with a CSP sandbox and an opaque origin, so its scripts
+  can't call the API or read the board.
+- **Secrets stay write-only.** The data setup screen shows that a key is set, never its value; `.env` stays mode 0600.
+
+<Callout type="warn">
+The token keeps agents off `/mcp` and `/utcp` only. The board's `/api` stays open to local programs, because the
+browser UI uses it. It is not a guard against untrusted code on the same machine.
+</Callout>

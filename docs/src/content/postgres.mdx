@@ -1,0 +1,56 @@
+---
+title: Team board on Postgres
+description: Point every server at one Postgres or Supabase database for a board many people edit at once.
+column: storage
+order: 3
+icon: database
+tag: Team
+---
+import Callout from '../components/Callout.astro';
+
+For several people, and their agents, editing at the same time, point every server at one Postgres database.
+
+```sh
+# ~/.config/agent-kanban/.env on every machine
+AGENT_KANBAN_STATE=postgres://user:pass@db.example.com:5432/kanban?sslmode=require
+```
+
+**Supabase:** Project Settings → Database → connection string. The direct connection, the session pooler and the
+transaction pooler all work.
+
+## How it stays consistent
+
+```mermaid
+sequenceDiagram
+  participant A as Alice's agent
+  participant SA as Alice's server
+  participant DB as Postgres
+  participant SB as Bob's server
+  participant B as Bob's board
+  A->>SA: move_task KB-7
+  SA->>DB: take the advisory lock
+  SA->>DB: write, commit, release
+  SA-->>A: done
+  loop every 2 s
+    SB->>DB: anything new?
+  end
+  SB-->>B: KB-7 moves live
+```
+
+- Every write first takes a board-wide advisory lock, so writes from all servers run one at a time against the latest
+  committed state (READ COMMITTED). There are no lost updates or duplicate task numbers, and deadlocks are retried.
+  A write takes milliseconds, so the queue is fine for a team.
+- Each server polls for the others' edits every 2 s (`AGENT_KANBAN_SYNC_INTERVAL`), so boards and
+  [task files](/project-files/) stay current.
+- The server keeps no local copy: the database is the board.
+
+## Move an existing board in
+
+```sh
+agent-kanban state migrate --from ~/.config/agent-kanban/kanban.db --to postgres://…
+```
+
+<Callout type="note">
+Each person still runs their own `agent-kanban` server on their own machine; only the database is shared. Each
+server listens on loopback by default, so nobody needs to expose a board port.
+</Callout>

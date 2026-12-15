@@ -1,3 +1,6 @@
+node_modules/
+dist/
+.astro/
 bin/
 tmp/
 kanban.db
@@ -5,5 +8,4 @@ kanban.db-*
 .env
 .serena/
 .github/videos/
-dist/
 .agent-kanban/

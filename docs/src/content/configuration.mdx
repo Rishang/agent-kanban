@@ -1,0 +1,93 @@
+---
+title: Configuration
+description: The config folder, settings.json, every environment variable, and where the board's data can live.
+column: storage
+order: 1
+icon: gear
+tag: Config
+---
+import Callout from '../components/Callout.astro';
+
+Everything lives in one config folder; set `AGENT_KANBAN_CONFIG_PATH` to move it.
+
+| OS | Default folder |
+|---|---|
+| Linux | `~/.config/agent-kanban/` |
+| macOS | `~/Library/Application Support/agent-kanban/` |
+| Windows | `%AppData%\agent-kanban\` |
+
+These docs write `~/.config/agent-kanban/`; read it as your OS's folder.
+
+| File | Holds |
+|---|---|
+| `kanban.db` | every project's board (local SQLite) |
+| `settings.json` | `addr` (default `127.0.0.1:7777`), `user`, `syncInterval` (default `30s`) |
+| `.env` | optional secrets and remotes, see below; mode 0600 |
+
+Precedence: **flags > environment > `.env` > `settings.json`**.
+
+## Pick where the board lives
+
+| Setup | Use it when | Page |
+|---|---|---|
+| Local SQLite (default) | One machine, just you | n/a |
+| Turso sync | You on several machines, each with a local copy | [Cloud sync](/sync/) |
+| Postgres or Supabase | A team editing at the same time | [Team board on Postgres](/postgres/) |
+| S3 or a folder | The board as JSON files in a bucket, one writer at a time | [S3 or a folder](/object-storage/) |
+
+```mermaid
+flowchart LR
+  you["You, on the board"] --> srv["agent-kanban server<br/>127.0.0.1:7777"]
+  agent["Your agent, over MCP"] --> srv
+  srv -->|"nothing set"| sqlite[("kanban.db<br/>local SQLite")]
+  srv -->|"TURSO_URL"| turso[("local kanban.db<br/>synced through Turso")]
+  srv -->|"STATE=postgres://"| pg[("Postgres or Supabase")]
+  srv -->|"STATE=s3:// or file://"| s3[("JSON in a bucket<br/>or folder")]
+  srv -.->|"per project, optional"| files["Files in your repo"]
+  srv -.->|"per project, optional"| mirror["Supabase mirror"]
+```
+
+Separately, per project, plans and tasks can also be written as [files in your repo](/project-files/) or pushed to
+a [Supabase mirror](/supabase-mirror/).
+
+## Environment variables
+
+| Variable | Does |
+|---|---|
+| `AGENT_KANBAN_CONFIG_PATH` | Config folder |
+| `AGENT_KANBAN_ADDR` | Listen address, same as `--addr`; keep it on loopback |
+| `AGENT_KANBAN_DB` | Database file, same as `--db` |
+| `AGENT_KANBAN_TURSO_URL`, `AGENT_KANBAN_TURSO_TOKEN` | Turso sync remote |
+| `AGENT_KANBAN_STATE` | `postgres://…`, `s3://bucket/prefix` or `file:///path` |
+| `AGENT_KANBAN_S3_ACCESS_KEY_ID`, `AGENT_KANBAN_S3_SECRET_ACCESS_KEY` | S3 credentials (else the standard `AWS_*` ones) |
+| `AGENT_KANBAN_S3_SESSION_TOKEN` | S3 session token (else `AWS_SESSION_TOKEN`) |
+| `AGENT_KANBAN_S3_REGION` | S3 region (else `AWS_REGION` / `AWS_DEFAULT_REGION`, else `us-east-1`) |
+| `AGENT_KANBAN_SYNC_INTERVAL` | How often to pull others' edits |
+| `AGENT_KANBAN_SYNC` | `off` turns cloud sync off without forgetting the setup |
+| `AGENT_KANBAN_SUPABASE_URL`, `AGENT_KANBAN_SUPABASE_KEY` | Supabase mirror |
+| `AGENT_KANBAN_SUPABASE_TABLE`, `AGENT_KANBAN_SUPABASE_TICKETS_TABLE` | Mirror table names (default `kanban_plans`, `kanban_tickets`) |
+| `AGENT_KANBAN_TOKEN` | Bearer token for `/mcp` and `/utcp` |
+| `AGENT_KANBAN_AGENT` | Name the pi / opencode watchers answer to |
+
+The server refuses to start if both `AGENT_KANBAN_STATE` and `AGENT_KANBAN_TURSO_URL` are set.
+
+## Edit it from the board
+
+**Settings → Data → Cloud sync** (where the board lives) and **Storage** (the Supabase mirror) write these `.env` keys for you: storage URL, Turso URL and token, S3 keys, sync
+interval and the Supabase mirror. A **Cloud sync** toggle turns sharing off without forgetting the setup; the board
+then runs on this machine's `kanban.db`.
+
+- Secrets are write-only: the board shows that one is set, never its value.
+- Supabase changes apply at once; a storage change applies when the server restarts.
+- A key set in the server's real environment wins and can't be edited there.
+- The API that writes `.env` refuses non-loopback Host headers and non-JSON posts, so a web page can't write it.
+
+## Back up
+
+**Settings → Data** exports a project as JSON and imports it back. For the whole board, use
+`agent-kanban state export` (see [CLI](/cli/)).
+
+<Callout type="note" title="Upgrading">
+Older versions kept everything in `~/.config/kanban/`; the first server start moves it to `~/.config/agent-kanban/`.
+On a shared Turso board, upgrade every machine together.
+</Callout>
