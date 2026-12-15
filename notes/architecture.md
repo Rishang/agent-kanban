@@ -289,7 +289,7 @@ erDiagram
 ```
 
 - **Ids** come from the project's `seq:<project>` counter, shared with tasks, inside the write: serialised locally, queued on Postgres, single writer on S3, so two servers never hand out the same id.
-- **Invariants** the store enforces on every write path: stories are optional, and a sub-task is in its parent's story (`CreateTask`, `UpdateTask` moves sub-tasks with the parent). Only `via=ui` sets a story's status; the rollup (`StoryRollup`) is derived.
+- **Invariants** the store enforces on every write path: stories are optional, and a sub-task is in its parent's story (`CreateTask`, `UpdateTask` moves sub-tasks with the parent, and refuses an agent when a human-only sub-task would move; import checks it too). Only `via=ui` sets a story's status; the rollup (`StoryRollup`) is derived and leaves superseded plans out.
 - **Delete** (`DeleteStory`): one write unlinks the tasks (their plans stay) and deletes the row and its comments; reconcile then drops the `story:` line from their plan files. The store refuses an agent's delete of a story holding a human-only task.
 - **Progress** is counted once, in `StoryRollup`: `Board` carries it per story (and `storyStatuses`), so the board and `list_stories` agree.
 - **Events** for a story carry its id in `Event.TaskID`: an event names one board item, and ids are unique across tasks and stories.

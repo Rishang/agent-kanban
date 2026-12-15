@@ -259,7 +259,8 @@ type Rollup struct {
 	PlansAwaiting    int `json:"plansAwaiting"`
 }
 
-// StoryRollup counts the story's tasks (sub-tasks included) and plans. finished is Finished(columns).
+// StoryRollup counts the story's tasks (sub-tasks included) and their live plans (superseded ones left out).
+// finished is Finished(columns).
 func StoryRollup(tasks []Task, finished map[string]bool) Rollup {
 	var r Rollup
 	for _, t := range tasks {
@@ -267,7 +268,7 @@ func StoryRollup(tasks []Task, finished map[string]bool) Rollup {
 		if finished[t.Column] {
 			r.TasksDone++
 		}
-		if t.PlanStatus == "" { // no plan on this task
+		if t.PlanStatus == "" || t.PlanStatus == "superseded" { // no live plan on this task
 			continue
 		}
 		r.Plans++

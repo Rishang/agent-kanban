@@ -84,6 +84,20 @@ func storyScenario(t *testing.T, d *DB) {
 	if got, _ := s.Task(k.ID); got.Story != other.ID {
 		t.Fatalf("sub-task didn't follow its parent: %q", got.Story)
 	}
+	// an agent can't move a parent whose human-only sub-tasks would follow it
+	on, off := true, false
+	if _, err := s.UpdateTask("me", "ui", TaskPatch{ID: k.ID, Human: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateTask("claude", "mcp", TaskPatch{ID: a.ID, Story: &st.ID}); err == nil || !strings.Contains(err.Error(), k.ID) {
+		t.Fatalf("agent moved a human-only sub-task: %v", err)
+	}
+	if got, _ := s.Task(k.ID); got.Story != other.ID {
+		t.Fatalf("human-only sub-task moved: %q", got.Story)
+	}
+	if _, err := s.UpdateTask("me", "ui", TaskPatch{ID: k.ID, Human: &off}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.UpdateTask("me", "ui", TaskPatch{ID: a.ID, Story: &st.ID}); err != nil {
 		t.Fatal(err)
 	}
@@ -409,6 +423,12 @@ func TestStoryBoardImport(t *testing.T) {
 	if err := s.Import("me", bad); err == nil {
 		t.Fatal("task pointing at a missing story imported")
 	}
+	split := b
+	split.Tasks = append([]Task(nil), b.Tasks...)
+	split.Tasks = append(split.Tasks, Task{ID: "KB-90", Title: "kid", Column: b.Tasks[0].Column, Parent: a.ID})
+	if err := s.Import("me", split); err == nil || !strings.Contains(err.Error(), "parent") {
+		t.Fatalf("sub-task outside its parent's story imported: %v", err)
+	}
 	old := b
 	old.Stories = nil
 	old.Tasks = append([]Task(nil), b.Tasks...)
@@ -468,5 +488,13 @@ func TestStoryLabels(t *testing.T) {
 	labels := []string{"epic"}
 	if _, err := s.UpdateStory("me", "ui", StoryPatch{ID: st.ID, Labels: &labels}); err != nil {
 		t.Fatalf("update with the renamed label: %v", err)
+	}
+}
+
+// Superseded plans are not counted: a re-planned task can still reach "all plans implemented".
+func TestStoryRollupSuperseded(t *testing.T) {
+	r := StoryRollup([]Task{{PlanStatus: "implemented"}, {PlanStatus: "superseded"}, {PlanStatus: "awaiting"}, {}}, nil)
+	if r.Tasks != 4 || r.Plans != 2 || r.PlansImplemented != 1 || r.PlansAwaiting != 1 {
+		t.Fatalf("rollup: %+v", r)
 	}
 }
