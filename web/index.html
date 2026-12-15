@@ -1,0 +1,2314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Kanban</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<!-- Libraries from jsDelivr, pinned with SRI: the browser refuses a file whose hash doesn't match. -->
+<script src="https://cdn.jsdelivr.net/npm/marked@18.2.0/lib/marked.umd.js" integrity="sha384-DDYDxilZ1LlqPSbaRHlrwh12h+3fUewuQj7HjscrZIWt5bGyQ+n0DHtIoZE3i3zU" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.4.17/dist/purify.min.js" integrity="sha384-P0JNneQf81HOl9VwNXK76cQ9VMD6Nfsnepxb0cCOg8+UzEdzgPHAPV4wVQrvYQSx" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/vue@3.5.45/dist/vue.global.prod.js" integrity="sha384-K2FjvpG1y48yCE+7CBPhnKc16ShPmT3dlNwvoA3dhjV18+L5ugI0P8PWPvdjm/Fa" crossorigin="anonymous"></script>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f3ef, #0c0c0b); --panel: light-dark(#fcfbf8, #121211); --col: light-dark(#edeae4, #171716);
+  --card: light-dark(#fefdfa, #1d1c1b); --hover: light-dark(#f1eee8, #252321); --rail: light-dark(#eae6df, #080807);
+  --text: light-dark(#1c1a18, #e1dfda); --muted: light-dark(#6e6961, #88847f); --border: light-dark(#e3ded6, #2c2a28);
+  --mono: 'JetBrains Mono', monospace;
+  --accent-def: light-dark(#5b5bd6, #61afef); --accent: var(--accent-def);
+  --accent-soft: light-dark(#ececfd, rgba(97,175,239,.16)); --drop: light-dark(rgba(91,91,214,.10), rgba(97,175,239,.12));
+  --shadow: 0 1px 2px light-dark(rgba(16,24,40,.06), rgba(0,0,0,.6)), 0 1px 3px light-dark(rgba(16,24,40,.08), transparent);
+  --p-urgent: light-dark(#e5484d, #e06c75); --p-high: light-dark(#f76b15, #d19a66); --p-med: light-dark(#ffb224, #e5c07b);
+  --p-low: light-dark(#8b8d98, #5c6370); --ok: light-dark(#30a46c, #98c379);
+  --plan-dev: light-dark(#086358, #2e7f89); /* plan built with logged deviations: done, but read the log */
+  --hk: light-dark(#a626a4, #c678dd); --hs: light-dark(#50a14f, #98c379); --hn: light-dark(#986801, #d19a66); --hc: light-dark(#a0a1a7, #7f848e);
+  --ht: light-dark(#4078f2, #61afef); --hb: light-dark(#c18401, #e5c07b); --hl: light-dark(#0184bc, #56b6c2); --hv: light-dark(#e45649, #e06c75);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+[v-cloak] { display: none !important; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 Inter, system-ui, sans-serif; display: flex; overflow: hidden; }
+.app { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rail { width: 52px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; background: var(--rail); border-right: 1px solid var(--border); }
+.rail button { width: 36px; height: 36px; border: 0; border-radius: 9px; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.rail button:hover { background: var(--hover); color: var(--text); }
+.rail button.on { background: var(--hover); color: var(--accent); }
+.rail .fill { flex: 1; }
+.avatar svg { width: 62%; height: 62%; }
+/* projects panel */
+/* docked: the sidebar expands and pushes the board, no overlay */
+.projects { flex: none; width: 0; overflow: hidden; background: var(--rail); border-right: 0 solid var(--border);
+  transition: width .18s ease; display: flex; flex-direction: column; }
+.projects.open { width: 272px; border-right-width: 1px; }
+.projects > * { min-width: 272px; }
+.projects h3 { margin: 0; padding: 14px 16px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); border-bottom: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: center; }
+.plist { flex: 1; overflow-y: auto; padding: 8px; }
+.pitem { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.pitem:hover { background: var(--hover); }
+.pitem.on { background: var(--accent-soft); }
+.pitem .pi { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; font-weight: 700; color: #fff; flex: none; font-size: 13px; }
+.pitem .pn { flex: 1; min-width: 0; }
+.pitem .pn b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.pitem .pn small { display: block; color: var(--muted); font: 11px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pitem .count { font-size: 11px; color: var(--muted); }
+.pitem .pact { display: none; background: none; border: 0; color: var(--muted); cursor: pointer; padding: 3px 6px; border-radius: 6px; font-size: 13px; }
+.pitem:hover .pact, .pitem:focus-within .pact { display: block; }
+.pitem:hover .count, .pitem:focus-within .count { display: none; }
+.pitem .pact:hover { color: var(--text); background: var(--hover); }
+.pitem .pact.del:hover { color: var(--p-urgent); }
+#boardName { cursor: text; border-radius: 6px; padding: 1px 4px; }
+#boardName:hover { background: var(--hover); }
+.brand input, .pitem .pn input { width: 100%; font: 600 13px Inter, sans-serif; color: var(--text); background: var(--bg); border: 1px solid var(--accent); border-radius: 6px; padding: 3px 6px; outline: none; }
+.padd { padding: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.padd .inp { max-width: none; }
+.brand:hover { background: var(--hover); }
+/* command palette */
+.palette { position: fixed; inset: 0; z-index: 25; display: flex; align-items: flex-start; justify-content: center; padding-top: 11vh; background: rgba(10,12,16,.38); }
+.pal { width: min(720px, 94vw); background: var(--panel); border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 24px 60px rgba(0,0,0,.35);
+  overflow: hidden; display: flex; flex-direction: column; max-height: 72vh; }
+.palbar { display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--border); color: var(--muted); }
+.palbar input { flex: 1; border: 0; outline: none; background: none; padding: 16px 0; font-size: 16px; color: var(--text); }
+.presults { overflow-y: auto; padding: 6px; }
+.pgroup { padding: 10px 12px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.pres { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 2px 10px; align-items: center; padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+.pres.on { background: var(--accent-soft); }
+.pres .pid { font: 11.5px var(--mono); color: var(--muted); }
+.pres .pt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pres .pm { display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.pres .ps { grid-column: 2 / 4; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pres .ps i { font-style: normal; opacity: .75; }
+mark { background: color-mix(in srgb, var(--p-med) 38%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.pempty { padding: 28px; text-align: center; color: var(--muted); }
+.pfoot { padding: 8px 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--muted); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.pfoot button { background: var(--col); border: 1px solid var(--border); border-radius: 6px; padding: 1px 7px; font: 11px var(--mono); color: var(--muted); cursor: pointer; }
+.pfoot button:hover { color: var(--text); border-color: var(--accent); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Top bar */
+header { display: flex; align-items: center; gap: 10px; padding: 10px 20px; background: var(--panel); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.brand { font-weight: 700; display: flex; align-items: center; gap: 8px; cursor: pointer; border-radius: 8px; padding: 2px 6px 2px 2px; }
+.brand .logo { width: 24px; height: 24px; display: block; }
+.sync { display: flex; align-items: center; gap: 6px; font: 12px var(--mono); color: var(--muted); background: var(--col); padding: 4px 10px; border-radius: 999px; max-width: 340px; min-width: 0; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 2s infinite; }
+@keyframes pulse { 70% { box-shadow: 0 0 0 6px rgba(48,164,108,0); } 0% { box-shadow: 0 0 0 0 rgba(48,164,108,.6); } }
+.spacer { flex: 1; }
+.search { background: var(--col); border: 1px solid transparent; border-radius: 8px; padding: 6px 10px; width: 220px; outline: none; }
+.search:focus { border-color: var(--accent); }
+.ctl { background: var(--col); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+.ctl:hover { border-color: var(--accent); }
+.btn { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 7px 12px; font-weight: 600; cursor: pointer; }
+.icon-btn { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.d-top .icon-btn { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: 8px; }
+.icon-btn > .ico { display: block; }
+.row-i .icon-btn, .check .icon-btn { min-width: 30px; height: 30px; font-size: 15px; }
+
+.toast { position: fixed; bottom: 22px; left: 50%; transform: translate(-50%, 20px); background: var(--p-urgent); color: #fff; padding: 10px 16px; border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.3); z-index: 30; max-width: min(640px, 92vw); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.dot.off { background: var(--p-urgent); animation: none; }
+.feed li.link { cursor: pointer; border-radius: 8px; }
+.feed li.link:hover { background: var(--hover); }
+.mcp .agent .st { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); flex: none; margin-left: auto; }
+.hrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.prop input.toggle { width: 34px; padding: 0; margin: 0; border: 0; background: var(--border); }
+.prop input.toggle:checked { background: var(--accent); }
+#dbName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hrow small { color: var(--muted); font-size: 12px; }
+.linkrow { display: flex; align-items: center; gap: 4px; }
+.linkrow input { flex: 1; min-width: 0; }
+.linkrow a { color: var(--accent); text-decoration: none; font-size: 16px; padding: 4px 6px; border-radius: 6px; }
+.linkrow a:hover { background: var(--hover); }
+.card .human { color: var(--p-med); }
+.kbd { font: 11px var(--mono); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--muted); }
+
+/* Layout */
+main { flex: 1; display: flex; min-height: 0; }
+.board { flex: 1; display: flex; gap: 12px; padding: 16px 20px; overflow-x: auto; min-width: 0; }
+.column { flex: 1 1 0; min-width: 250px; background: var(--col); border-radius: 12px; display: flex; flex-direction: column; min-height: 0; }
+.col-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px 8px; font-weight: 600; }
+.col-head .count { color: var(--muted); font-weight: 500; font-size: 12px; background: var(--panel); padding: 1px 7px; border-radius: 999px; }
+.col-head .wip { margin-left: auto; font-size: 11px; color: var(--muted); }
+.col-head .wip.over { color: var(--p-urgent); font-weight: 600; }
+.swatch { width: 9px; height: 9px; border-radius: 3px; }
+.cards { flex: 1; padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; border-radius: 10px; transition: background .15s; }
+.cards.over { background: var(--drop); outline: 2px dashed var(--accent); outline-offset: -4px; }
+.empty { color: var(--muted); font-size: 12px; text-align: center; padding: 18px 0; border: 1px dashed var(--border); border-radius: 10px; }
+
+/* Card */
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow); cursor: pointer; transition: transform .12s, border-color .12s; }
+.card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.card.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.card.dragging { opacity: .4; }
+.card.flash { animation: flash 1.4s; }
+@keyframes flash { 0% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: var(--shadow); } }
+.card .id { font: 11px var(--mono); color: var(--muted); display: flex; justify-content: space-between; }
+.card .title { font-weight: 500; margin: 4px 0 8px; }
+.meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+.meta .avatar { margin-left: auto; }
+.tag { background: color-mix(in srgb, var(--lc, var(--accent)) 18%, transparent); color: var(--lc, var(--accent)); padding: 1px 7px; border-radius: 999px; font-weight: 500; }
+.prio { display: inline-flex; align-items: center; gap: 4px; }
+.prio i { width: 7px; height: 7px; border-radius: 2px; display: inline-block; }
+.avatar { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; flex: none; }
+.progress { height: 3px; background: var(--col); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+.quick { margin: 0 10px 10px; }
+.quick button { width: 100%; padding: 7px 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; text-align: left; }
+.quick button:hover { background: var(--hover); color: var(--text); }
+.quick input { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--accent); background: var(--card); outline: none; }
+
+/* Side panel (activity / mcp) */
+.side { width: 320px; flex: none; border-left: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+.tabs { display: flex; border-bottom: 1px solid var(--border); }
+.tabs button { flex: 1; background: none; border: 0; padding: 11px; cursor: pointer; color: var(--muted); border-bottom: 2px solid transparent; font-weight: 500; }
+.tabs button.on { color: var(--text); border-color: var(--accent); }
+.pane { flex: 1; overflow-y: auto; padding: 14px; }
+.feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.feed li { display: flex; gap: 10px; font-size: 13px; }
+.feed small { display: block; color: var(--muted); font-size: 11px; }
+.seg.feedmode { display: flex; width: 100%; margin-bottom: 14px; padding: 3px; border-radius: 9px; background: var(--bg); }
+.seg.feedmode button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 8px; font-size: 12.5px; border-radius: 6px; }
+.seg.feedmode button svg { width: 14px; height: 14px; }
+.seg.feedmode button.on { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+/* activity grouped by task */
+.feed li.tgroup { flex-direction: column; gap: 8px; }
+.tg-head { display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
+.tg-head .caret { background: none; border: 0; color: var(--muted); cursor: pointer; padding: 0; width: 16px; transition: transform .15s; flex: none; }
+.tgroup.closed .caret { transform: rotate(-90deg); }
+.tg-head .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.tg-head .tt[data-open] { cursor: pointer; }
+.tg-head .tt[data-open]:hover { color: var(--accent); }
+.tg-head small { display: inline; flex: none; }
+.tg-kids { margin-left: 7px; padding-left: 14px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.tgroup.closed .tg-kids { display: none; }
+.tg-kids .row { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; }
+.tg-kids .avatar { width: 18px; height: 18px; margin: 1px 0 0; }
+.tg-kids .x { color: var(--muted); font-size: 11px; margin-left: 4px; }
+code { font: 12px var(--mono); background: var(--col); padding: 0 4px; border-radius: 4px; }
+.mcp h4 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.mcp .tool { font: 12px var(--mono); padding: 6px 8px; background: var(--col); border-radius: 6px; margin-bottom: 6px; }
+.mcp .agent { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+
+/* Task drawer: wide reading view, content left / properties right */
+.scrim { position: fixed; inset: 0; background: rgba(10,12,16,.3); opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 9; }
+.scrim.show { opacity: 1; pointer-events: auto; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(880px, 100vw); max-width: 100vw; background: var(--panel); border-left: 1px solid var(--border);
+  box-shadow: -12px 0 40px rgba(0,0,0,.22); transform: translateX(100%); transition: transform .22s ease, width .22s ease; z-index: 10; display: flex; flex-direction: column; }
+.drawer.open { transform: none; }
+.drawer.resizing { transition: none; user-select: none; }
+.resize { position: absolute; left: -5px; top: 0; bottom: 0; width: 10px; cursor: ew-resize; z-index: 2; touch-action: none; }
+.resize::after { content: ''; position: absolute; left: 4px; top: 50%; width: 3px; height: 44px; margin-top: -22px; border-radius: 3px; background: var(--border); transition: background .15s, height .15s, margin .15s; }
+.resize:hover::after, .resizing .resize::after { background: var(--accent); height: 96px; margin-top: -48px; }
+.d-top { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--border); font: 12px var(--mono); color: var(--muted); }
+.d-top .live { color: var(--accent); font-family: Inter, sans-serif; opacity: 0; transition: opacity .3s; }
+.d-top .live.show { opacity: 1; }
+.d-body { flex: 1; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 1fr) 250px; }
+.d-main { padding: 28px 36px 48px; min-width: 0; }
+.d-side { padding: 24px 18px; border-left: 1px solid var(--border); background: var(--bg); }
+.d-title { width: 100%; border: 0; background: none; font-size: 26px; font-weight: 700; letter-spacing: -.01em; resize: none; outline: none; padding: 4px 8px; margin: 0 -8px 6px; border-radius: 8px; line-height: 1.25; overflow: hidden; }
+.d-title:hover, .d-title:focus { background: var(--hover); }
+.d-sub { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+.props { display: flex; flex-direction: column; gap: 16px; }
+.prop > span { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+.prop select, .prop input { width: 100%; border: 1px solid transparent; background: none; padding: 6px 8px; margin-left: -8px; border-radius: 6px; cursor: pointer; outline: none; }
+.prop select:hover, .prop input:hover, .prop select:focus, .prop input:focus { background: var(--hover); border-color: var(--border); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+/* Dropdowns: Chrome's customizable select (base-select) gets the board's look; other browsers keep the native one. */
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { display: inline-flex; align-items: center; gap: 8px; }
+  select::picker-icon { content: ''; width: 14px; height: 14px; margin-inline-start: auto; flex: none; background: var(--muted); transition: rotate .15s;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat; }
+  select:hover::picker-icon, select:open::picker-icon { background: var(--text); }
+  select:open::picker-icon { rotate: 180deg; }
+  ::picker(select) { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 4px; margin-block: 4px;
+    box-shadow: 0 12px 32px light-dark(rgba(16,24,40,.14), rgba(0,0,0,.55)); max-block-size: min(360px, 60vh); }
+  option { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  option:hover, option:focus-visible { background: var(--hover); outline: none; }
+  option:checked { font-weight: 600; }
+  option::checkmark { order: 1; margin-inline-start: auto; padding-inline-start: 12px; color: var(--accent); }
+  selectedcontent { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
+}
+option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
+.avatar.none { background: none; border: 1.5px dashed var(--muted); opacity: .7; }
+.opt-note { color: var(--muted); font-size: 12px; font-weight: 400; }
+.chips .tag button { background: none; border: 0; color: inherit; cursor: pointer; padding: 0 0 0 3px; opacity: .6; }
+.chips input { width: auto !important; flex: 1; min-width: 80px; font-size: 12px; }
+.d-sec { margin-top: 30px; }
+.d-sec h4 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.d-sec h4 .icon-btn { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 12px; }
+.d-desc { width: 100%; min-height: 240px; border: 1px solid var(--accent); background: var(--panel); border-radius: 8px; padding: 12px 14px; resize: vertical; outline: none;
+  font: 13.5px/1.65 var(--mono); }
+.hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.desc-view { padding: 10px 14px; margin: 0 -14px; border-radius: 8px; cursor: text; border: 1px solid transparent; }
+.desc-view:hover { background: var(--hover); }
+.ph { color: var(--muted); font-style: italic; }
+
+/* Markdown prose */
+.md { font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; max-width: 78ch; }
+.md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+.md h1, .md h2, .md h3, .md h4 { line-height: 1.3; margin: 1.3em 0 .5em; }
+.md h1 { font-size: 21px; } .md h2 { font-size: 18px; } .md h3 { font-size: 16px; } .md h4 { font-size: 15px; }
+.md p, .md ul, .md ol, .md pre, .md table, .md blockquote { margin: 0 0 .9em; }
+.md ul, .md ol { padding-left: 1.5em; }
+.md li { margin: .25em 0; }
+.md li:has(> input[type=checkbox]) { list-style: none; margin-left: -1.3em; }
+.md input[type=checkbox] { accent-color: var(--accent); margin-right: 6px; }
+.md code { font-size: .86em; }
+.md :not(pre) > code { background: var(--col); border: 1px solid var(--border); border-radius: 5px; padding: .5px 5px; white-space: break-spaces; }
+/* comments: narrower column, so tighter type than descriptions */
+.comment .md p, .comment .md ul, .comment .md ol, .comment .md pre { margin-bottom: .6em; }
+.comment .md ul, .comment .md ol { padding-left: 1.25em; }
+.comment .md li { margin: .1em 0; }
+.comment .md li::marker { color: var(--muted); }
+.md pre { background: var(--col); padding: 12px 14px; border-radius: 8px; overflow-x: auto; border: 1px solid var(--border); }
+.md pre code { background: none; padding: 0; font-size: 13px; line-height: 1.6; tab-size: 4; }
+/* highlight.js tokens */
+.hljs-keyword, .hljs-selector-tag, .hljs-doctag { color: var(--hk); }
+.hljs-string, .hljs-regexp, .hljs-addition, .hljs-attribute, .hljs-meta .hljs-string { color: var(--hs); }
+.hljs-number, .hljs-attr, .hljs-selector-attr, .hljs-selector-class { color: var(--hn); }
+.hljs-comment, .hljs-quote { color: var(--hc); font-style: italic; }
+.hljs-title, .hljs-title.function_, .hljs-function .hljs-title, .hljs-section { color: var(--ht); }
+.hljs-built_in, .hljs-type, .hljs-class .hljs-title, .hljs-title.class_ { color: var(--hb); }
+.hljs-literal, .hljs-meta, .hljs-symbol, .hljs-link { color: var(--hl); }
+.hljs-variable, .hljs-template-variable, .hljs-name, .hljs-tag, .hljs-deletion, .hljs-subst { color: var(--hv); }
+.hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: 700; }
+.md blockquote { padding: 2px 14px; border-left: 3px solid var(--accent); color: var(--muted); }
+.md table { border-collapse: collapse; font-size: 14px; display: block; overflow-x: auto; }
+.md th, .md td { border: 1px solid var(--border); padding: 6px 12px; text-align: left; }
+.md th { background: var(--col); font-weight: 600; }
+.md a { color: var(--accent); }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 1.4em 0; }
+.md img { max-width: 100%; border-radius: 8px; }
+.md .svgview, .md .mermaid { background: var(--col); border: 1px solid var(--border); border-radius: 8px; padding: 14px 14px 40px; margin: 0 0 .9em; overflow-x: auto; text-align: center; position: relative; }
+.md .svgview img { max-height: 480px; border-radius: 0; }
+.md > svg, .md p > svg, .md .mermaid svg { max-width: 100%; height: auto; }
+.md .mermaid.mermaid-err { text-align: left; white-space: pre-wrap; font: 13px/1.6 var(--mono); color: var(--muted); border-color: var(--p-urgent); }
+/* expand a diagram: a ⤢ button on each mermaid/svg block opens it full screen with zoom and pan */
+.dg-expand { position: absolute; bottom: 8px; right: 8px; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--muted); cursor: pointer; opacity: .75; transition: opacity .15s, color .15s; }
+.md .mermaid:hover .dg-expand, .md .svgview:hover .dg-expand, .dg-expand:focus-visible { opacity: 1; }
+.dg-expand:hover { color: var(--text); border-color: var(--accent); }
+.md .mermaid svg, .md .svgview img { cursor: zoom-in; }
+/* flatter, calmer diagrams: no drop shadows, rounded boxes, labels sit on the diagram background */
+.mermaid svg * { filter: none !important; }
+.mermaid svg .node rect, .mermaid svg rect.actor, .mermaid svg .cluster rect { rx: 6px; ry: 6px; }
+.mermaid svg .edgeLabel, .mermaid svg .edgeLabel p, .mermaid svg .labelBkg { background-color: var(--col) !important; }
+.mermaid svg .edgeLabel rect { fill: var(--col) !important; opacity: 1; }
+.mermaid svg foreignObject p { margin: 0; line-height: 1.4; }
+/* soft, thin outlines so the eye goes to the text: boxes, ER rows and lines at 1px, half strength */
+.mermaid svg rect, .mermaid svg polygon, .mermaid svg circle, .mermaid svg ellipse, .mermaid svg .node path, .mermaid svg .er path:not(.relationshipLine) { stroke-width: 1px !important; stroke-opacity: .5; }
+.mermaid svg .edgeLabel rect, .mermaid svg .labelBkg { stroke: none !important; }
+/* ER tables draw rows and dividers over the outline: fainter inside, so the table reads as one box */
+.mermaid svg g.divider > path, .mermaid svg g[class^="row-rect"] > path { stroke-opacity: .25; }
+.mermaid svg g.outer-path > path { stroke-opacity: .55; }
+.mermaid svg .flowchart-link, .mermaid svg .relationshipLine, .mermaid svg .messageLine0, .mermaid svg .messageLine1, .mermaid svg .transition, .mermaid svg line { stroke-width: 1px !important; stroke-opacity: .6; }
+/* if a label still measures wider than its box (unusual fonts), let it overflow instead of being cut off */
+.md .mermaid foreignObject, .dg-stage foreignObject { overflow: visible; }
+.dg-overlay { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; background: var(--bg); }
+.dg-bar { display: flex; align-items: center; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--muted); }
+.dg-bar .sp { margin-right: auto; }
+.dg-bar button { min-width: 32px; height: 30px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--col); cursor: pointer; }
+.dg-bar button:hover { border-color: var(--accent); }
+.dg-bar .pct { font: 12px var(--mono); min-width: 48px; text-align: center; }
+.dg-stage { --col: var(--bg); /* edge labels sit on the viewer's background */ flex: 1; overflow: auto; cursor: grab; display: grid; place-items: center; padding: 24px; }
+.dg-stage.drag { cursor: grabbing; user-select: none; }
+.dg-stage > *, .dg-stage svg { flex: none; max-width: none !important; }
+
+.check { display: flex; align-items: center; gap: 10px; padding: 6px 8px; margin: 0 -8px; border-radius: 6px; font-size: 15px; }
+.check:hover { background: var(--hover); }
+.check input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+.check.done span { text-decoration: line-through; color: var(--muted); }
+.check .icon-btn { margin-left: auto; visibility: hidden; }
+.check:hover .icon-btn { visibility: visible; }
+.bar { height: 4px; background: var(--col); border-radius: 2px; overflow: hidden; flex: 1; max-width: 160px; }
+.progress span, .bar span { display: block; height: 100%; background: var(--ok); }
+.add-line { width: 100%; border: 0; background: none; padding: 6px 0; outline: none; color: var(--muted); font-size: 14px; }
+.add-line:focus { color: var(--text); }
+.comment { display: flex; gap: 12px; margin-bottom: 14px; }
+.comment .avatar { margin: 2px 0 0; width: 28px; height: 28px; font-size: 11px; }
+.bubble { flex: 1; min-width: 0; background: var(--col); border-radius: 10px; padding: 10px 14px; }
+.bubble .who { font-size: 13px; margin-bottom: 4px; display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; }
+.bubble .who small { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.bubble .md { font-size: 14px; line-height: 1.6; }
+.compose { margin-top: 8px; }
+.compose textarea { width: 100%; min-height: 76px; background: var(--col); border: 1px solid transparent; border-radius: 10px; padding: 10px 12px; outline: none; resize: vertical; line-height: 1.5; }
+.compose textarea:focus { border-color: var(--accent); background: var(--panel); }
+.compose .row { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+.d-foot { padding: 10px 16px; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+.danger { color: var(--p-urgent); }
+.field.stack { grid-template-columns: 1fr; align-items: start; gap: 8px; } /* heading on top, fields across the full width */
+.setup { display: grid; gap: 6px; }
+.setup-h { margin-top: 6px; font-size: 13px; }
+.setup-row { display: grid; grid-template-columns: 220px minmax(0, 1fr) auto; gap: 8px; align-items: center; font-size: 13px; }
+.setup-row small { color: var(--muted); }
+
+/* Settings */
+.s-body { flex: 1; display: grid; grid-template-columns: 190px minmax(0, 1fr); min-height: 0; }
+.s-nav { padding: 16px 10px; border-right: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; gap: 2px; }
+.s-nav button { text-align: left; background: none; border: 0; padding: 8px 10px; border-radius: 6px; color: var(--muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.s-nav button:hover, .s-nav button.on { background: var(--hover); color: var(--text); }
+.s-main { overflow-y: auto; padding: 26px 34px 80px; }
+.s-sec { margin-bottom: 40px; scroll-margin-top: 16px; }
+.s-sec h3 { margin: 0 0 4px; font-size: 17px; }
+.s-sec > p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+.field { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid var(--border); }
+.field > span { font-weight: 500; }
+.field small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+.inp { background: var(--col); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; outline: none; width: 100%; max-width: 320px; }
+.inp:focus { border-color: var(--accent); }
+.list { border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.row-i { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--border); }
+.row-i:first-child { border-top: 0; }
+.row-i input[type=color] { width: 26px; height: 26px; border: 0; padding: 0; background: none; cursor: pointer; flex: none; }
+.row-i .grow { flex: 1; min-width: 0; max-width: none; }
+.row-i .num { width: 76px; flex: none; }
+.row-i .role { width: 110px; flex: none; }
+.card.closed .title { text-decoration: line-through; color: var(--muted); }
+/* Sub-tasks: listed inside the parent card and in the task panel */
+.subs { display: flex; flex-direction: column; gap: 1px; margin: -2px 0 8px 3px; padding-left: 6px; border-left: 1px solid var(--border); }
+.sub { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; font-size: 12.5px; cursor: pointer; min-width: 0; }
+.sub:hover { background: var(--hover); }
+.sub .swatch { flex: none; }
+.sub .sid { font: 10.5px var(--mono); color: var(--muted); flex: none; }
+.sub .st { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub .cn { color: var(--muted); font-size: 12px; flex: none; }
+.sub.fin .st { text-decoration: line-through; color: var(--muted); }
+.sub .avatar { width: 16px; height: 16px; }
+.d-sec .subs { margin: 0 0 6px; padding: 0; border: 0; }
+.d-sec .sub { font-size: 14px; padding: 6px 8px; margin: 0 -8px; }
+.d-sec .sub .avatar { width: 20px; height: 20px; }
+.subcount { display: inline-flex; align-items: center; gap: 3px; }
+.plan-badge { border-radius: 999px; padding: 0 6px; border: 1px solid var(--plc, var(--border)); color: var(--plc, var(--muted)); }
+.plan-st { font-size: 12px; text-transform: none; letter-spacing: 0; padding: 2px 6px; border-radius: 6px; }
+.pv { font-size: 17px; max-width: none; } /* fill the plan column; .md alone caps at 78ch */
+.pv h1 { font-size: 30px; margin: 0 0 12px; }
+.pv h1 + p, .pv .lede { font-size: 18px; color: var(--muted); }
+.pv h2 { font-size: 23px; margin: 2.2em 0 .8em; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.pv h3 { font-size: 19px; }
+/* plans read like a GitHub README: neutral inline code, blue links, bordered tables, GitHub's code colours */
+.pv { --gh-link: light-dark(#0969da, #4493f8);
+  --gh-code: light-dark(rgba(129,139,152,.12), rgba(101,108,118,.2)); --gh-pre: light-dark(#f6f8fa, #151b23); }
+.pv a { color: var(--gh-link); text-decoration: none; }
+.pv a:hover { text-decoration: underline; text-underline-offset: .2rem; }
+.pv :not(pre) > code { color: inherit; background: var(--gh-code); border: 0; border-radius: 6px; padding: .2em .4em; font-size: 85%; }
+.pv pre { background: var(--gh-pre); border: 0; border-radius: 6px; padding: 16px; line-height: 1.45; }
+.pv pre code { display: block; font-size: 85%; }
+.pv table { display: table; width: 100%; border-collapse: collapse; border: 0; margin: 0; font-size: .94em; line-height: 1.55; }
+.pv th, .pv td { border: 0; border-bottom: 1px solid var(--border); padding: 10px 14px; text-align: left; overflow-wrap: normal; word-break: normal; vertical-align: top; }
+.pv thead th { font-weight: 600; font-size: .95em; background: var(--col); white-space: nowrap; }
+.pv tbody tr:last-child td { border-bottom: 0; }
+.pv caption { caption-side: top; text-align: left; color: var(--muted); font-size: .9em; padding: 10px 14px 4px; }
+.pv-badge { white-space: nowrap; }
+/* html-plan-report markup that has no MDX twin */
+.pv .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 15px; color: var(--muted); margin: 0 0 22px; }
+.pv .meta .avatar { margin-left: 0; }
+.pv svg.svg-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.pv figure { margin: 0 0 1em; overflow-x: auto; }
+.pv figure > svg { min-width: 640px; max-width: 100%; height: auto; display: block; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.pv svg .box { fill: var(--panel); stroke: var(--muted); stroke-width: 1.5; }
+.pv svg .box.accent { stroke: var(--accent); stroke-width: 2; }
+.pv svg .box.dashed, .pv svg .arrow.dashed { stroke-dasharray: 5 4; }
+.pv svg .box.chg-new { stroke: var(--ok); stroke-width: 2; }
+.pv svg .box.chg-edit { stroke: var(--p-high); stroke-width: 2; }
+.pv svg .box.chg-del { stroke: var(--p-urgent); stroke-width: 2; stroke-dasharray: 6 4; }
+.pv svg text { fill: var(--text); font: 13px Inter, sans-serif; }
+.pv svg .sub { fill: var(--muted); font-size: 11px; }
+.pv svg .arrow { stroke: var(--muted); stroke-width: 1.5; fill: none; marker-end: url(#arrowhead); }
+.pv svg .arrowhead { fill: var(--muted); }
+.pv fieldset { border: 0; margin: 0; padding: 0; }
+.pv label.opt { display: block; cursor: default; }
+.pv label.opt small, .pv .not-taken { display: block; color: var(--muted); font-size: 14px; margin-top: 4px; }
+.pv .decided > .badge { margin-right: 8px; }
+.pv ol.steps, .pv ol.findings { list-style: none; padding: 0; margin: 0 0 1.2em; border-top: 1px solid var(--border); counter-reset: n; }
+.pv ol.steps > li, .pv ol.findings > li { counter-increment: n; position: relative; margin: 0; padding: 14px 4px 14px 48px; border-bottom: 1px solid var(--border); }
+.pv ol.steps > li::before, .pv ol.findings > li::before { content: counter(n); position: absolute; left: 4px; top: 15px; width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-soft); }
+.pv ol.findings > li.problem::before { color: var(--p-urgent); background: color-mix(in srgb, var(--p-urgent) 15%, transparent); }
+.pv ol.findings b { display: block; }
+.pv .sid { font: 600 13px var(--mono); color: var(--gh-link); margin-right: 4px; }
+.pv .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 1em; }
+.pv .flow > span { border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; background: var(--panel); font-size: 15px; }
+.pv .flow > span.new { border-color: var(--gh-link); }
+.pv .flow > i { font-style: normal; color: var(--muted); }
+.pv .lean { display: block; color: var(--muted); font-size: 15px; }
+.pv a.path { font: .85em var(--mono); }
+/* a rounded box with row dividers that scrolls sideways when wide, like html-plan-report's tables */
+.pv .table-wrap { overflow-x: auto; margin: 0 0 1.2em; border: 1px solid var(--border); border-radius: 10px; }
+.pv details > summary { cursor: pointer; color: var(--muted); }
+.pv .hljs-keyword, .pv .hljs-doctag, .pv .hljs-meta .hljs-keyword, .pv .hljs-template-tag, .pv .hljs-type.hljs-keyword { color: light-dark(#cf222e, #ff7b72); }
+.pv .hljs-title, .pv .hljs-title.function_, .pv .hljs-title.class_ { color: light-dark(#8250df, #d2a8ff); }
+.pv .hljs-attr, .pv .hljs-attribute, .pv .hljs-literal, .pv .hljs-meta, .pv .hljs-number, .pv .hljs-operator, .pv .hljs-variable, .pv .hljs-selector-attr, .pv .hljs-selector-class, .pv .hljs-selector-id { color: light-dark(#0550ae, #79c0ff); }
+.pv .hljs-regexp, .pv .hljs-string, .pv .hljs-meta .hljs-string { color: light-dark(#0a3069, #a5d6ff); }
+.pv .hljs-built_in, .pv .hljs-symbol, .pv .hljs-type { color: light-dark(#953800, #ffa657); }
+.pv .hljs-comment, .pv .hljs-code, .pv .hljs-formula { color: light-dark(#59636e, #9198a1); font-style: normal; }
+.pv .hljs-name, .pv .hljs-quote, .pv .hljs-selector-tag, .pv .hljs-selector-pseudo { color: light-dark(#116329, #7ee787); }
+.pv .hljs-section { color: light-dark(#0550ae, #1f6feb); font-weight: 600; }
+.pv .hljs-addition { color: light-dark(#116329, #aff5b4); background: light-dark(#dafbe1, #033a16); }
+.pv .hljs-deletion { color: light-dark(#82071e, #ffdcd7); background: light-dark(#ffebe9, #67060c); }
+.pv .badge, .pv-badge { display: inline-block; font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 2px 9px; line-height: 1.5;
+  color: var(--bc, var(--muted)); background: color-mix(in srgb, var(--bc, var(--muted)) 16%, transparent); }
+.pv .badge.ok, .pv-badge.ok { --bc: var(--ok); } .pv .badge.warn, .pv-badge.warn { --bc: var(--p-high); } .pv .badge.risk, .pv-badge.risk { --bc: var(--p-urgent); } .pv .badge.info, .pv-badge.info { --bc: var(--accent); }
+.pv .stats, .pv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 0 0 26px; }
+.pv .stat, .pv-stat { padding: 14px; border-right: 1px solid var(--border); font-size: 15px; }
+.pv .stat:last-child, .pv-stat:last-child { border-right: 0; }
+.pv .stat > span:first-child, .pv-stat small { display: block; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+.pv .stat strong, .pv-stat b { font-size: 17px; margin-right: 6px; }
+.pv .callout, .pv .tldr, .pv-callout { border-left: 3px solid var(--cc, var(--accent)); background: color-mix(in srgb, var(--cc, var(--accent)) 12%, transparent); border-radius: 0 8px 8px 0; padding: 14px 20px; margin: 0 0 1.2em; }
+.pv .callout > :last-child, .pv-callout > :last-child { margin-bottom: 0; }
+.pv .callout > strong:first-child, .pv-callout > p:first-child > strong:first-child { color: var(--cc, var(--accent)); }
+.pv .callout.weak, .pv .callout.warn, .pv-callout.weak, .pv-callout.warn { --cc: var(--p-high); } .pv .callout.risk, .pv-callout.risk { --cc: var(--p-urgent); } .pv .callout.ok, .pv-callout.ok { --cc: var(--ok); }
+.pv section.decisions, .pv-decisions { border: 1px solid var(--border); border-top: 3px solid var(--accent); border-radius: 10px; padding: 4px 24px 18px; margin: 0 0 1.4em; background: var(--panel); }
+.pv section.decisions > h2:first-child, .pv-decisions > h2:first-child { margin-top: 18px; border: 0; }
+.pv .decision, .pv-decision { border-top: 1px solid var(--border); padding-top: 4px; }
+.pv .decision h3, .pv-decision h3 { font-size: 16px; font-weight: 500; margin: 18px 0 10px; }
+.pv label.opt strong, .pv-option > b { font-weight: 500; }
+.pv .decided, .pv-decided { border: 1px solid color-mix(in srgb, var(--ok) 40%, transparent); border-left: 3px solid var(--ok); background: color-mix(in srgb, var(--ok) 10%, transparent); border-radius: 6px; padding: 10px 16px; margin: 0 0 .8em; }
+.pv-decided > span { color: var(--ok); font-size: 13px; font-weight: 600; margin-right: 10px; }
+.pv label.opt, .pv-option { font-size: 15px; border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; margin: 0 0 8px; }
+.pv label.opt.rec, .pv-option.rec { border-color: var(--accent); }
+.pv-steps { counter-reset: step; margin: 0 0 1.2em; }
+.pv-step { counter-increment: step; position: relative; padding: 14px 0 6px 48px; border-top: 1px solid var(--border); }
+.pv-step::before { content: counter(step); position: absolute; left: 4px; top: 16px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 13px; color: var(--accent); background: var(--accent-soft); }
+.pv-step-h code { color: var(--accent); border: 0 !important; background: none !important; }
+.pv .size, .pv-size { font-size: 12px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin-left: 6px; color: var(--muted); }
+/* ---- plans view: the board's second view (rail → Plans); list column + plan column */
+.plan-list { flex: 0 0 300px; min-width: 260px; }
+.plan-sum { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+.plan-file { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
+.plan-acts { display: flex; align-items: center; gap: 8px; }
+.plan-acts .btn { padding: 6px 14px; font-size: 13px; }
+.plan-tasks { margin-left: auto; display: inline-flex; align-items: center; gap: 1px; background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; border-radius: 6px; }
+.plan-tasks:hover, .plan-tasks.open { color: var(--text); }
+.plan-tasks .caret { transition: transform .15s; }
+.plan-tasks.open .caret { transform: rotate(180deg); }
+.meta .avatar + .plan-tasks { margin-left: 6px; }
+.plan-work { margin: 10px 0 0 3px; cursor: default; }
+.plan-work .ck { flex: none; color: var(--muted); font-size: 12px; }
+.plan-group { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 6px 4px 0; }
+.plan-doc { flex: 1 1 auto; min-width: 0; container-type: inline-size; }
+.plan-head { flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.plan-head .pid { font: 12px var(--mono); color: var(--muted); font-weight: 400; }
+.plan-head .pt { margin-right: auto; }
+.plan-toc .plan-date { display: block; margin: 0 0 14px; font-size: 12.5px; color: var(--muted); }
+.plan-head .btn { padding: 4px 10px; font-size: 12px; }
+.plan-body { flex: 1; overflow-y: auto; display: grid; grid-template-columns: minmax(0, 900px) 260px; justify-content: center; gap: 108px; padding: 28px 56px 60px; align-items: start; }
+.plan-toc { position: sticky; top: 0; font-size: 14.4px; line-height: 1.45; max-height: calc(100vh - 150px); overflow-y: auto; }
+.plan-toc h5 { margin: 0 0 10px; font-size: 11.7px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.plan-toc a { display: block; padding: 6px 12px; color: var(--muted); border-left: 2px solid var(--border); cursor: pointer; }
+.plan-toc a:hover { color: var(--text); }
+.plan-toc a.on { color: var(--text); border-left-color: var(--accent); }
+.rail button.dot { position: relative; }
+.rail button.dot::after { content: ''; position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--p-high); }
+@container (max-width: 1200px) { .plan-body { grid-template-columns: minmax(0, 900px) 200px; gap: 40px; padding: 28px 32px 60px; } }
+@container (max-width: 900px) { .plan-body { grid-template-columns: minmax(0, 1fr); } .plan-toc { display: none; } }
+@media (max-width: 760px) { #plansView { flex-direction: column; } .plan-list { flex: none; max-height: 40vh; } .plan-body { padding: 20px 16px 48px; } }
+/* passage comments on plans */
+mark.pc { background: color-mix(in srgb, var(--p-med) 26%, transparent); color: inherit; border-bottom: 2px solid color-mix(in srgb, var(--p-med) 80%, transparent); border-radius: 2px; padding: 0; cursor: pointer; }
+mark.pc:hover, mark.pc.on { background: color-mix(in srgb, var(--p-med) 45%, transparent); }
+mark.pc.done { background: color-mix(in srgb, var(--muted) 14%, transparent); border-bottom-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+mark.pc.flash { animation: pcflash 1.4s; }
+@keyframes pcflash { 0%, 50% { background: color-mix(in srgb, var(--p-med) 75%, transparent); } }
+.pc-add { position: fixed; z-index: 60; transform: translate(-50%, calc(-100% - 8px)); display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; font-size: 12.5px;
+  background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 4px 14px light-dark(rgba(16,24,40,.14), rgba(0,0,0,.5)); cursor: pointer; }
+.pc-add:hover { border-color: var(--accent); }
+.pc-pop { position: fixed; z-index: 61; width: min(380px, calc(100vw - 32px)); max-height: min(70vh, 560px); overflow-y: auto; background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px 14px; box-shadow: 0 8px 28px light-dark(rgba(16,24,40,.16), rgba(0,0,0,.55)); font-size: 13.5px; }
+.pc-pop blockquote { margin: 0 0 10px; padding: 4px 10px; border-left: 3px solid var(--p-med); color: var(--muted); font-size: 12.5px; max-height: 6.5em; overflow: hidden; }
+.pc-pop .pc-note { font-size: 12px; color: var(--p-high); margin: 0 0 8px; }
+.pc-pop .comment { margin-bottom: 10px; }
+.pc-pop .comment .avatar { width: 22px; height: 22px; font-size: 10px; }
+.pc-pop .bubble { padding: 7px 10px; }
+.pc-pop textarea, .pc-reply textarea { width: 100%; min-height: 64px; resize: vertical; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; }
+.pc-pop textarea:focus, .pc-reply textarea:focus { outline: none; border-color: var(--accent); }
+.pc-pop .row, .pc-reply .row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.pc-pop .hint, .pc-reply .hint { margin-right: auto; font-size: 11.5px; color: var(--muted); }
+.pc-pop .btn, .pc-acts .btn, .pc-reply .btn { padding: 4px 10px; font-size: 12px; }
+.plan-main { min-width: 0; }
+.pc-badge { margin-left: 6px; font-size: 11px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--p-med) 30%, transparent); color: var(--text); }
+.pc-sec { font-size: 15px; margin-top: 3em; }
+.pc-sec h2 { font-size: 23px; margin: 0 0 .5em; padding-bottom: 8px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 10px; }
+.pc-sec .pc-count { font-size: 13px; font-weight: 400; color: var(--muted); }
+.pc-help { color: var(--muted); font-size: 13.5px; margin: 0 0 18px; }
+.pc-card { border: 1px solid var(--border); border-left: 3px solid var(--p-med); border-radius: 10px; padding: 12px 14px 10px; margin: 0 0 14px; background: var(--card); }
+.pc-card.out { border-left-color: var(--p-high); }
+.pc-card.done { border-left-color: var(--ok); opacity: .8; }
+.pc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.pc-state { padding: 1px 8px; border-radius: 999px; font-weight: 500; }
+.pc-state.open { background: color-mix(in srgb, var(--p-med) 22%, transparent); color: var(--text); }
+.pc-state.out { background: color-mix(in srgb, var(--p-high) 18%, transparent); color: var(--p-high); }
+.pc-state.done { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.pc-where { color: var(--text); }
+.pc-rev { color: var(--accent); }
+.pc-card blockquote { margin: 0 0 10px; padding: 4px 10px; border-left: 3px solid var(--border); color: var(--muted); font-size: 13.5px; }
+.pc-card blockquote.jump { cursor: pointer; }
+.pc-card blockquote.jump:hover { color: var(--text); border-left-color: var(--p-med); }
+.pc-card.out blockquote { text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 50%, transparent); }
+.pc-card .comment { margin-bottom: 8px; }
+.pc-card .comment .avatar { width: 24px; height: 24px; font-size: 10px; }
+.pc-card .bubble { padding: 7px 11px; }
+.pc-acts { display: flex; gap: 8px; justify-content: flex-end; }
+.pc-more { font-size: 13px; color: var(--accent); cursor: pointer; }
+.plan-del { position: relative; }
+.plan-del > summary { list-style: none; cursor: pointer; }
+.plan-del > summary::-webkit-details-marker { display: none; }
+.plan-del-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; width: 280px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 6px;
+  box-shadow: 0 8px 24px light-dark(rgba(16,24,40,.14), rgba(0,0,0,.5)); }
+.plan-del-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 7px; padding: 8px 10px; font-size: 13px; color: var(--text); cursor: pointer; }
+.plan-del-menu button:hover { background: var(--hover); }
+.plan-del-menu button.danger { color: var(--p-urgent); }
+.plan-del-menu small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.c-del { margin-left: auto; background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; border-radius: 5px; opacity: 0; display: inline-flex; }
+.bubble:hover .c-del, .c-del:focus-visible { opacity: .8; }
+.c-del:hover { opacity: 1; color: var(--p-urgent); background: var(--hover); }
+.c-quote { margin: 4px 0 6px; padding: 2px 9px; border-left: 3px solid var(--p-med); color: var(--muted); font-size: 12.5px; }
+.plink { color: var(--accent); cursor: pointer; }
+.plink:hover { text-decoration: underline; }
+.row-i .muted { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.icon-btn:disabled { opacity: .3; cursor: not-allowed; }
+.snippet { position: relative; margin-bottom: 14px; }
+.snippet > div { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.snippet pre { background: var(--col); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font: 12.5px/1.6 var(--mono); overflow-x: auto; margin: 0; }
+.snippet button { position: absolute; top: 26px; right: 8px; }
+.btn.ghost { background: var(--col); color: var(--text); border: 1px solid var(--border); font-weight: 500; }
+.btn.red { background: var(--p-urgent); }
+.danger-zone { border: 1px solid var(--p-urgent); border-radius: 10px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; }
+.danger-zone small { display: block; color: var(--muted); }
+#settings { width: min(920px, 100vw); }
+.seg { display: inline-flex; background: var(--col); border: 1px solid var(--border); border-radius: 9px; padding: 3px; width: fit-content; }
+.seg button { background: none; border: 0; padding: 6px 14px; border-radius: 6px; cursor: pointer; color: var(--muted); font-weight: 500; }
+.seg button.on { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+.swatches button { width: 28px; height: 28px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); transition: transform .12s; }
+.swatches button:hover { transform: scale(1.12); }
+.swatches button.on { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--text); }
+.swatches button.on::after { content: '✓'; font-size: 14px; font-weight: 700; }
+.toggle { appearance: none; width: 34px; height: 20px; border-radius: 999px; background: var(--border); position: relative; cursor: pointer; transition: background .15s; flex: none; margin: 0; }
+.toggle::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.toggle:checked { background: var(--accent); }
+.toggle:checked::after { transform: translateX(14px); }
+@media (max-width: 760px) {
+  .d-body { grid-template-columns: 1fr; }
+  .d-side { order: -1; border-left: 0; border-bottom: 1px solid var(--border); }
+  .props { display: grid; grid-template-columns: 1fr 1fr; }
+  .d-main { padding: 20px 18px 40px; }
+  .s-body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .s-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--border); padding: 8px; }
+  .s-main { padding: 20px 16px 60px; }
+  .field { grid-template-columns: 1fr; gap: 6px; }
+  .row-i { flex-wrap: wrap; }
+}
+
+@media (max-width: 1100px) { .side { display: none; } }
+@media (max-width: 700px) { .search { width: 100%; order: 10; } .board { padding: 12px; } }
+</style>
+</head>
+<body>
+<!-- The whole UI is one Vue app; each panel below is a component with its x-template after it. -->
+<div id="app" style="display:contents" v-cloak>
+<nav class="rail" aria-label="Navigation">
+  <button id="rSearch" @click="openPalette()" title="Search (/ or ⌘K)" aria-label="Search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+  <button id="rPanel" :class="{ on: S.sidePanel }" @click="setPanel(!S.sidePanel)" title="Toggle activity panel" aria-label="Toggle activity panel"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button>
+  <button id="rNew" @click="newTask()" title="New task (n)" aria-label="New task"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+  <button id="rPlans" :class="{ on: S.view === 'plans', dot: awaiting }" @click="openPlan()" title="Plans" aria-label="Plans"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg></button>
+  <button id="rBoard" :class="{ on: S.view !== 'plans' }" @click="showBoard()" title="Board" aria-label="Board" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></svg></button>
+  <div class="fill"></div>
+  <button id="rProjects" :class="{ on: S.projOpen }" @click="toggleProjects()" title="Projects (p)" aria-label="Projects"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/></svg></button>
+  <button id="settingsBtn" @click="openSettings()" title="Settings (,)" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+</nav>
+<aside class="projects" id="projects" :class="{ open: S.projOpen }" aria-label="Projects"><kb-projects></kb-projects></aside>
+<div class="palette" id="palette" v-show="S.palOpen" role="dialog" aria-label="Search every project" @click.self="closePalette"><kb-palette></kb-palette></div>
+<div class="app">
+<header><kb-header></kb-header></header>
+<main>
+  <section class="board" id="board" v-show="S.view !== 'plans'"><kb-board></kb-board></section>
+  <section class="board" id="plansView" v-show="S.view === 'plans'" aria-label="Plans"><kb-plans></kb-plans></section>
+  <aside class="side" v-show="S.sidePanel"><kb-side></kb-side></aside>
+</main>
+</div>
+<div class="scrim" id="scrim" :class="{ show: S.openId || S.settingsOpen }" @click="closeTask(); closeSettings()"></div>
+<aside class="drawer" id="drawer" :class="{ open: S.openId }" aria-label="Task details"><kb-drawer></kb-drawer></aside>
+<aside class="drawer" id="settings" :class="{ open: S.settingsOpen }" aria-label="Settings"><kb-settings></kb-settings></aside>
+</div>
+<script type="text/x-template" id="tpl-projects">
+  <h3>Projects <button class="icon-btn" title="Close (Esc)" aria-label="Close" @click="toggleProjects(false)"><icon name="close" /></button></h3>
+  <div class="plist">
+    <div v-for="p in S.projects" :key="p.id" class="pitem" :class="{ on: p.id === S.proj }" :title="p.dir || p.id" @click="renaming === p.id || switchProject(p.id)">
+      <span class="pi" :style="{ background: projColor(p.id) }">{{ p.name.slice(0, 1).toUpperCase() }}</span>
+      <span class="pn"><input v-if="renaming === p.id" ref="renameEl" v-model="newName" maxlength="64" aria-label="Project name"
+          @click.stop @keydown.enter.stop="saveRename(p)" @keydown.esc.stop="renaming = null" @blur="saveRename(p)"><b v-else>{{ p.name }}</b>
+        <small>{{ p.dir || p.id }}</small></span>
+      <button class="pact" title="Rename project" :aria-label="'Rename ' + p.name" @click.stop="startRename(p)">✎</button>
+      <button class="pact del" title="Delete project" :aria-label="'Delete ' + p.name" @click.stop="deleteProject(p.id)">🗑</button>
+      <span class="count" title="open / total tasks">{{ p.open }}/{{ p.total }}</span></div>
+    <p v-if="!S.projects.length" class="ph" style="padding:10px">No projects.</p>
+  </div>
+  <div class="padd">
+    <input class="inp" ref="nameEl" v-model="name" placeholder="New project name" @keydown.enter="add">
+    <input class="inp" v-model="dir" placeholder="Folder (optional), e.g. ~/code/app" @keydown.enter="add">
+    <button class="btn" @click="add">+ Add project</button>
+    <span class="hint" style="margin:0">Or run <code>agent-kanban</code> inside a repo.</span>
+  </div>
+</script>
+<script type="text/x-template" id="tpl-palette">
+  <div class="pal">
+    <div class="palbar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input ref="inEl" v-model="q" placeholder="Search every project…  try is:open @claude label:bug" autocomplete="off" spellcheck="false" @input="soon" @keydown="onKey"><span class="kbd">esc</span></div>
+    <div class="presults" ref="resEl">
+      <template v-for="(it, i) in items" :key="i">
+        <div v-if="group(i)" class="pgroup">{{ group(i) }}</div>
+        <div class="pres" :class="{ on: i === sel }" @mousemove="sel = i" @click="choose(i)">
+          <template v-if="it.project"><span class="pid">project</span><span class="pt" v-html="hl(it.project.name, words)"></span><span class="pm">{{ it.project.open }} open · {{ it.project.total }} total</span></template>
+          <template v-else>
+            <span class="pid" v-html="hl(it.hit.id, words)"></span>
+            <span class="pt">{{ it.hit.human ? '👤 ' : '' }}<span v-html="hl(it.hit.title, words)"></span></span>
+            <span class="pm"><span class="tag" :style="{ '--lc': projColor(it.hit.project) }">{{ it.hit.projectName }}</span><span>{{ it.hit.columnName }}</span>
+              <span class="prio"><i :style="{ background: PRIO_COLOR[it.hit.priority] }"></i></span><avatar v-if="it.hit.assignee" :who="it.hit.assignee" /></span>
+            <span v-if="it.hit.snippet" class="ps"><i>{{ it.hit.where }}:</i> <span v-html="hl(it.hit.snippet, words)"></span></span>
+          </template>
+        </div>
+      </template>
+      <div v-if="!items.length" class="pempty">No matches{{ q.trim() ? ` for “${q.trim()}”` : '' }}. Try fewer words or a filter like <code>is:open</code>.</div>
+    </div>
+    <div class="pfoot"><span><span class="kbd">↑↓</span> move · <span class="kbd">↵</span> open · filters:</span>
+      <button v-for="f in FILTERS" :key="f" @click="insert(f)">{{ f === '@' ? '@who' : f }}</button></div>
+  </div>
+</script>
+<script type="text/x-template" id="tpl-header">
+  <div class="brand" @click="toggleProjects()"><img class="logo" src="logo.svg" alt="">
+    <input v-if="renaming" ref="nameEl" v-model="newName" maxlength="64" aria-label="Project name"
+      @click.stop @keydown.stop @keydown.enter="saveName" @keydown.esc="renaming = false" @blur="saveName">
+    <span v-else id="boardName" title="Rename project" @click.stop="startRename">{{ S.B.settings.board || 'Local Kanban' }}</span></div>
+  <div class="sync" :title="syncTitle"><span class="dot" :class="{ off: !S.online }" id="dot"></span><span id="dbName">{{ dbName }}</span> · <span id="synced">{{ status }}</span></div>
+  <div class="spacer"></div>
+  <input class="search" id="q" v-model="S.q" placeholder="Filter this board…  (f)" aria-label="Filter this board"
+    @keydown.enter.prevent="$event.target.blur()" @keydown.esc.stop="S.q = ''; $event.target.blur()">
+  <select class="ctl" id="sort" v-model="S.sort" aria-label="Sort">
+    <option value="order">Sort: manual</option>
+    <option value="priority">Sort: priority</option>
+    <option value="due">Sort: due date</option>
+    <option value="updated">Sort: recently updated</option>
+  </select>
+  <select class="ctl" id="who" v-model="S.who" aria-label="Filter by assignee">
+    <option value="">All assignees</option><option v-for="m in S.B.members" :key="m.name">{{ m.name }}</option></select>
+  <button class="btn" id="new" @click="newTask">+ New task</button>
+</script>
+<!-- Plans (Vue): the board's second view. Plan cards in a column, the open plan beside it. -->
+<script type="text/x-template" id="tpl-plans">
+  <div class="column plan-list">
+    <div class="col-head">Plans <span class="count">{{ all.length }}</span><span v-if="groups[0].items.length" class="wip">{{ groups[0].items.length }} awaiting</span></div>
+    <div class="cards">
+      <template v-for="g in groups" :key="g.name"><div v-if="g.items.length" class="plan-group">{{ g.name }}</div>
+        <article v-for="x in g.items" :key="x.id" class="card" :class="{ sel: x.id === cur?.id }" :data-plan="x.id" tabindex="0">
+          <div class="id"><span>{{ x.id }}</span><span>v{{ x.planVersion }} · {{ x.planFormat === 'html' ? 'html' : 'mdx' }}</span></div>
+          <div class="title">{{ x.title }}</div>
+          <div class="meta"><span class="plan-badge" :style="{ '--plc': PLAN_COLOR[x.planStatus] }">{{ x.planStatus }}</span>
+            <span>{{ colName(x.column) }} · {{ ago(x.updated) }}</span><avatar v-if="x.assignee" :who="x.assignee" />
+            <button v-if="hasWork(x)" class="plan-tasks" :class="{ open: openWork.has(x.id) }" :aria-expanded="openWork.has(x.id)"
+              :aria-label="(openWork.has(x.id) ? 'Hide' : 'Show') + ' tasks'" :title="(openWork.has(x.id) ? 'Hide' : 'Show') + ' the tasks under this plan'"
+              @click.stop="toggleWork(x.id)"><icon name="subtasks" :size="16" /><icon name="chevron" :size="14" class="caret" /></button></div>
+          <div v-if="openWork.has(x.id)" class="subs plan-work" @click.stop>
+            <div v-for="k in subsOf(x.id)" :key="k.id" class="sub" :class="{ fin: finished(k) }" :data-open="k.id" :title="k.id + ' · ' + colName(k.column)">
+              <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span><avatar v-if="k.assignee" :who="k.assignee" /></div>
+            <div v-for="(c, i) in x.checklist" :key="'c' + i" class="sub" :class="{ fin: c.done }" :data-open="x.id" title="Checklist item">
+              <span class="ck">{{ c.done ? '☑' : '☐' }}</span><span class="st">{{ c.text }}</span></div>
+          </div>
+        </article></template>
+      <p v-if="!all.length" class="ph" style="padding:0 4px">No plans{{ S.q ? ' match the filter' : ' yet. Agents attach one to a task with set_plan; you review and approve it here' }}.</p>
+    </div></div>
+  <div v-if="cur" class="column plan-doc">
+    <div class="col-head plan-head"><span class="pid">{{ cur.id }}</span><span class="pt">{{ cur.title }}</span>
+      <span class="count">v{{ cur.planVersion }}</span>
+      <span v-if="cur.planPath" class="plan-file" :title="'Synced with ' + cur.planPath + ' in the project folder'">{{ cur.planPath }}</span>
+      <select class="plan-st" :value="cur.planStatus" :style="{ color: PLAN_COLOR[cur.planStatus] }" @change="setPlan($event.target.value)">
+        <option v-for="(c, st) in PLAN_COLOR" :key="st" :value="st">{{ st }}</option></select>
+      <button v-if="cur.planStatus === 'awaiting'" class="btn" @click="setPlan('approved')">Approve</button>
+      <button class="btn ghost" @click="openTask(cur.id)">Open task</button>
+      <details class="plan-del" ref="delEl"><summary class="icon-btn" title="Delete…" aria-label="Delete plan or task"><icon name="trash" :size="15" /></summary>
+        <div class="plan-del-menu">
+          <button @click="removePlan">Delete plan<small>Keeps {{ cur.id }}, its comments and history{{ cur.planPath ? '; ' + cur.planPath + ' stays in the repo' : '' }}</small></button>
+          <button class="danger" @click="deleteWithPlan">Delete task and plan<small>Removes {{ cur.id }}{{ subsOf(cur.id).length ? ' with its ' + subsOf(cur.id).length + ' sub-task(s)' : '' }} and all its comments{{ cur.planPath ? '; ' + cur.planPath + ' stays in the repo' : '' }}</small></button>
+        </div></details>
+      <a v-if="cur.planFormat === 'html'" class="icon-btn" :href="pageURL" target="_blank" rel="noopener" title="Open the original HTML page in a new tab">↗</a></div>
+    <div class="plan-body" ref="bodyEl" @scroll.passive="spy">
+      <div class="plan-main">
+      <article class="md pv" ref="artEl" @rendered="applyMarks" @mouseup="onSelect" @keyup="onSelect" @click="onMarkClick"></article>
+      <section class="pc-sec" ref="secEl" aria-label="Comments on this plan">
+        <h2>Comments <span class="pc-count">{{ openPcs.length }} open{{ resolvedPcs.length ? ' · ' + resolvedPcs.length + ' resolved' : '' }}</span></h2>
+        <p class="pc-help">Select any text in the plan to comment on it. The agent revises the plan for each open comment and replies;
+          once the plan reflects it, mark the comment resolved.</p>
+        <div v-for="c in sectionPcs" :key="c.id" class="pc-card" :class="{ out: isOut(c), done: c.resolved }" :data-pc="c.id">
+          <div class="pc-top">
+            <span class="pc-state" :class="c.resolved ? 'done' : isOut(c) ? 'out' : 'open'">{{ c.resolved ? 'resolved' : isOut(c) ? 'outdated' : 'open' }}</span>
+            <span v-if="c.section" class="pc-where">{{ c.section }}</span>
+            <span class="pc-ver">made on v{{ c.planVersion }}</span>
+            <span v-if="!c.resolved && c.planVersion < cur.planVersion" class="pc-rev" :title="'The plan is at v' + cur.planVersion + ' now: check the change, then resolve'">plan revised since · v{{ cur.planVersion }}</span>
+          </div>
+          <blockquote :class="{ jump: !isOut(c) && !c.resolved }" @click="!isOut(c) && !c.resolved && jumpTo(c)"
+            :title="isOut(c) ? 'This passage is no longer in the plan' : 'Show in the plan'">{{ c.quote }}</blockquote>
+          <comment v-for="x in [c, ...repliesOf(c.id)]" :key="x.id" :c="x" :task="cur.id" :replies="x.replyTo ? 0 : repliesOf(x.id).length" />
+          <div v-if="replyFor === c.id" class="pc-reply">
+            <textarea ref="replyText" v-model="replyDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendInline(c)" @keydown.enter.meta.prevent="sendInline(c)" @keydown.esc.stop="replyFor = null"></textarea>
+            <div class="row"><span class="hint">Ctrl+Enter to reply</span><button class="btn ghost" @click="replyFor = null">Cancel</button>
+              <button class="btn" :disabled="!replyDraft.trim()" @click="sendInline(c)">Reply</button></div></div>
+          <div v-else class="pc-acts">
+            <button class="btn ghost" @click="startReply(c)">Reply</button>
+            <button class="btn" :class="{ ghost: c.resolved }" @click="resolve(c)">{{ c.resolved ? 'Reopen' : 'Mark resolved' }}</button></div>
+        </div>
+        <a v-if="resolvedPcs.length" class="pc-more" @click="showResolved = !showResolved">{{ showResolved ? 'Hide' : 'Show' }} resolved comments ({{ resolvedPcs.length }})</a>
+        <p v-if="!pcs.length" class="ph">No comments yet.</p>
+      </section>
+      </div>
+      <nav class="plan-toc" aria-label="On this page">
+        <span class="plan-date" :title="planAt.toLocaleString()">Updated {{ planAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }} · {{ ago(+planAt) }}</span>
+        <h5>On this page</h5>
+        <a v-for="(h, i) in toc" :key="i" :class="{ on: i === active }" @click="jump(i)">{{ h }}</a>
+        <a :class="{ on: active === toc.length }" @click="jumpComments">Comments<span v-if="openPcs.length" class="pc-badge">{{ openPcs.length }}</span></a></nav></div>
+    <button v-if="sel" class="pc-add" :style="{ left: sel.x + 'px', top: sel.y + 'px' }" @mousedown.prevent @click="startNew" title="Comment on the selected text">
+      <icon name="comment" :size="14" />Comment</button>
+    <div v-if="pop" class="pc-pop" :style="{ left: pop.x + 'px', top: pop.y + 'px' }" @keydown.esc.stop="pop = null">
+      <template v-if="pop.mode === 'new'">
+        <blockquote>{{ pop.anchor.quote }}</blockquote>
+        <textarea ref="popText" v-model="popDraft" placeholder="Comment on this passage… (markdown)" @keydown.enter.ctrl.prevent="sendNew" @keydown.enter.meta.prevent="sendNew"></textarea>
+        <div class="row"><span class="hint">Ctrl+Enter to send</span><button class="btn ghost" @click="pop = null">Cancel</button><button class="btn" :disabled="!popDraft.trim()" @click="sendNew">Comment</button></div>
+      </template>
+      <template v-else-if="popC">
+        <blockquote>{{ popC.quote }}</blockquote>
+        <p v-if="isOut(popC)" class="pc-note">Outdated: the plan changed since v{{ popC.planVersion }} and this passage is gone.</p>
+        <comment v-for="c in [popC, ...repliesOf(popC.id)]" :key="c.id" :c="c" :task="cur.id" :replies="c.replyTo ? 0 : repliesOf(c.id).length" @deleted="!c.replyTo && (pop = null)" />
+        <textarea ref="popText" v-model="popDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendReply" @keydown.enter.meta.prevent="sendReply"></textarea>
+        <div class="row"><span class="hint">Ctrl+Enter to reply</span>
+          <button class="btn ghost" @click="resolve(popC)">{{ popC.resolved ? 'Reopen' : 'Mark resolved' }}</button>
+          <button class="btn" :disabled="!popDraft.trim()" @click="sendReply">Reply</button></div>
+      </template>
+    </div>
+  </div>
+</script>
+<!-- Board (Vue): columns, cards, drag and drop, quick add. -->
+<script type="text/x-template" id="tpl-board">
+  <div class="column" v-for="c in S.B.columns" :key="c.id">
+    <div class="col-head"><span class="swatch" :style="{ background: c.color }"></span>{{ c.name }}
+      <span class="count">{{ total(c.id) }}</span>
+      <span v-if="c.wip" class="wip" :class="{ over: total(c.id) > c.wip }">WIP {{ total(c.id) }}/{{ c.wip }}</span></div>
+    <div class="cards" :data-col="c.id" :class="{ over: overCol === c.id }" @dragover="onOver($event, c.id)" @drop="onDrop($event, c.id)">
+      <article v-for="t in lists[c.id]" :key="t.id" class="card" :data-id="t.id" tabindex="0" draggable="true"
+        :class="{ sel: t.id === S.openId, dragging: t.id === dragId, flash: t.id === S.flashId, closed: c.role === 'closed' }"
+        @dragstart="dragId = t.id" @dragend="dragId = overCol = null">
+        <div class="id"><span>{{ t.id }}</span><span v-if="t.human" class="human" title="Human-only: agents skip it">👤 human</span><span v-else-if="member(t.assignee)?.agent" title="Agent-managed">⚡ agent</span></div>
+        <div class="title">{{ t.title }}</div>
+        <div v-if="subsOf(t.id).length" class="subs">
+          <div v-for="k in subsOf(t.id)" :key="k.id" class="sub" :class="{ fin: finished(k) }" :data-open="k.id" :title="k.id + ' · ' + colName(k.column)">
+            <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span><avatar v-if="k.assignee" :who="k.assignee" /></div></div>
+        <div class="meta">
+          <span class="prio"><i :style="{ background: PRIO_COLOR[t.priority] }"></i>{{ t.priority }}</span>
+          <span v-for="l in t.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}</span>
+          <span v-if="t.due" :style="overdue(t) ? 'color:var(--p-urgent)' : ''">📅 {{ t.due.slice(5) }}</span>
+          <span v-if="subsOf(t.id).length" class="subcount" title="Sub-tasks done"><icon name="subtasks" :size="12" />{{ subsOf(t.id).filter(finished).length }}/{{ subsOf(t.id).length }}</span>
+          <span v-if="t.checklist.length">☑ {{ done(t) }}/{{ t.checklist.length }}</span>
+          <span v-if="t.comments.length">💬 {{ t.comments.length }}</span>
+          <span v-if="t.planStatus" class="plan-badge" :style="{ '--plc': PLAN_COLOR[t.planStatus] }" :title="'Plan v' + t.planVersion">plan · {{ t.planStatus }}</span>
+          <span v-if="t.link" title="Has a link">🔗</span>
+          <avatar v-if="t.assignee" :who="t.assignee" />
+        </div>
+        <div v-if="t.checklist.length" class="progress"><span :style="{ width: done(t) / t.checklist.length * 100 + '%' }"></span></div>
+      </article>
+      <div v-if="!lists[c.id].length" class="empty">Drop tasks here</div>
+    </div>
+    <div class="quick" :data-col="c.id">
+      <input v-if="quickCol === c.id" :ref="el => quickEl = el" v-model="quickText" placeholder="Task title, Enter to add · Esc to cancel"
+        @keydown.enter="addQuick(c.id)" @keydown.esc.stop="quickCol = null" @blur="quickText.trim() || (quickCol = null)">
+      <button v-else @click="openQuick(c.id)">+ Add task</button>
+    </div>
+  </div>
+</script>
+<script type="text/x-template" id="tpl-side">
+  <div class="tabs"><button :class="{ on: tab === 'activity' }" @click="tab = 'activity'">Activity</button><button :class="{ on: tab === 'mcp' }" @click="tab = 'mcp'">MCP</button></div>
+  <div v-show="tab === 'activity'" class="pane">
+    <div class="seg feedmode" role="tablist" aria-label="Activity view">
+      <button :class="{ on: mode === 'time' }" role="tab" @click="setMode('time')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Timeline</button>
+      <button :class="{ on: mode === 'task' }" role="tab" @click="setMode('task')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v16M5 8h6M5 16h6"/><rect x="13" y="5" width="7" height="6" rx="1.5"/><rect x="13" y="13" width="7" height="6" rx="1.5"/></svg>By task</button></div>
+    <ul class="feed">
+      <template v-if="mode === 'time'">
+        <li v-for="(e, i) in S.B.events" :key="i" :class="{ link: openable(e.taskId) }" :data-open="openable(e.taskId) ? e.taskId : null">
+          <avatar :who="e.who" /><div><b>{{ e.who }}</b> {{ e.action }} <code v-if="e.taskId">{{ e.taskId }}</code> {{ e.detail }}<small>{{ since(e.t) }} · via {{ e.via }}</small></div></li>
+      </template>
+      <template v-else>
+        <li v-for="g in groups" :key="g.key" class="tgroup" :class="{ closed: collapsed.has(g.key) }">
+          <div class="tg-head"><button class="caret" aria-label="Collapse" @click.stop="toggle(g.key)">▾</button>
+            <code v-if="g.id">{{ g.id }}</code><span class="tt" :data-open="g.task ? g.id : null" :title="g.title">{{ g.title }}</span>
+            <small>{{ g.count }} · {{ since(g.t) }}</small></div>
+          <div class="tg-kids"><div v-for="(r, i) in g.rows" :key="i" class="row"><avatar :who="r.who" />
+            <div><b>{{ r.who }}</b> {{ r.action }} {{ r.detail }}<span v-if="r.n > 1" class="x">×{{ r.n }}</span><small>{{ since(r.t) }} · via {{ r.via }}</small></div></div></div></li>
+      </template>
+      <li v-if="!S.B.events.length" class="ph">No activity yet.</li>
+    </ul></div>
+  <div v-show="tab === 'mcp'" class="pane mcp">
+    <h4>Connected agents</h4>
+    <div v-for="m in live" :key="m.name" class="agent"><avatar :who="m.name" /><span>{{ m.name }}</span>
+      <span class="st" :title="'Last call ' + since(S.B.seen[m.name])" role="img" aria-label="connected"></span></div>
+    <p v-if="!live.length" class="ph">No agent connected in the last 5 minutes. Setup: Settings → MCP &amp; skill.</p>
+    <h4 style="margin-top:16px">Exposed tools</h4>
+    <div v-for="[name, help] in TOOLS" :key="name" class="tool" :title="help">{{ name }}</div>
+  </div>
+</script>
+<!-- Task drawer (Vue). Typed text lives in drafts while focused, so live updates never overwrite it. -->
+<script type="text/x-template" id="tpl-drawer">
+  <div class="d-top">
+    <span>{{ t?.id }}</span><span class="live" :class="{ show: S.live }">● updated by agent</span>
+    <span class="spacer"></span>
+    <button class="icon-btn danger" title="Delete task" aria-label="Delete task" @click="deleteTask"><icon name="trash" /></button>
+    <button class="icon-btn" :title="copied ? 'Copied' : 'Copy link to this task'" aria-label="Copy link" @click="copyLink"><icon :name="copied ? 'check' : 'link'" /></button>
+    <button class="icon-btn" :title="wide ? 'Collapse' : 'Expand'" :aria-label="wide ? 'Collapse' : 'Expand'" @click="toggleWide"><icon :name="wide ? 'collapse' : 'expand'" /></button>
+    <button class="icon-btn" title="Close (Esc)" aria-label="Close" @click="closeTask"><icon name="close" /></button>
+  </div>
+  <div class="d-body" v-if="t" @keydown="onKey">
+    <div class="d-main">
+      <textarea class="d-title" rows="1" ref="titleEl" :value="title.draft ?? t.title"
+        @focus="title.start(t.title)" @input="onTitle" @blur="endTitle"
+        @keydown.enter.exact.prevent="$event.target.blur()" @keydown.esc.stop="cancelTitle"
+        @keydown.tab.exact.prevent="endTitle(); editDesc()"></textarea>
+      <div class="d-sub">in <b>{{ colName(t.column) }}</b> · updated {{ ago(t.updated) }}<template v-if="parentTask"> · sub-task of
+        <a class="plink" :data-open="parentTask.id">{{ parentTask.id }} {{ parentTask.title }}</a></template></div>
+
+      <div class="d-sec"><h4>Description <button v-if="!editingDesc" class="icon-btn" @click="editDesc">✎ Edit</button></h4>
+        <template v-if="editingDesc">
+          <textarea class="d-desc" ref="descEl" :value="desc.draft ?? t.description" placeholder="Write in markdown… (```mermaid blocks render as diagrams)"
+            @input="onDesc" @blur="finishDesc" @keydown.esc.stop="$event.target.blur()"></textarea>
+          <div class="hint">Markdown + mermaid · <b>Ctrl+Enter</b> or <b>Esc</b> to finish · saves as you type</div>
+        </template>
+        <div v-else class="md desc-view" title="Click to edit" @click="onDescClick"
+          v-md="t.description || ''" data-ph="Add a description… (markdown + mermaid supported)"></div>
+      </div>
+
+      <div class="d-sec"><h4>Plan</h4>
+        <template v-if="editingPlan">
+          <textarea class="d-desc" ref="planEl" :value="t.plan || ''" placeholder="Implementation plan in markdown or MDX: decisions, approach, steps, risks… (```mermaid renders)"
+            @input="grow($event.target)" @blur="finishPlan" @keydown.esc.stop="$event.target.blur()"></textarea>
+          <div class="hint">Saved as a new version when you leave the box · <b>Esc</b> to finish · empty removes the plan</div>
+        </template>
+        <template v-else-if="t.planStatus">
+          <div class="plan-sum">
+            <select class="plan-st" :value="t.planStatus" :style="{ color: PLAN_COLOR[t.planStatus] }" @change="setPlan({ status: $event.target.value })">
+              <option v-for="(c, st) in PLAN_COLOR" :key="st" :value="st">{{ st }}</option></select>
+            <span>v{{ t.planVersion }} · {{ t.planFormat === 'html' ? 'HTML' : 'MDX' }} · updated {{ ago(t.updated) }}</span></div>
+          <div v-if="t.planPath" class="plan-file" style="margin:-6px 0 12px" :title="'Synced with this file in the project folder'">{{ t.planPath }}</div>
+          <div class="plan-acts">
+            <button class="btn ghost" @click="openPlan(t.id)">Open plan</button>
+            <button v-if="t.planStatus === 'awaiting'" class="btn" @click="setPlan({ status: 'approved' })">Approve</button>
+            <button v-if="t.planFormat !== 'html'" class="icon-btn" @click="editPlan">✎ Edit</button></div>
+        </template>
+        <template v-else>
+          <p class="ph" style="margin:0 0 10px">No plan. Agents attach one with <code>set_plan</code>; you review and approve it here.</p>
+          <button class="btn ghost" @click="editPlan">+ Add plan</button>
+        </template>
+      </div>
+
+      <div class="d-sec"><h4>Checklist <span>{{ done }}/{{ t.checklist.length }}</span><span v-if="t.checklist.length" class="bar"><span :style="{ width: done / t.checklist.length * 100 + '%' }"></span></span></h4>
+        <label v-for="(c, i) in t.checklist" :key="i + '|' + c.text" class="check" :class="{ done: c.done }">
+          <input type="checkbox" :checked="c.done" @change="toggleCheck(i, $event.target.checked)"><span>{{ c.text }}</span>
+          <button class="icon-btn" aria-label="Remove item" @click.prevent="removeCheck(i)">✕</button></label>
+        <input class="add-line" v-model="ckText" placeholder="+ Add item" @keydown.enter="addCheck" @keydown.esc.stop="ckText = ''; $event.target.blur()"></div>
+
+      <div v-if="!t.parent" class="d-sec"><h4>Sub-tasks <span v-if="subs.length">{{ subs.filter(finished).length }}/{{ subs.length }}</span>
+        <span v-if="subs.length" class="bar"><span :style="{ width: subs.filter(finished).length / subs.length * 100 + '%' }"></span></span></h4>
+        <div v-if="subs.length" class="subs"><div v-for="k in subs" :key="k.id" class="sub" :class="{ fin: finished(k) }" :data-open="k.id">
+          <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span>
+          <span class="cn">{{ colName(k.column) }}</span><avatar v-if="k.assignee" :who="k.assignee" /></div></div>
+        <input class="add-line" v-model="subText" placeholder="+ Add sub-task" @keydown.enter="addSub" @keydown.esc.stop="subText = ''; $event.target.blur()"></div>
+
+      <div class="d-sec"><h4>Comments · {{ t.comments.length }}</h4>
+        <comment v-for="c in t.comments" :key="c.id" :c="c" :task="t.id" :replies="t.comments.filter(x => x.replyTo === c.id).length">
+          <template #tags><small v-if="c.replyTo">· reply</small><small v-if="c.resolved">· resolved</small></template>
+          <blockquote v-if="c.quote" class="c-quote" :title="c.section ? 'On the plan, ' + c.section : 'On the plan'">“{{ c.quote }}”</blockquote></comment>
+        <p v-if="!t.comments.length" class="ph" style="margin:0 0 8px">No comments yet.</p>
+        <div class="compose"><textarea v-model="cmText" placeholder="Write a comment… (markdown supported)"
+            @keydown.enter.ctrl.prevent.stop="sendComment" @keydown.enter.meta.prevent.stop="sendComment" @keydown.esc.stop="$event.target.blur()"></textarea>
+          <div class="row"><span class="hint" style="margin:0">Ctrl+Enter to send</span><button class="btn" @click="sendComment">Comment</button></div></div></div>
+    </div>
+    <div class="d-side"><div class="props">
+      <label class="prop"><span>Status</span><select :value="t.column" @change="move($event.target.value)"><button><selectedcontent></selectedcontent></button>
+        <option v-for="c in S.B.columns" :key="c.id" :value="c.id"><i class="swatch" :style="{ background: c.color }"></i>{{ c.name }}</option></select></label>
+      <label class="prop"><span>Priority</span><select :value="t.priority" @change="patch({ priority: $event.target.value })"><button><selectedcontent></selectedcontent></button>
+        <option v-for="p in S.B.priorities" :key="p" :value="p"><i class="swatch" :style="{ background: PRIO_COLOR[p] }"></i>{{ p[0].toUpperCase() + p.slice(1) }}</option></select></label>
+      <label class="prop"><span>Assignee</span><select :value="t.assignee || ''" @change="patch({ assignee: $event.target.value })"><button><selectedcontent></selectedcontent></button>
+        <option value=""><span class="avatar none"></span>Unassigned</option>
+        <option v-for="m in assignable(t, t.assignee)" :key="m.name" :value="m.name"><avatar :who="m.name" />{{ m.name }} <small v-if="m.agent" class="opt-note">{{ isLive(m) ? 'agent' : 'offline' }}</small></option></select></label>
+      <label v-if="!subs.length" class="prop"><span>Parent</span><select :value="t.parent || ''" @change="patch({ parent: $event.target.value })"><button><selectedcontent></selectedcontent></button>
+        <option value="">None (top-level)</option>
+        <option v-for="x in parentOpts" :key="x.id" :value="x.id"><span class="sid">{{ x.id }}</span>{{ x.title }}</option></select></label>
+      <label class="prop"><span>Due date</span><input type="date" :value="t.due || ''" @change="patch({ due: $event.target.value })"></label>
+      <div class="prop"><span>Link</span><div class="linkrow"><input type="url" :value="t.link || ''" placeholder="https://… PR, issue, doc"
+          @change="patch({ link: $event.target.value.trim() })" @keydown.esc.stop="$event.target.value = t.link || ''; $event.target.blur()">
+        <a v-if="/^https?:\/\//i.test(t.link || '')" :href="t.link" target="_blank" rel="noopener noreferrer" title="Open link">↗</a></div></div>
+      <label class="prop"><span>Human</span><div class="hrow"><input type="checkbox" class="toggle" :checked="t.human" @change="setHuman($event.target.checked)"><small>Agents skip it</small></div></label>
+      <div class="prop"><span>Labels</span><div class="chips">
+        <span v-for="(l, i) in t.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}<button :aria-label="'Remove ' + l" @click="patch({ labels: without(t.labels, i) })">×</button></span>
+        <input v-model="labelText" list="labelOpts" placeholder="+ label" @keydown.enter.prevent="addLabel" @keydown.esc.stop="labelText.trim() ? addLabel() : $event.target.blur()">
+        <datalist id="labelOpts"><option v-for="l in freeLabels" :key="l" :value="l"></option></datalist></div></div>
+    </div></div>
+  </div>
+  <div class="d-foot"><span>{{ S.saved || '' }}<template v-if="!S.saved">Saves automatically · <span class="kbd">⌘↵</span> save &amp; close · <span class="kbd">Esc</span> cancel field</template></span></div>
+</script>
+<!-- Settings (Vue). Edits go to a local copy that only refreshes while you're not typing and nothing is pending. -->
+<script type="text/x-template" id="tpl-settings">
+  <div class="d-top"><b style="font: 600 15px Inter, sans-serif; color: var(--text)">Settings</b><span class="spacer"></span>
+    <button class="icon-btn" title="Close (Esc)" aria-label="Close" @click="closeSettings"><icon name="close" /></button></div>
+  <div class="s-body" v-if="f.settings">
+    <nav class="s-nav"><button v-for="[id, name] in NAV" :key="id" :class="{ on: navOn === id }" @click="go(id)">{{ name }}</button></nav>
+    <div class="s-main" ref="mainEl">
+      <section class="s-sec" id="s-general"><h3>General</h3><p>Board-wide preferences, saved in <code>{{ S.B.db }}</code>.</p>
+        <label class="field"><span>Board name</span><input class="inp" v-model="f.settings.board" @input="setHeader(); saveSettings()"></label>
+        <label class="field"><span>Ticket prefix<small>New tickets look like <b>{{ nextId }}</b></small></span>
+          <input class="inp" v-model="f.settings.prefix" maxlength="6" style="max-width:120px;text-transform:uppercase" @input="saveSettings"></label>
+        <label class="field"><span>Default column<small>Where “+ New task” lands</small></span>
+          <select class="inp" v-model="f.settings.defaultCol" @change="saveSettings"><option v-for="c in f.columns" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
+        <label class="field"><span>Default assignee<small>For tasks created in the UI</small></span>
+          <select class="inp" v-model="f.settings.defaultAssignee" @change="saveSettings"><option value="">Unassigned</option><option v-for="m in f.members" :key="m.name" :value="m.name">{{ m.name }}</option></select></label>
+        <label class="field"><span>Auto-archive<small>Hide done and closed tasks after this long. They stay in the DB and show up in search.</small></span>
+          <select class="inp" v-model.number="f.settings.archiveDays" @change="saveSettings"><option v-for="[v, l] in ARCHIVE" :key="v" :value="v">{{ l }}</option></select></label>
+      </section>
+
+      <section class="s-sec" id="s-columns"><h3>Columns</h3><p>Rename, recolor, set WIP limits (empty = no limit), reorder. Columns with tasks can't be deleted. Role <b>Done</b> holds finished work, <b>Not planned</b> holds tasks that won't be done; neither counts as open.</p>
+        <div class="list"><div v-for="(c, i) in f.columns" :key="c.id" class="row-i">
+          <input type="color" v-model="c.color" aria-label="Column color" @input="saveCols">
+          <input class="inp grow" v-model="c.name" aria-label="Column name" @input="saveCols">
+          <input class="inp num" type="number" min="1" placeholder="WIP" :value="c.wip || ''" aria-label="WIP limit" @input="c.wip = Math.max(0, +$event.target.value || 0); saveCols()">
+          <select class="inp role" v-model="c.role" aria-label="Column role" @change="setRole(i)"><option value="">No role</option><option value="done">Done</option><option value="closed">Not planned</option></select>
+          <span class="muted">{{ count(c.id) }} task{{ count(c.id) === 1 ? '' : 's' }}</span>
+          <button class="icon-btn" :disabled="i === 0" aria-label="Move up" @click="moveCol(i, -1)">↑</button>
+          <button class="icon-btn" :disabled="i === f.columns.length - 1" aria-label="Move down" @click="moveCol(i, 1)">↓</button>
+          <button class="icon-btn danger" :disabled="count(c.id) > 0 || f.columns.length === 1" :title="count(c.id) ? 'Move its tasks out first' : null" aria-label="Delete column" @click="delCol(i)">✕</button>
+        </div></div>
+        <button class="btn ghost" style="margin-top:10px" @click="addCol">+ Add column</button>
+      </section>
+
+      <section class="s-sec" id="s-appearance"><h3>Appearance</h3><p>Stored per browser.</p>
+        <div class="field"><span>Theme</span><div class="seg">
+          <button v-for="[v, l] in THEMES" :key="v" :class="{ on: theme === v }" @click="setTheme(v); theme = v">{{ l }}</button></div></div>
+        <div class="field"><span>Accent color</span><div class="swatches">
+          <button :class="{ on: !accent }" style="background:var(--accent-def)" title="Theme default" aria-label="Theme default accent" @click="setAccent(null); accent = null"></button>
+          <button v-for="[n, c] in ACCENTS" :key="c" :class="{ on: accent === c }" :style="{ background: c }" :title="n" :aria-label="n + ' accent'" @click="setAccent(c); accent = c"></button></div></div>
+      </section>
+
+      <section class="s-sec" id="s-labels"><h3>Labels</h3><p>Agents can only use these. Rename or recolor everywhere at once; deleting removes the label from every task.</p>
+        <div class="list"><div v-for="(l, i) in f.labels" :key="l.name" class="row-i">
+          <input type="color" v-model="l.color" aria-label="Label color" @input="saveLabels">
+          <input class="inp grow" :value="l.name" aria-label="Label name" @change="renameLabel(l.name, $event.target.value)">
+          <span class="tag" :style="{ '--lc': l.color }">{{ l.name }}</span><span class="muted">{{ l.tasks }} task{{ l.tasks === 1 ? '' : 's' }}</span>
+          <button class="icon-btn danger" aria-label="Delete label" @click="delLabel(i)">✕</button></div>
+          <div v-if="!f.labels.length" class="row-i muted">No labels yet.</div></div>
+        <input class="inp" v-model="newLabel" placeholder="+ New label (Enter)" style="margin-top:10px" @keydown.enter="addLabel">
+      </section>
+
+      <section class="s-sec" id="s-members"><h3>Members &amp; agents</h3><p>Shared by every project. Agents identify themselves with <code>?agent=name</code> on the MCP URL; unknown names join automatically as agents.</p>
+        <div class="list"><div v-for="(m, i) in f.members" :key="m.name" class="row-i"><avatar :who="m.name" />
+          <b class="grow">{{ m.name }}</b><span v-if="m.name === S.B.settings.me" class="muted">you</span>
+          <input type="color" v-model="m.color" aria-label="Color" @input="saveMembers">
+          <select class="inp" style="width:110px;flex:none" :value="iconOf(m.name, m)" aria-label="Icon" @change="m.icon = $event.target.value; saveMembers()">
+            <option v-for="k in Object.keys(GLYPH)" :key="k">{{ k }}</option></select>
+          <label class="muted" style="display:flex;gap:6px;align-items:center"><input type="checkbox" v-model="m.agent" style="accent-color:var(--accent)" @change="saveMembers">agent</label>
+          <button class="icon-btn danger" :disabled="m.name === S.B.settings.me" aria-label="Remove" @click="delMember(i)">✕</button>
+        </div></div>
+        <input class="inp" v-model="newMember" placeholder="+ Add member or agent (Enter)" style="margin-top:10px" @keydown.enter="addMember">
+      </section>
+
+      <section class="s-sec" id="s-mcp"><h3>MCP &amp; skill</h3><p>This server is the only process that opens the database; agents connect to it over HTTP while it runs.</p>
+        <div v-for="([label, code], i) in snippets" :key="label" class="snippet"><div>{{ label }}</div><pre>{{ code }}</pre>
+          <button class="icon-btn" @click="copy(code, i)">{{ copied === i ? 'Copied' : 'Copy' }}</button></div>
+        <h4 style="margin:22px 0 4px">Agent permissions</h4>
+        <p class="hint" style="margin:0 0 10px">What MCP tools may do. Blocked calls return an error to the agent and show in Activity.</p>
+        <div class="list"><label v-for="(l, k) in PERMS" :key="k" class="row-i" style="cursor:pointer">
+          <span class="grow">{{ l }}</span><input type="checkbox" class="toggle" v-model="f.settings.perms[k]" @change="saveSettings"></label></div>
+      </section>
+
+      <section class="s-sec" id="s-data"><h3>Data</h3><p v-if="!S.B.sync">Everything lives in one Turso (SQLite-compatible) file. Back it up like any other file while the server is stopped.</p>
+        <p v-else>The board lives at the remote below; this server works on <code>{{ S.B.db }}</code>. Back it up with <code>agent-kanban state export</code>.</p>
+        <div class="field"><span>Database</span><span><code>{{ S.B.db }}</code> · {{ S.B.tasks.length }} tasks · {{ S.B.tasks.reduce((n, t) => n + t.comments.length, 0) }} comments</span></div>
+        <div class="field"><span>Cloud sync<small>Share the board between machines or with a team. Saved to <code>{{ setup.path }}</code>; applies when the server restarts.</small></span>
+          <div class="hrow"><input type="checkbox" class="toggle" v-model="setup.syncOn" :disabled="syncEnv">
+            <span v-if="S.B.sync">Remote <code>{{ S.B.sync.remote }}</code> ·
+              <span v-if="S.B.sync.error" class="danger">failing: {{ S.B.sync.error }}</span><template v-else>{{ S.B.sync.lastPull ? 'synced ' + ago(S.B.sync.lastPull) : 'starting…' }}</template>
+              <span v-if="S.B.sync.readOnly" class="danger"> · {{ S.B.sync.readOnly }}</span></span>
+            <span v-else>{{ !setup.syncOn ? 'Off: this machine only' : setup.saved ? 'On after a restart' : 'Choose where the board lives below, then Save' }}</span>
+            <small v-if="syncEnv">set in the server's environment</small></div></div>
+        <div v-if="!setup.syncOn && syncDirty" class="field"><span></span><div><button class="btn" @click="saveSync">Save</button></div></div>
+        <div v-if="setup.syncOn" class="field stack"><span>Where the board lives</span>
+          <div class="setup">
+            <select class="inp" v-model="setup.kind" :disabled="backendEnv"><option v-if="!setup.kind" value="" disabled>Choose…</option><option v-for="[k, l] in KINDS" :key="k" :value="k">{{ l }}</option></select>
+            <small v-if="backendEnv">Set in the server's environment.</small>
+            <label v-for="i in setupItems(KIND_KEYS[setup.kind])" :key="i.key" class="setup-row"><span>{{ i.key === 'AGENT_KANBAN_STATE' ? URL_LABEL[setup.kind] : i.label }}</span>
+              <small v-if="i.env">set in the server's environment</small>
+              <input v-else class="inp" :type="i.secret ? 'password' : 'text'" v-model="setup.edit[i.key]" autocomplete="off" spellcheck="false" :placeholder="hold(i)">
+              <span></span></label>
+            <div v-if="setup.kind" class="hrow" style="margin-top:8px"><button v-if="syncDirty" class="btn" @click="saveSync">Save</button>
+              <button class="btn ghost" style="white-space:nowrap" :disabled="setup.testing" @click="testSync">{{ setup.testing ? 'Testing…' : 'Test connection' }}</button>
+              <span v-if="setup.tested" :class="setup.tested.ok ? 'muted' : 'danger'" style="font-size:12px">{{ setup.tested.ok ? '✓ ' : '✕ ' }}{{ setup.tested.msg }}</span></div>
+          </div></div>
+        <div v-if="setup.restart" class="field"><span></span><span class="danger">Restart agent-kanban to apply the cloud sync change.</span></div>
+        <label class="field"><span>Storage<small>One place for plans and tickets. Project files: <code>.agent-kanban/</code> in the repo.</small></span>
+          <select class="inp" v-model="setup.storage">
+            <option value="">Board database only</option><option value="files">Project files (.agent-kanban/)</option>
+            <option value="supabase">Supabase (board + mirror){{ S.B.supabase ? ': not set up' : '' }}</option></select></label>
+        <div v-if="showSupabase" class="field stack" id="s-supabase"><span>Supabase mirror<small>Create the <code>kanban_plans</code> and <code>kanban_tickets</code> tables first (README: Mirror to Supabase).</small></span>
+          <div class="setup">
+            <label v-for="i in setupItems(SUPABASE_KEYS)" :key="i.key" class="setup-row"><span>{{ i.label }}</span>
+              <small v-if="i.env">set in the server's environment</small>
+              <input v-else class="inp" :type="i.secret ? 'password' : 'text'" v-model="setup.edit[i.key]" autocomplete="off" spellcheck="false" :placeholder="hold(i)">
+              <button v-if="i.secret && i.set && !i.env" class="icon-btn" type="button" title="Remove" @click.prevent="clearSetup(i)">✕</button><span v-else></span></label>
+          </div></div>
+        <div v-if="storeDirty" class="field"><span></span><div><button class="btn" @click="saveStore">Save</button></div></div>
+        <div class="field"><span>Backup</span><span style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn ghost" :href="'api/p/' + encodeURIComponent(S.proj) + '/export'" download style="text-decoration:none">Export JSON</a>
+          <label class="btn ghost">Import JSON<input type="file" accept="application/json" hidden @change="importFile"></label></span></div>
+        <div class="danger-zone"><div><b>Delete all tasks</b><small>Columns, members, labels and settings are kept. Cannot be undone.</small></div>
+          <button class="btn red" @click="deleteAll">Delete tasks</button></div>
+        <div class="danger-zone"><div><b>Delete project “{{ f.settings.board }}”</b><small>Removes the project with all its tasks, comments and history. Members stay. Cannot be undone.</small></div>
+          <button class="btn red" :disabled="S.projects.length < 2" :title="S.projects.length < 2 ? 'Can\'t delete the last project' : null" @click="deleteProject(S.proj)">Delete project</button></div>
+      </section>
+    </div>
+  </div>
+</script>
+<div class="toast" id="toast" role="alert"></div>
+
+<script>
+// The UI libraries come from jsDelivr: say so instead of showing a dead page when they can't load (offline, blocked).
+if (!window.Vue || !window.marked || !window.DOMPurify) {
+  document.body.innerHTML = '<p style="padding:24px;font:15px sans-serif">Couldn’t load the UI libraries from cdn.jsdelivr.net. The board needs internet access in this browser: check the connection and reload.</p>';
+  throw new Error('UI libraries failed to load');
+}
+// ---------- State (from GET /api/board, refreshed on every SSE event) ----------
+// All UI state. S.B is the board from GET /api/board, replaced on every SSE event.
+const S = Vue.reactive({ B: { settings: { perms: {} }, columns: [], members: [], labels: [], priorities: [], tasks: [], events: [], seen: {}, db: '' }, openId: null, view: 'board', planId: null, online: null, palOpen: false, projOpen: false, settingsOpen: false, sidePanel: true, saved: '', live: false, q: '', who: '', sort: 'updated', flashId: null,
+  projects: [], proj: null });
+const members = Vue.computed(() => Object.fromEntries(S.B.members.map(m => [m.name, m])));
+const labels = Vue.computed(() => Object.fromEntries(S.B.labels.map(l => [l.name, l.color])));
+const member = name => members.value[name], labelColor = name => labels.value[name];
+const PRIO = { urgent: 0, high: 1, medium: 2, low: 3 };
+// Plan lifecycle, as the store's PlanStatuses; agents can't set approved.
+const PLAN_COLOR = { draft: 'var(--muted)', awaiting: 'var(--p-high)', approved: 'var(--ok)', implemented: 'var(--ok)', 'implemented-deviations': 'var(--plan-dev)', superseded: 'var(--muted)' };
+const PRIO_COLOR = { urgent: 'var(--p-urgent)', high: 'var(--p-high)', medium: 'var(--p-med)', low: 'var(--p-low)' };
+// One family (Tailwind 500s): equal weight, readable as text on dark and as button fill with white text.
+const ACCENTS = [['Blue', '#3b82f6'], ['Indigo', '#6366f1'], ['Violet', '#8b5cf6'], ['Pink', '#ec4899'], ['Rose', '#f43f5e'],
+  ['Orange', '#f97316'], ['Amber', '#f59e0b'], ['Emerald', '#10b981'], ['Teal', '#14b8a6'], ['Sky', '#0ea5e9'], ['Grey', '#71717a']];
+const PERMS = { create: 'Create tasks', edit: 'Edit fields & checklists', move: 'Move between columns', finish: 'Move to the Done column', close: 'Close tasks (won’t do)', comment: 'Comment', delete: 'Delete tasks' };
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ago = t => { const s = (Date.now() - t) / 1000; return s < 60 ? 'just now' : s < 3600 ? `${s / 60 | 0}m ago` : s < 86400 ? `${s / 3600 | 0}h ago` : `${s / 86400 | 0}d ago`; };
+const byId = id => S.B.tasks.find(t => t.id === id);
+const colName = id => S.B.columns.find(c => c.id === id)?.name ?? id;
+// Done = the column with role done (else the last one that isn't closed); closed = role closed. Both are finished, not open.
+const doneCol = () => S.B.columns.find(c => c.role === 'done') ?? S.B.columns.findLast(c => c.role !== 'closed');
+const colColor = id => S.B.columns.find(c => c.id === id)?.color || 'var(--muted)';
+// Sub-tasks by parent id, oldest first (pos only orders cards within one column). A task whose parent is gone counts as top-level.
+const kids = Vue.computed(() => {
+  const m = {}, ids = new Set(S.B.tasks.map(t => t.id));
+  for (const t of S.B.tasks) if (t.parent && ids.has(t.parent)) (m[t.parent] ||= []).push(t);
+  for (const k in m) m[k].sort((a, b) => a.created - b.created);
+  return m;
+});
+const subsOf = id => kids.value[id] || [];
+const isTop = t => !t.parent || !byId(t.parent);
+const finished = t => t.column === doneCol()?.id || S.B.columns.some(c => c.role === 'closed' && c.id === t.column);
+const randColor = () => '#' + (Math.random() * 0xffffff | 0).toString(16).padStart(6, '0');
+// Generic glyphs (not brand logos) for members; Member.icon overrides the name-based default.
+const GLYPH = {
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  bot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1M15 13v1"/>',
+  claude: '<path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/>',
+  codex: '<path d="m5 8 4 4-4 4M12 17h7"/>',
+  pi: '<path d="M4 7h16M9 7v12M15 7v9a3 3 0 0 0 3 3"/>',
+  opencode: '<path d="m8 6-6 6 6 6M16 6l6 6-6 6"/>',
+  gemini: '<path d="M12 3c.6 4.8 4.2 8.4 9 9-4.8.6-8.4 4.2-9 9-.6-4.8-4.2-8.4-9-9 4.8-.6 8.4-4.2 9-9z"/>',
+  cursor: '<path d="m5 3 6 17 2.5-7.5L21 10z"/>',
+  copilot: '<circle cx="8" cy="13" r="3"/><circle cx="16" cy="13" r="3"/><path d="M11 13h2M4 10l2-4h12l2 4"/>',
+};
+const AUTO_ICON = { claude: 'claude', codex: 'codex', pi: 'pi', opencode: 'opencode', gemini: 'gemini', cursor: 'cursor', copilot: 'copilot' };
+const iconOf = (name, m) => (m?.icon && GLYPH[m.icon] ? m.icon : AUTO_ICON[name]) || (m?.agent ? 'bot' : 'user');
+// Connected = made an MCP call in the last 5 minutes (MCP over HTTP has no persistent connection to watch).
+const now = Vue.ref(Date.now());
+setInterval(() => now.value = Date.now(), 30e3); // keeps "2m ago" and connected agents fresh
+const isLive = m => m.agent && S.B.seen[m.name] > 0 && now.value - S.B.seen[m.name] < 5 * 60e3;
+// Assignable: humans, plus agents that are connected. The current assignee always stays in the list.
+const assignable = (t, cur) => S.B.members.filter(m => m.name === cur || (!m.agent || (!t?.human && isLive(m))));
+const archived = t => S.B.settings.archiveDays > 0 && finished(t) && Date.now() - t.updated > S.B.settings.archiveDays * 864e5;
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
+const clone = x => JSON.parse(JSON.stringify(x));
+const without = (a, i) => a.filter((_, k) => k !== i);
+const doneCount = t => t?.checklist.filter(c => c.done).length ?? 0;
+const readHash = () => decodeURIComponent(location.hash.slice(1));
+const hashOf = (...parts) => '#' + parts.map(encodeURIComponent).join('/');
+const setHash = (...parts) => { if (readHash() !== parts.join('/')) history.pushState(null, '', hashOf(...parts)); };
+const loadScript = (src, integrity) => new Promise((onload, onerror) =>
+  document.head.append(Object.assign(document.createElement('script'), { src, integrity, crossOrigin: 'anonymous', onload, onerror })));
+
+function toast(msg) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 5000);
+}
+
+// ---------- Server ----------
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { toast(j.error || r.statusText); throw new Error(j.error || r.statusText); }
+  return j;
+}
+async function api(op, body) {
+  const j = await post('/api/p/' + encodeURIComponent(S.proj) + '/' + op, body);
+  S.saved = 'Saved · ' + new Date().toLocaleTimeString();
+  return j;
+}
+// Run an op, then reload the board whether it worked or not (a failure already showed a toast).
+const save = (op, body) => api(op, body).catch(() => {}).then(load);
+
+let reqSeq = 0, applied = 0, flashEv = null, routed = false;
+async function load() {
+  const my = ++reqSeq;
+  const r = await fetch('/api/p/' + encodeURIComponent(S.proj) + '/board');
+  const b = await r.json();
+  if (my < applied) return; // a newer response already landed
+  if (!r.ok) { toast(b.error || 'Project not found'); const other = S.projects.find(p => p.id !== S.proj); return other && switchProject(other.id); }
+  applied = my; S.B = b;
+  afterLoad();
+}
+
+// ---------- Projects ----------
+const projColor = id => { let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 50% 50%)`; };
+async function loadProjects() {
+  const r = await (await fetch('/api/projects')).json();
+  S.projects = r.projects || []; S.auth = !!r.auth;
+}
+let lpT; const loadProjectsSoon = () => { clearTimeout(lpT); lpT = setTimeout(loadProjects, 400); };
+async function boot() {
+  await loadProjects();
+  const [hp] = readHash().split('/');
+  S.proj = [hp, S.proj, store.get('kanban:project')].find(id => id && S.projects.some(p => p.id === id)) || S.projects[0]?.id;
+  if (!S.proj) return toast('No projects yet: add one from the folder icon');
+  store.set('kanban:project', S.proj);
+  await load();
+  if (!routed) { routed = true; route(); }
+}
+async function switchProject(pid, fromRoute) {
+  if (!pid || !S.projects.some(p => p.id === pid)) return;
+  if (S.openId) closeTask();
+  S.proj = pid; store.set('kanban:project', pid);
+  S.q = '';
+  await load();
+  if (!fromRoute) setHash(pid);
+}
+function toggleProjects(on = !S.projOpen) { S.projOpen = on; store.set('kanban:projects', on ? '1' : null); }
+toggleProjects(store.get('kanban:projects') === '1');
+// Rename from the header or the projects panel. The id (URLs, MCP ?project=) never changes.
+async function renameProject(p, name) {
+  name = name.trim();
+  if (p && name && name !== p.name) {
+    const old = p.name, show = n => { p.name = n; if (p.id === S.proj) S.B.settings.board = n; };
+    show(name);
+    await post('/api/projects/rename', { id: p.id, name }).catch(() => show(old));
+  }
+  loadProjects();
+}
+async function deleteProject(pid) {
+  const p = S.projects.find(x => x.id === pid); if (!p) return;
+  if (S.projects.length <= 1) return toast("Can't delete the last project");
+  if (prompt(`Type “${p.name}” to delete this project and all ${p.total} of its tasks`) !== p.name) return;
+  if (!await post('/api/projects/remove', { id: pid }).then(() => true, () => false)) return;
+  await loadProjects();
+  if (pid === S.proj) switchProject(S.projects[0]?.id);
+}
+
+// ---------- Shared by every component: template globals, <icon>, <avatar>, v-md ----------
+// Stroke icons in the same style as the rail (24px grid, 2px stroke, currentColor).
+const ICONS = {
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
+  collapse: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
+  close: '<path d="M18 6 6 18M6 6l12 12"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>',
+  comment: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+  subtasks: '<path d="M4 4v12a2 2 0 0 0 2 2h4M4 10h6"/><rect x="12" y="7" width="8" height="6" rx="1.5"/><rect x="12" y="15" width="8" height="6" rx="1.5"/>',
+};
+const Icon = {
+  props: { name: String, size: { type: Number, default: 16 } },
+  template: `<svg class="ico" :width="size" :height="size" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="ICONS[name]"></svg>`,
+  setup: () => ({ ICONS }),
+};
+const Avatar = {
+  props: { who: String },
+  computed: { m() { return member(this.who); }, glyph() { return GLYPH[iconOf(this.who, this.m)]; } },
+  template: `<span class="avatar" :style="{ background: m?.color || '#7f848e' }" :title="who"><svg viewBox="0 0 24 24" fill="none" stroke="#fff"
+    stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="glyph"></svg></span>`,
+};
+// One comment bubble; the default slot goes above the text (a quote), #tags after the time.
+const CommentBubble = {
+  props: { c: Object, task: String, replies: Number },
+  emits: ['deleted'],
+  template: `<div class="comment"><avatar :who="c.who" /><div class="bubble">
+    <div class="who"><b>{{ c.who }}</b> <span v-if="member(c.who)?.agent" class="tag">agent</span><small>{{ ago(c.t) }}</small><slot name="tags" />
+      <button class="c-del" title="Delete comment" aria-label="Delete comment" @click="deleteComment(task, c, replies).then(ok => ok && $emit('deleted'))"><icon name="trash" :size="13" /></button></div>
+    <slot /><div class="md" v-md="c.text"></div></div></div>`,
+};
+// v-md: sanitized markdown + mermaid/svg/highlight, re-rendered only when the text changes (rethemeMd: theme).
+const setMd = (el, b) => { if (el._md !== b.value) { el._md = b.value; renderMd(el, b.value); } };
+const vMd = { mounted: setMd, updated: setMd };
+const shared = { install(app) {
+  Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
+  app.config.compilerOptions.isCustomElement = tag => tag === 'selectedcontent'; // native element of the customizable select
+  app.component('avatar', Avatar).component('icon', Icon).component('comment', CommentBubble).directive('md', vMd);
+} };
+
+// ---------- Header: project name (click to rename), live status, board filters ----------
+const Header = {
+  template: '#tpl-header',
+  setup() {
+    const renaming = Vue.ref(false), newName = Vue.ref(''), nameEl = Vue.ref(null);
+    const current = () => S.projects.find(p => p.id === S.proj);
+    async function startRename() {
+      const p = current(); if (!p) return;
+      newName.value = p.name; renaming.value = true; await Vue.nextTick(); nameEl.value?.focus(); nameEl.value?.select();
+    }
+    function saveName() { if (!renaming.value) return; renaming.value = false; renameProject(current(), newName.value); } // Enter then blur: once
+    const dbName = Vue.computed(() => S.B.db.split(/[\\/]/).pop() || 'kanban.db');
+    const status = Vue.computed(() => S.online == null ? 'connecting…' : !S.online ? 'offline · reconnecting…'
+      : !S.B.sync ? 'live' : S.B.sync.error ? 'live · cloud sync failing' : S.B.sync.readOnly ? 'live · read-only' : 'live · synced');
+    const syncTitle = Vue.computed(() => S.B.db + (!S.B.sync ? ' · live updates' : ` · sync ${S.B.sync.remote}` +
+      (S.B.sync.readOnly ? ` · ${S.B.sync.readOnly}` : '') + (S.B.sync.error ? ` · last error: ${S.B.sync.error}` : S.B.sync.lastPull ? ` · synced ${ago(S.B.sync.lastPull)}` : '')));
+    return { renaming, newName, nameEl, dbName, status, syncTitle, startRename, saveName, toggleProjects, newTask };
+  },
+};
+Vue.watchEffect(() => document.title = S.B.settings.board || 'Local Kanban');
+const Projects = {
+  template: '#tpl-projects',
+  setup() {
+    const renaming = Vue.ref(null), newName = Vue.ref(''), name = Vue.ref(''), dir = Vue.ref(''), renameEl = Vue.ref(null), nameEl = Vue.ref(null);
+    async function startRename(p) {
+      renaming.value = p.id; newName.value = p.name; await Vue.nextTick();
+      const el = [].concat(renameEl.value)[0]; el?.focus(); el?.select();
+    }
+    function saveRename(p) {
+      if (renaming.value !== p.id) return; // Enter then blur: save once
+      renaming.value = null; renameProject(p, newName.value);
+    }
+    async function add() {
+      if (!name.value.trim()) return nameEl.value?.focus();
+      const p = await post('/api/projects/add', { name: name.value.trim(), dir: dir.value.trim() }).catch(() => null); if (!p) return;
+      name.value = dir.value = '';
+      await loadProjects(); switchProject(p.id);
+    }
+    return { renaming, newName, name, dir, renameEl, nameEl, toggleProjects, switchProject, deleteProject, startRename, saveRename, add };
+  },
+};
+
+// ---------- Command palette: search every project ----------
+const FILTERS = ['is:open', 'is:done', 'is:closed', 'is:human', 'is:agent', 'is:overdue', '@', 'label:', 'col:', 'prio:', 'project:'];
+const openPalette = () => S.palOpen ? $('#palette input')?.focus() : S.palOpen = true;
+function closePalette() { S.palOpen = false; if (document.activeElement?.closest('#palette')) document.activeElement.blur(); } // else shortcuts land in the hidden input
+const hl = (text, words) => {
+  if (!words.length) return esc(text);
+  const re = new RegExp('(' + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+  return String(text ?? '').split(re).map((part, i) => i % 2 ? `<mark>${esc(part)}</mark>` : esc(part)).join('');
+};
+const Palette = {
+  template: '#tpl-palette',
+  setup() {
+    const q = Vue.ref(''), items = Vue.ref([]), sel = Vue.ref(0), words = Vue.ref([]), inEl = Vue.ref(null), resEl = Vue.ref(null);
+    let timer, seq = 0, groupOf = [];
+    async function search() {
+      const text = q.value.trim(), my = ++seq;
+      const hits = await fetch('/api/search?q=' + encodeURIComponent(text)).then(r => r.json()).catch(() => []);
+      if (my !== seq) return;
+      words.value = text.toLowerCase().split(/\s+/).filter(w => w && !w.includes(':') && !/^[@#]/.test(w));
+      const projs = words.value.length && words.value.length === text.split(/\s+/).length
+        ? S.projects.filter(p => words.value.every(w => (p.name + ' ' + p.id).toLowerCase().includes(w))) : [];
+      items.value = [...projs.map(p => ({ project: p })), ...(Array.isArray(hits) ? hits : []).map(h => ({ hit: h }))];
+      groupOf = items.value.map(it => it.project ? 'Projects' : text ? 'Tasks' : 'Recent');
+      sel.value = 0;
+    }
+    const group = i => groupOf[i] !== groupOf[i - 1] ? groupOf[i] : '';
+    const soon = () => { clearTimeout(timer); timer = setTimeout(search, 120); };
+    Vue.watch(() => S.palOpen, async open => { if (!open) return; q.value = ''; search(); await Vue.nextTick(); inEl.value?.focus(); });
+    Vue.watch(sel, async () => { await Vue.nextTick(); resEl.value?.querySelector('.pres.on')?.scrollIntoView({ block: 'nearest' }); });
+    async function choose(i) {
+      const it = items.value[i]; if (!it) return;
+      closePalette();
+      if (it.project) return switchProject(it.project.id);
+      if (it.hit.project !== S.proj) await switchProject(it.hit.project);
+      openTask(it.hit.id);
+    }
+    function onKey(e) {
+      const n = items.value.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) sel.value = (sel.value + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; }
+      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); choose(sel.value); }
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePalette(); }
+    }
+    function insert(f) {
+      q.value = (q.value.trim() + ' ' + f).trim() + (f.endsWith(':') || f === '@' ? '' : ' ');
+      inEl.value?.focus(); search();
+    }
+    return { q, items, sel, words, inEl, resEl, FILTERS, hl, group, soon, choose, onKey, insert };
+  },
+};
+
+function connect() {
+  const es = new EventSource('/api/events');
+  es.onopen = () => { S.online = true; boot(); };
+  es.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.project === S.proj || m.via === 'sync') { flashEv = m; load(); }
+    loadProjectsSoon(); // counts / list
+  };
+  es.onerror = () => S.online = false; // EventSource reconnects by itself
+}
+
+// debounced saves keyed by field; flush() forces a pending save now
+const pending = {};
+function later(key, fn, ms = 500) { clearTimeout(pending[key]?.t); pending[key] = { fn, t: setTimeout(() => { delete pending[key]; fn(); }, ms) }; }
+function flush(key) { const p = pending[key]; if (p) { clearTimeout(p.t); delete pending[key]; p.fn(); } }
+// An open customizable-select picker owns its keys (arrows, typeahead, Esc). Older browsers don't know :open.
+const pickerOpen = e => { try { return !!e.target.closest?.('select')?.matches(':open'); } catch { return false; } };
+
+function afterLoad() {
+  S.online = true;
+  if (S.who && !member(S.who)) S.who = ''; // assignee filter on a removed member
+  if (S.openId && !byId(S.openId)) { toast(`${S.openId} was deleted`); closeTask(); }
+  const ev = flashEv; flashEv = null;
+  if (ev?.taskId && ev.via === 'mcp') {
+    S.flashId = ev.taskId; setTimeout(() => S.flashId === ev.taskId && (S.flashId = null), 1400);
+    if (ev.taskId === S.openId) { S.live = true; setTimeout(() => S.live = false, 2500); }
+  }
+}
+
+// ---------- Board ----------
+function sorted(list) {
+  const k = S.sort;
+  return [...list].sort((a, b) =>
+    k === 'priority' ? PRIO[a.priority] - PRIO[b.priority] :
+    k === 'due' ? (a.due || '9').localeCompare(b.due || '9') :
+    k === 'updated' ? b.updated - a.updated : a.pos - b.pos);
+}
+
+// ---------- Side panel: Activity timeline or by-task tree, connected agents, tools ----------
+const TOOLS = [
+  ['get_board()', 'Call first: columns, labels, members, priorities, permissions'], ['next_task()', 'What to work on next, with the reason'],
+  ['start_task(id, note?)', 'Assign, move to in progress, post the plan'], ['update_progress(id, done?, add?, note?)', 'Tick or add checklist items, post a note'],
+  ['finish_task(id, summary, link?, done?)', 'Summary + link, move to review (or Done)'], ['close_task(id, reason)', 'Won’t do: reason + move to Not planned'], ['my_tasks()', 'Your open tasks'],
+  ['list_tasks(column?, assignee?, label?, q?)', 'Filtered task list'], ['get_task(id)', 'Description, checklist, comments'],
+  ['list_labels()', 'Labels with task counts'], ['create_task(title, …)', 'One task'], ['create_tasks(tasks)', 'Up to 50 tasks'],
+  ['update_task(id, fields…)', 'Edit fields'], ['move_task(id, column, before?)', 'Move a task'], ['check_item(id, item, done)', 'Tick one checklist item'],
+  ['add_comment(id, text)', 'Markdown comment'], ['delete_task(id)', 'Off by default'],
+];
+const Side = {
+  template: '#tpl-side',
+  setup() {
+    const tab = Vue.ref('activity'), mode = Vue.ref(store.get('kanban:feed') === 'task' ? 'task' : 'time');
+    const collapsed = Vue.reactive(new Set());
+    const since = t => (now.value, ago(t));
+    const setMode = m => { mode.value = m; store.set('kanban:feed', m === 'task' ? 'task' : null); };
+    const toggle = k => collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k);
+    const taskIds = Vue.computed(() => new Set(S.B.tasks.map(t => t.id)));
+    const openable = id => id && taskIds.value.has(id);
+    const live = Vue.computed(() => S.B.members.filter(isLive));
+    const groups = Vue.computed(() => {
+      const by = new Map(); // task id → events, newest first; insertion order = most recently active first
+      for (const e of S.B.events) { const k = e.taskId || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
+      return [...by].map(([k, evs]) => {
+        const task = k && byId(k);
+        const rows = [];
+        for (const e of evs) { // fold runs like "codex updated checklist" ×3
+          const last = rows.at(-1);
+          if (last && last.who === e.who && last.action === e.action && last.detail === e.detail) last.n++;
+          else rows.push({ ...e, n: 1 });
+        }
+        return { key: k || '__board', id: k, task, rows, count: evs.length, t: evs[0].t,
+          title: k ? (task ? task.title : (evs.find(e => e.detail && /created|deleted/.test(e.action))?.detail || 'deleted task')) : 'Board' };
+      });
+    });
+    return { TOOLS, tab, mode, collapsed, live, groups, since, setMode, toggle, openable };
+  },
+};
+
+// ---------- Board ----------
+const Board = {
+  template: '#tpl-board',
+  setup() {
+    const dragId = Vue.ref(null), overCol = Vue.ref(null), quickCol = Vue.ref(null), quickText = Vue.ref('');
+    const quickEl = Vue.ref(null);
+    const visible = Vue.computed(() => {
+      const q = S.q.toLowerCase(), who = S.who;
+      const hit = t => (!who || t.assignee === who) && (!q || (t.id + ' ' + t.title + ' ' + t.labels.join(' ')).toLowerCase().includes(q));
+      return S.B.tasks.filter(t => isTop(t) && (q || !archived(t)) && (hit(t) || subsOf(t.id).some(hit)));
+    });
+    const lists = Vue.computed(() => Object.fromEntries(S.B.columns.map(c => [c.id, sorted(visible.value.filter(t => t.column === c.id))])));
+    const totals = Vue.computed(() => { const n = {}; for (const t of S.B.tasks) if (isTop(t) && !archived(t)) n[t.column] = (n[t.column] || 0) + 1; return n; });
+    const total = col => totals.value[col] || 0;
+    const overdue = t => t.due && !finished(t) && t.due < new Date().toISOString().slice(0, 10);
+    function onOver(e, col) { if (!dragId.value) return; e.preventDefault(); overCol.value = col; }
+    async function onDrop(e, col) {
+      if (!dragId.value) return;
+      e.preventDefault();
+      const id = dragId.value; dragId.value = overCol.value = null;
+      const after = [...e.currentTarget.querySelectorAll('.card')].filter(c => c.dataset.id !== id)
+        .find(c => e.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2);
+      S.sort = 'order';
+      await api('move_task', { id, column: col, before: after?.dataset.id || '' }).catch(() => {});
+      load();
+    }
+    async function openQuick(col) { quickCol.value = col; quickText.value = ''; await Vue.nextTick(); quickEl.value?.focus(); }
+    async function addQuick(col) {
+      const v = quickText.value.trim(); if (!v) return;
+      quickText.value = '';
+      await api('create_task', { title: v, column: col }).catch(() => {});
+      await load(); quickEl.value?.focus(); // stay open for the next one
+    }
+    return { dragId, overCol, quickCol, quickText, quickEl,
+      lists, total, done: doneCount, overdue, onOver, onDrop, openQuick, addQuick };
+  },
+};
+
+// ---------- Markdown (sanitized: agents write this) + mermaid ----------
+DOMPurify.addHook('afterSanitizeAttributes', n => { if (n.tagName === 'A') { n.target = '_blank'; n.rel = 'noopener noreferrer'; } });
+// html + svg profiles: inline <svg> is allowed, scripts/handlers/foreignObject are stripped
+const md = s => DOMPurify.sanitize(marked.parse(s || '', { gfm: true, breaks: true }), { USE_PROFILES: { html: true, svg: true, svgFilters: true } });
+const isDark = () => document.documentElement.dataset.theme === 'dark' || (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches);
+let mermaidP = null;
+function mermaidify(root) {
+  const nodes = [...root.querySelectorAll('pre > code.language-mermaid')].map(code => {
+    const d = document.createElement('div'); d.className = 'mermaid'; d.textContent = d._src = code.textContent;
+    code.parentElement.replaceWith(d); return d;
+  });
+  if (!nodes.length) return;
+  // ponytail: 5 MB lib, loaded only when a diagram is on screen
+  mermaidP ??= loadScript('https://cdn.jsdelivr.net/npm/mermaid@12.3.0/dist/mermaid.min.js', 'sha384-HHW54r639fK42Ip0coGF3mz8oSiGn0eEoWNTLs75X7H63pLSDBa0Tqs0RwGmLlXE');
+  // Measure labels in the page's own font, after it has loaded: mermaid sizes each box from the text it measures,
+  // so a different or late font clips the labels.
+  mermaidP.then(() => document.fonts.ready).then(() => {
+    mermaid.initialize(mermaidConfig());
+    return mermaid.run({ nodes });
+  }).then(() => refitLabels(nodes)).then(() => nodes.forEach(n => { if (n.querySelector('svg')) { colorNodes(n); addExpand(n); } }))
+    .catch(err => nodes.forEach(n => { if (!n.querySelector('svg')) { n.classList.add('mermaid-err'); n.title = String(err?.message || err); } }));
+}
+
+function mermaidConfig() {
+  const font = getComputedStyle(document.body).fontFamily;
+  return {
+    // Mermaid's own "redux" colour theme (as in the Mermaid Live Editor): dark or light fills, a distinct
+    // colour per node, bold headers.
+    startOnLoad: false, securityLevel: 'strict', look: 'classic', // classic: no neo drop shadows
+    theme: isDark() ? 'redux-dark-color' : 'redux-color',
+    fontFamily: font, themeVariables: { fontFamily: font, fontSize: '15px' },
+    // roomier boxes: a label measured a little narrower than it renders still fits
+    flowchart: { padding: 18, nodeSpacing: 44, rankSpacing: 56, diagramPadding: 12, curve: 'basis' },
+    sequence: { actorMargin: 64, messageMargin: 40, boxMargin: 10, noteMargin: 12 },
+    er: { diagramPadding: 16, entityPadding: 18, minEntityWidth: 110 },
+    state: { padding: 12 },
+  };
+}
+// The redux theme colours ER and class entities one by one; give flowchart and state nodes the same rotating
+// palette so every diagram reads the same way (decisions and steps stand apart at a glance).
+const NODE_COLORS = { dark: ['#d55fde', '#2fc9b4', '#f7923b', '#2dc7e8', '#3ad47a', '#e5c07b'], light: ['#a626a4', '#0e8a7d', '#c45f00', '#0277a8', '#1f8a4c', '#986801'] };
+function colorNodes(box) {
+  const pal = NODE_COLORS[isDark() ? 'dark' : 'light'];
+  box.querySelectorAll('svg g.node').forEach((g, i) => {
+    if (g.closest('.cluster') || g.getAttribute('style')?.includes('stroke')) return; // keep an author's own classDef/style
+    g.querySelectorAll(':scope > rect, :scope > polygon, :scope > circle, :scope > path, :scope > g > path').forEach(s => s.style.stroke = pal[i % pal.length]);
+  });
+}
+// If the browser still renders a label wider than mermaid measured it (fonts that finished loading late),
+// draw that diagram again once, now that every font is in.
+async function refitLabels(nodes) {
+  const over = n => [...n.querySelectorAll('foreignObject')].some(f => (f.firstElementChild?.scrollWidth || 0) > f.width.baseVal.value + 1);
+  const redo = nodes.filter(n => n.querySelector('svg') && over(n) && !n._refit);
+  if (!redo.length) return;
+  await document.fonts.load(`15px ${getComputedStyle(document.body).fontFamily}`);
+  redo.forEach(n => { n._refit = true; n.removeAttribute('data-processed'); n.textContent = n._src; });
+  await mermaid.run({ nodes: redo });
+}
+
+// ---------- full-screen diagram viewer ----------
+function addExpand(box) {
+  if (box.querySelector(':scope > .dg-expand')) return;
+  const b = document.createElement('button');
+  b.className = 'dg-expand'; b.type = 'button'; b.title = 'Expand diagram'; b.setAttribute('aria-label', 'Expand diagram');
+  b.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS.expand}</svg>`;
+  b.onclick = e => { e.stopPropagation(); openDiagram(box); };
+  // clicking the diagram itself opens it too, unless the click ends a text selection
+  box.addEventListener('click', e => { if (e.target !== b && !b.contains(e.target) && !String(getSelection())) { e.stopPropagation(); openDiagram(box); } });
+  box.append(b);
+}
+function openDiagram(box) {
+  const src = box.querySelector('svg, img');
+  if (!src) return;
+  // natural size: mermaid's viewBox, or the image's own pixels
+  const vb = src.viewBox?.baseVal, w = vb?.width || src.naturalWidth || src.getBoundingClientRect().width,
+    h = vb?.height || src.naturalHeight || src.getBoundingClientRect().height;
+  const el = src.cloneNode(true);
+  el.removeAttribute('style'); el.removeAttribute('width'); el.removeAttribute('height');
+  // keep the diagram styles (.mermaid svg …) in the viewer: the copy sits in a .mermaid wrapper
+  const pic = document.createElement('div'); pic.className = box.classList.contains('mermaid') ? 'mermaid' : ''; pic.append(el);
+  const ov = document.createElement('div');
+  ov.className = 'dg-overlay'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Diagram');
+  ov.innerHTML = '<div class="dg-bar"><span class="sp">Scroll or drag to pan · Ctrl + wheel to zoom · Esc to close</span>'
+    + '<button data-z="-1" title="Zoom out" aria-label="Zoom out">−</button><span class="pct"></span>'
+    + '<button data-z="1" title="Zoom in" aria-label="Zoom in">+</button><button data-z="fit" title="Fit to screen">Fit</button>'
+    + '<button data-z="1:1" title="Actual size">1:1</button><button data-z="x" title="Close (Esc)" aria-label="Close">✕</button></div><div class="dg-stage"></div>';
+  const stage = ov.querySelector('.dg-stage'), pct = ov.querySelector('.pct');
+  stage.append(pic);
+  let z = 1;
+  const set = v => { z = Math.min(8, Math.max(0.1, v)); el.style.width = w * z + 'px'; el.style.height = h * z + 'px'; pct.textContent = Math.round(z * 100) + '%'; };
+  const fit = () => set(Math.min((stage.clientWidth - 48) / w, (stage.clientHeight - 48) / h, 4));
+  const zoomAt = (v, cx, cy) => { // keep the point under the cursor in place
+    const r = stage.getBoundingClientRect(), x = (stage.scrollLeft + cx - r.left) / z, y = (stage.scrollTop + cy - r.top) / z;
+    set(v); stage.scrollLeft = x * z - (cx - r.left); stage.scrollTop = y * z - (cy - r.top);
+  };
+  const close = () => { ov.remove(); removeEventListener('keydown', onKey, true); last?.focus(); };
+  const onKey = e => {
+    if (e.key === 'Escape') close();
+    else if (e.key === '+' || e.key === '=') set(z * 1.25);
+    else if (e.key === '-') set(z / 1.25);
+    else if (e.key === '0') fit();
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  };
+  ov.querySelector('.dg-bar').onclick = e => {
+    const a = e.target.closest('button')?.dataset.z;
+    if (a === 'x') close(); else if (a === 'fit') fit(); else if (a === '1:1') set(1); else if (a) set(a === '1' ? z * 1.25 : z / 1.25);
+  };
+  stage.addEventListener('wheel', e => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); zoomAt(z * Math.exp(-e.deltaY / 300), e.clientX, e.clientY); }, { passive: false });
+  let drag = null;
+  stage.onpointerdown = e => { if (e.button) return; drag = { x: e.clientX, y: e.clientY, l: stage.scrollLeft, t: stage.scrollTop }; stage.classList.add('drag'); stage.setPointerCapture(e.pointerId); };
+  stage.onpointermove = e => { if (drag) { stage.scrollLeft = drag.l - (e.clientX - drag.x); stage.scrollTop = drag.t - (e.clientY - drag.y); } };
+  stage.onpointerup = stage.onpointercancel = () => { drag = null; stage.classList.remove('drag'); };
+  const last = document.activeElement;
+  addEventListener('keydown', onKey, true);
+  document.body.append(ov);
+  fit();
+  ov.querySelector('[data-z="x"]').focus();
+}
+
+// ```svg blocks render as an <img>: an SVG loaded as an image can never run script.
+function svgify(root) {
+  root.querySelectorAll('pre > code.language-svg').forEach(code => {
+    const box = document.createElement('div'), img = new Image();
+    box.className = 'svgview'; img.alt = 'SVG image';
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(code.textContent);
+    img.onerror = () => { box.classList.add('mermaid-err'); box.textContent = 'Invalid SVG'; };
+    img.onload = () => addExpand(box);
+    box.append(img); code.parentElement.replaceWith(box);
+  });
+}
+
+let hljsP = null;
+function highlightCode(root) { // after mermaidify: mermaid blocks are already gone
+  const blocks = [...root.querySelectorAll('pre code')];
+  if (!blocks.length) return Promise.resolve();
+  // ponytail: ~130 KB, loaded only when a code block is on screen
+  hljsP ??= loadScript('https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.12.0/highlight.min.js', 'sha384-wjfDDhOPPdjtva8vWBhWeVprSpmxisEu5aYT3q1JyACqXpdKpo3PWZTMVq24MBix')
+    .then(() => hljs.configure({ ignoreUnescapedHTML: true }));
+  return hljsP.then(() => blocks.forEach(b => {
+    if (!b.dataset.highlighted && (!/language-/.test(b.className) || hljs.getLanguage(b.className.match(/language-([\w+-]+)/)?.[1] || ''))) hljs.highlightElement(b);
+  })).catch(() => {});
+}
+
+// ---------- Plans ----------
+// MDX plans: a handful of components, mapped to sanitized HTML that marked leaves alone (blank lines around blocks
+// keep the markdown inside them parsed). ponytail: regex, not an MDX compiler; components inside code fences get mapped too.
+const attrsOf = a => Object.fromEntries([...(a || '').matchAll(/([\w-]+)(?:=(?:"([^"]*)"|\{"([^"]*)"\}))?/g)].map(m => [m[1], m[2] ?? m[3] ?? true]));
+const KIND = k => ['ok', 'warn', 'risk', 'info', 'weak', 'changed'].includes(k) ? k : 'info';
+const PLAN_TAGS = [
+  [/<Badge\b([^>]*)>([\s\S]*?)<\/Badge>/g, (a, x) => `<span class="pv-badge ${KIND(a.kind)}">${x}</span>`],
+  [/<Stat\b([^>]*?)\/>/g, a => `<div class="pv-stat"><small>${esc(a.label || '')}</small><b>${esc(a.value || '')}</b>${esc(a.note || '')}</div>`],
+  [/<Option\b([^>]*)>([\s\S]*?)<\/Option>/g, (a, x) => `<div class="pv-option${a.recommended ? ' rec' : ''}"><b>${esc(a.label || '')}</b>${a.recommended ? ' <span class="pv-badge info">recommended</span>' : ''} ${x.trim()}</div>`],
+  [/<Step\b([^>]*)>([\s\S]*?)<\/Step>/g, (a, x) => `<div class="pv-step"><div class="pv-step-h"><code>${esc(a.id || '')}</code> <b>${esc(a.title || '')}</b>${a.size ? `<span class="pv-size">${esc(a.size)}</span>` : ''}</div>\n\n${x.trim()}\n\n</div>`],
+  [/<Decision\b([^>]*)>([\s\S]*?)<\/Decision>/g, (a, x) => `<div class="pv-decision">\n\n### ${esc([a.id, a.title].filter(Boolean).join(': '))}\n\n` +
+    (a.decided ? `<div class="pv-decided"><span>Decided</span>${esc(a.decided)}</div>\n\n` : '') + `${x.trim()}\n\n</div>`],
+  [/<Callout\b([^>]*)>([\s\S]*?)<\/Callout>/g, (a, x) => `<div class="pv-callout ${KIND(a.kind)}">\n\n${a.title ? `**${a.title}** ` : ''}${x.trim()}\n\n</div>`],
+  [/<(Stats|Steps|Decisions)>([\s\S]*?)<\/\1>/g, (a, x, name) => `<div class="pv-${name.toLowerCase()}">\n\n${x.trim()}\n\n</div>`],
+];
+function planMdx(src) {
+  // ponytail: line-based; a |table| inside a code fence gets wrapped too
+  src = src.replace(/(?:^[ \t]*\|.*\|[ \t]*(?:\n|$))+/gm, t => `<div class="table-wrap">\n\n${t.replace(/\n?$/, '\n')}\n</div>\n`);
+  for (const [re, fn] of PLAN_TAGS) src = src.replace(re, (m, ...g) => typeof g[0] === 'string' && /^(Stats|Steps|Decisions)$/.test(g[0]) ? fn({}, g[1], g[0]) : fn(attrsOf(g[0]), g[1]));
+  return src;
+}
+// An html-plan-report page shown like an MDX plan: its <main> only, without the page's own navigation, status badge
+// (the board's status is the real one), terminal hints, copy buttons and radio inputs; then sanitized like markdown.
+function htmlPlan(page) {
+  const doc = new DOMParser().parseFromString(page, 'text/html');
+  const main = doc.querySelector('main') || doc.body;
+  main.querySelectorAll('.back, .skip, .toc, .toc-resizer, .answer-hint, .reply, .copy, .meta .badge.status, script, style').forEach(n => n.remove());
+  main.querySelectorAll('label.opt').forEach(l => { if (l.querySelector('input:checked')) l.classList.add('rec'); });
+  main.querySelectorAll('input, legend').forEach(n => n.remove());
+  main.querySelectorAll('header').forEach(h => { const d = doc.createElement('div'); d.className = 'plan-top'; d.append(...h.childNodes); h.replaceWith(d); }); // the board styles <header>
+  const defs = doc.querySelector('svg.svg-defs'); // arrow markers the page's diagrams point at
+  return DOMPurify.sanitize((defs ? defs.outerHTML : '') + main.innerHTML, { USE_PROFILES: { html: true, svg: true, svgFilters: true } });
+}
+
+// Plans is the board's second view: #project/plans, #project/plans/KB-12.
+function openPlan(id = S.planId) { closeTask(); closeSettings(); S.view = 'plans'; S.planId = id || null; setHash(S.proj, 'plans', ...(id ? [id] : [])); }
+function showBoard() { closeTask(); closeSettings(); S.view = 'board'; S.planId = null; setHash(S.proj); }
+
+// ---------- Drawer (task details, autosave) ----------
+function openTask(id) {
+  closeSettings(); S.openId = id;
+  setHash(S.proj, id);
+}
+function closeTask() {
+  if (!S.openId) return;
+  flush('title'); flush('desc'); S.openId = null;
+  if (S.view === 'plans') setHash(S.proj, 'plans', ...(S.planId ? [S.planId] : [])); else setHash(S.proj);
+}
+// URLs: http://host/#project opens a board, #project/KB-12 a task, #project/KB-12/plan its plan; back/forward work.
+async function route() {
+  const [pid, id, sub] = readHash().split('/');
+  if (pid && pid !== S.proj) {
+    if (!S.projects.some(p => p.id === pid)) return toast(`Project ${pid} not found`);
+    await switchProject(pid, true);
+  }
+  if (id === 'plans') { S.openId = null; S.view = 'plans'; S.planId = sub || null; return; }
+  if (!id) { S.view = 'board'; S.planId = null; return closeTask(); }
+  if (id === S.openId) return;
+  if (byId(id)) openTask(id); else toast(`Task ${id} not found`);
+}
+window.addEventListener('hashchange', route);
+const grow = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
+
+// Typed-text draft: while a field is focused it shows the draft, so a live reload can't overwrite it.
+const draft = () => Vue.reactive({ draft: null, orig: '', start(v) { this.draft = v; this.orig = v; }, end() { this.draft = null; } });
+
+// A "rendered" event fires once the text is final (code highlighting replaces code text), for passage highlights.
+function renderHtml(el, html) {
+  el.innerHTML = html;
+  mermaidify(el); svgify(el);
+  highlightCode(el).then(() => el.dispatchEvent(new Event('rendered')));
+}
+const renderMd = (el, text) => renderHtml(el, text ? md(text) : `<span class="ph">${esc(el.dataset.ph || '')}</span>`);
+const rethemeMd = () => document.querySelectorAll('.md').forEach(el => el._md != null && renderMd(el, el._md)); // re-theme mermaid
+
+const patch = fields => save('update_task', { id: S.openId, ...fields });
+// Delete a comment (with its replies, when it starts a thread). People only; asks first.
+async function deleteComment(task, c, replies = 0) {
+  const what = replies ? `this comment and its ${replies} repl${replies > 1 ? 'ies' : 'y'}` : 'this comment';
+  if (!confirm(`Delete ${what}? This cannot be undone.`)) return false;
+  try { await api('delete_comment', { task, id: c.id }); } catch { return false; }
+  load(); return true;
+}
+
+const Drawer = {
+  template: '#tpl-drawer',
+  setup() {
+    const t = Vue.computed(() => byId(S.openId));
+    const title = draft(), desc = draft();
+    const editingDesc = Vue.ref(false), editingPlan = Vue.ref(false), planEl = Vue.ref(null), ckText = Vue.ref(''), cmText = Vue.ref(''), labelText = Vue.ref(''), copied = Vue.ref(false);
+    const titleEl = Vue.ref(null), descEl = Vue.ref(null);
+    Vue.watch(() => S.openId, () => { editingDesc.value = editingPlan.value = false; title.end(); desc.end(); ckText.value = cmText.value = labelText.value = subText.value = ''; });
+    const done = Vue.computed(() => doneCount(t.value));
+    const subs = Vue.computed(() => t.value ? subsOf(t.value.id) : []);
+    const parentTask = Vue.computed(() => t.value?.parent ? byId(t.value.parent) : null);
+    const parentOpts = Vue.computed(() => S.B.tasks.filter(x => !x.parent && x.id !== t.value?.id)); // one level: only top-level tasks
+    const subText = Vue.ref('');
+    async function addSub(e) {
+      const v = subText.value.trim(); if (!v) return;
+      subText.value = '';
+      await api('create_task', { title: v, parent: t.value.id }).catch(() => {});
+      await load(); e?.target?.focus(); // stay in the box for the next one
+    }
+    const freeLabels = Vue.computed(() => S.B.labels.map(l => l.name).filter(l => !t.value?.labels.includes(l)));
+    Vue.onUpdated(() => titleEl.value && grow(titleEl.value));
+
+    function onTitle(e) {
+      grow(e.target); title.draft = e.target.value; const id = t.value.id, v = title.draft;
+      if (!v.trim()) return;
+      t.value.title = v; // shown after blur and on refocus, before the save lands
+      later('title', () => save('update_task', { id, title: v })); // this task, even if another opens first
+    }
+    const endTitle = () => { title.end(); flush('title'); };
+    function cancelTitle(e) {
+      clearTimeout(pending.title?.t); delete pending.title;
+      const v = title.orig; title.end(); t.value.title = e.target.value = v; grow(e.target);
+      api('update_task', { id: t.value.id, title: v }).catch(() => {}); e.target.blur();
+    }
+    async function editDesc() {
+      desc.start(t.value.description); editingDesc.value = true; await Vue.nextTick();
+      const d = descEl.value; if (d) { grow(d); d.focus(); d.setSelectionRange(d.value.length, d.value.length); }
+    }
+    function onDesc(e) {
+      grow(e.target); desc.draft = e.target.value; const id = t.value.id, v = desc.draft;
+      later('desc', () => api('update_task', { id, description: v }).then(load).catch(() => {}), 700);
+    }
+    function finishDesc() {
+      if (t.value && desc.draft != null) t.value.description = desc.draft; // show it until the reload lands
+      flush('desc'); desc.end(); editingDesc.value = false;
+    }
+    const onDescClick = e => { if (!e.target.closest('a, input, .mermaid, .svgview, svg')) editDesc(); };
+    // Ctrl/⌘+Enter anywhere in the drawer (except the comment box): save and close
+    function onKey(e) {
+      // Esc in a field without its own handler (selects, due date, toggles): leave the field, keep the drawer open
+      const field = e.target.closest('input, select, textarea');
+      if (e.key === 'Escape' && field) { e.stopPropagation(); return field.blur(); }
+      if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter') return;
+      e.preventDefault(); e.stopPropagation(); flush('title'); flush('desc'); e.target.blur?.(); closeTask();
+    }
+    const toggleCheck = (i, v) => { const ck = clone(t.value.checklist); ck[i].done = v; patch({ checklist: ck }); };
+    const removeCheck = i => patch({ checklist: without(t.value.checklist, i) });
+    async function addCheck() { const v = ckText.value.trim(); if (!v) return; ckText.value = ''; await patch({ checklist: [...t.value.checklist, { text: v, done: false }] }); }
+    async function addLabel() {
+      const v = labelText.value.trim(); if (!v) return;
+      if (!labelColor(v)) { // new label: add it to the board first
+        if (!confirm(`Create new label “${v}”?`)) return;
+        await api('save_labels', [...S.B.labels, { name: v, color: randColor() }]).catch(() => {});
+      }
+      labelText.value = '';
+      if (!t.value.labels.includes(v)) await patch({ labels: [...t.value.labels, v] });
+    }
+    async function sendComment() {
+      const v = cmText.value.trim(); if (!v) return;
+      await api('add_comment', { id: t.value.id, text: v }).then(() => { cmText.value = ''; }).catch(() => {});
+      load();
+    }
+    const move = col => save('move_task', { id: t.value.id, column: col });
+    const setHuman = v => save('set_human', { id: t.value.id, human: v });
+    const setPlan = body => save('set_plan', { id: t.value.id, version: t.value.planVersion, ...body });
+    async function editPlan() {
+      editingPlan.value = true; await Vue.nextTick();
+      const d = planEl.value; if (d) { grow(d); d.focus(); }
+    }
+    function finishPlan(e) { // one save per edit: every changed body is a new version
+      editingPlan.value = false;
+      const v = e.target.value;
+      if (v.trim() !== (t.value.plan || '')) setPlan({ body: v, status: v.trim() ? t.value.planStatus || 'awaiting' : '' });
+    }
+    async function copyLink() {
+      await navigator.clipboard?.writeText(location.origin + location.pathname + hashOf(S.proj, t.value.id)).catch(() => {});
+      copied.value = true; setTimeout(() => copied.value = false, 1200);
+    }
+    const wide = Vue.ref(false);
+    function toggleWide() {
+      const drawer = $('#drawer');
+      if (wide.value) drawer.style.width = drawer.dataset.prev || '';
+      else { drawer.dataset.prev = drawer.style.width; drawer.style.width = '100vw'; }
+      wide.value = !wide.value;
+    }
+    async function deleteTask() {
+      const n = subs.value.length;
+      if (!confirm(n ? `Delete ${t.value.id} and its ${n} sub-task${n === 1 ? '' : 's'}? This cannot be undone.` : `Delete ${t.value.id}? This cannot be undone.`)) return;
+      const id = t.value.id; closeTask();
+      await api('delete_task', { id }).catch(() => {}); load();
+    }
+    return { t, title, desc, editingDesc, ckText, cmText, labelText, copied, titleEl, descEl, done, freeLabels,
+      closeTask, patch, onTitle, endTitle, cancelTitle, editDesc, onDesc, finishDesc, onDescClick, onKey,
+      toggleCheck, removeCheck, addCheck, addLabel, sendComment, move, setHuman, copyLink, toggleWide, wide, deleteTask,
+      subs, parentTask, parentOpts, subText, addSub, editingPlan, planEl, setPlan, editPlan, finishPlan, grow, openPlan };
+  },
+};
+
+// ---------- Appearance (per browser) ----------
+function setTheme(v) {
+  const r = document.documentElement;
+  v === 'system' || !v ? delete r.dataset.theme : r.dataset.theme = v;
+  store.set('kanban:theme', v === 'system' ? null : v);
+  rethemeMd();
+}
+function setAccent(c) {
+  const s = document.documentElement.style;
+  if (c) { s.setProperty('--accent', c); s.setProperty('--accent-soft', `color-mix(in srgb, ${c} 18%, transparent)`); }
+  else { s.removeProperty('--accent'); s.removeProperty('--accent-soft'); }
+  store.set('kanban:accent', c);
+}
+setTheme(store.get('kanban:theme') || 'system');
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!document.documentElement.dataset.theme) rethemeMd(); });
+setAccent(store.get('kanban:accent'));
+
+// ---------- Settings ----------
+function openSettings() { if (S.openId) closeTask(); S.settingsOpen = true; }
+function closeSettings() { if (!S.settingsOpen) return; Object.keys(pending).forEach(flush); S.settingsOpen = false; }
+
+const Settings = {
+  template: '#tpl-settings',
+  setup() {
+    const f = Vue.reactive({ settings: null, columns: [], members: [], labels: [] });
+    const sync = () => Object.assign(f, clone({ settings: S.B.settings, columns: S.B.columns, members: S.B.members, labels: S.B.labels }));
+    const quiet = () => !document.activeElement?.closest('#settings :is(input, textarea, select)') && !Object.keys(pending).length;
+    Vue.watch(() => S.settingsOpen, open => open && sync());           // opened
+    Vue.watch(() => S.B, () => S.settingsOpen && quiet() && sync()); // live update
+    const NAV = [['s-general', 'General'], ['s-columns', 'Columns'], ['s-appearance', 'Appearance'], ['s-labels', 'Labels'],
+      ['s-members', 'Members & agents'], ['s-mcp', 'MCP & skill'], ['s-data', 'Data']];
+    const navOn = Vue.ref('s-general'), mainEl = Vue.ref(null), copied = Vue.ref(-1), newLabel = Vue.ref(''), newMember = Vue.ref('');
+    const theme = Vue.ref(store.get('kanban:theme') || 'system'), accent = Vue.ref(store.get('kanban:accent'));
+    const go = id => { navOn.value = id; mainEl.value?.querySelector('#' + id)?.scrollIntoView({ behavior: 'smooth' }); };
+    const counts = Vue.computed(() => { const n = {}; for (const t of S.B.tasks) n[t.column] = (n[t.column] || 0) + 1; return n; });
+    const count = id => counts.value[id] || 0;
+    const nextId = Vue.computed(() => `${(f.settings.prefix || 'KB').toUpperCase()}-${Math.max(0, ...S.B.tasks.map(t => +t.id.split('-').pop() || 0)) + 1}`);
+    // with AGENT_KANBAN_TOKEN set, agents must send it; the snippets read it from the env, the board never sees it
+    const snippets = Vue.computed(() => [
+      ['Claude Code (run inside the repo)', `claude mcp add --transport http kanban "${location.origin}/mcp?agent=claude&project=${S.proj}"` + (S.auth ? ' --header "Authorization: Bearer $AGENT_KANBAN_TOKEN"' : '')],
+      ['Codex: ~/.codex/config.toml', `[mcp_servers.kanban]\nurl = "${location.origin}/mcp?agent=codex&project=${S.proj}"` + (S.auth ? '\nbearer_token_env_var = "AGENT_KANBAN_TOKEN"' : '')],
+      ['Any other agent (pi, opencode, …)', `${location.origin}/mcp?agent=<name>&project=${S.proj}` + (S.auth ? '\nheader  Authorization: Bearer <AGENT_KANBAN_TOKEN>' : '')],
+      ['UTCP manual (same tools over plain HTTP)', `${location.origin}/utcp?agent=<name>&project=${S.proj}`],
+      ['Install the kanban skills (teach agents the workflow; any agent)', 'npx skills add Rishang/agent-kanban'],
+    ]);
+    const saveSettings = () => later('settings', () => save('save_settings', clone(f.settings)));
+    // Storage changes what the board writes into the repo or Supabase: confirm, or put the select back.
+    function storageMsg(v) { // what switching plan/ticket storage does, for the Save confirm
+      const dir = S.B.project?.dir, at = dir ? dir + '/' : '', noDir = dir ? '' : '\n\nThis project has no folder on disk, so nothing is written until it has one.';
+      const msg = {
+        files: `Keep plans and tickets as project files?\n\nEach plan becomes an .mdx in ${at}.agent-kanban/plans/, synced both ways: edits in the repo come back as new versions, and board edits and status changes (Approve, …) are written into the files.\n\nEvery open ticket is written to ${at}.agent-kanban/tasks/<id>.yml, one way: edits made in those files are overwritten; done and closed tickets lose their file.` + noDir,
+        supabase: 'Mirror plans and tickets to Supabase?\n\nThe board stays the source of truth. Every plan (latest version, status and approval) and every open ticket is pushed to your Supabase tables on each change, starting with what exists now. Edits made in Supabase do not come back. Generated ticket files in .agent-kanban/tasks/ are removed; repo plan files stay where they are. Needs AGENT_KANBAN_SUPABASE_URL and AGENT_KANBAN_SUPABASE_KEY on this machine.',
+        '': 'Keep plans and tickets in the board database only?\n\nPlans stop syncing with their repo files or Supabase; repo plan files stay where they are. Generated ticket files in .agent-kanban/tasks/ are removed; other files there are left alone.',
+      }[v];
+      return msg;
+    }
+    // Data setup (.env on this machine). Only the fields the chosen setup needs are shown. Secrets are
+    // write-only: their inputs start empty and only a typed value is sent.
+    const KINDS = [['turso', 'Turso (sync between machines)'], ['postgres', 'Postgres / Supabase database (team)'],
+      ['s3', 'S3 bucket (one writer at a time)'], ['folder', 'Shared folder (one writer at a time)']];
+    const KIND_KEYS = { turso: ['AGENT_KANBAN_TURSO_URL', 'AGENT_KANBAN_TURSO_TOKEN', 'AGENT_KANBAN_SYNC_INTERVAL'],
+      postgres: ['AGENT_KANBAN_STATE'], s3: ['AGENT_KANBAN_STATE', 'AGENT_KANBAN_S3_ACCESS_KEY_ID', 'AGENT_KANBAN_S3_SECRET_ACCESS_KEY', 'AGENT_KANBAN_SYNC_INTERVAL'],
+      folder: ['AGENT_KANBAN_STATE', 'AGENT_KANBAN_SYNC_INTERVAL'] };
+    const EXAMPLE = { postgres: 'postgres://user:pass@host:5432/kanban?sslmode=require', s3: 's3://bucket/prefix?region=eu-west-1 (or &endpoint=http://host:9000)',
+      folder: 'file:///path/to/shared/folder', AGENT_KANBAN_TURSO_URL: 'libsql://my-kanban-org.turso.io', AGENT_KANBAN_SYNC_INTERVAL: '30s' };
+    const URL_LABEL = { postgres: 'Database URL', s3: 'Bucket URL', folder: 'Folder URL' };
+    const SCHEME = { postgres: /^postgres(ql)?:\/\//, s3: /^s3:\/\//, folder: /^file:\/\// };
+    const SUPABASE_KEYS = ['AGENT_KANBAN_SUPABASE_URL', 'AGENT_KANBAN_SUPABASE_KEY', 'AGENT_KANBAN_SUPABASE_TABLE', 'AGENT_KANBAN_SUPABASE_TICKETS_TABLE'];
+    // Everything below is a draft until Save: the toggle, where the board lives, plan storage and the Supabase keys.
+    const setup = Vue.reactive({ path: '', items: [], restart: false, edit: {}, kind: '', saved: '', syncOn: false, storage: '', testing: false, tested: null });
+    const item = k => setup.items.find(i => i.key === k);
+    const setupItems = keys => (keys || []).map(item).filter(Boolean);
+    const kindNow = () => { // what the saved settings say
+      const t = item('AGENT_KANBAN_TURSO_URL'), st = item('AGENT_KANBAN_STATE');
+      if (t?.set) return 'turso';
+      if (!st?.set) return '';
+      const h = st.hint || '';
+      return h.startsWith('s3:') ? 's3' : h.startsWith('file:') ? 'folder' : 'postgres';
+    };
+    const hold = i => i.secret && i.set ? 'set' + (i.hint ? ' (' + i.hint + ')' : '') + ': type to replace'
+      : EXAMPLE[i.key === 'AGENT_KANBAN_STATE' ? setup.kind : i.key] || '';
+    const showSetup = j => { Object.assign(setup, j, { edit: Object.fromEntries(j.items.map(i => [i.key, i.secret ? '' : i.value || ''])) }); setup.kind = setup.saved = kindNow(); setup.syncOn = syncWas(); setup.storage = f.settings?.storage || ''; };
+    Vue.watch(() => f.settings?.storage, v => setup.storage = v || ''); // the saved value, once the board has loaded or changed
+    const syncWas = () => !!setup.saved && item('AGENT_KANBAN_SYNC')?.value !== 'off';
+    const loadSetup = async () => { const r = await fetch('/api/config'); if (r.ok) showSetup(await r.json()); };
+    Vue.watch(() => S.settingsOpen, open => open && loadSetup(), { immediate: true });
+    const syncEnv = Vue.computed(() => !!item('AGENT_KANBAN_SYNC')?.env || backendEnv.value);
+    const backendEnv = Vue.computed(() => ['AGENT_KANBAN_STATE', 'AGENT_KANBAN_TURSO_URL'].some(k => item(k)?.env));
+    const typed = i => !i.env && (i.secret ? (setup.edit[i.key] || '').trim() !== '' : (setup.edit[i.key] || '').trim() !== (i.value || ''));
+    const backendDirty = Vue.computed(() => !!setup.kind && (setup.kind !== setup.saved || setupItems(KIND_KEYS[setup.kind]).some(typed)));
+    const showSupabase = Vue.computed(() => setup.storage === 'supabase' || setupItems(SUPABASE_KEYS).some(i => i.set));
+    const storageDirty = () => setup.storage !== (f.settings?.storage || '');
+    const syncDirty = Vue.computed(() => setup.syncOn !== syncWas() || (setup.syncOn && backendDirty.value));
+    const storeDirty = Vue.computed(() => storageDirty() || setupItems(SUPABASE_KEYS).some(typed));
+    // Keeps the other section's draft when this one saves.
+    async function postSetup(body) { const st = setup.storage, ed = { ...setup.edit }; showSetup(await post('/api/config', body)); setup.storage = st; Object.assign(setup.edit, ed, Object.fromEntries(Object.keys(body).map(k => [k, setup.edit[k]]))); }
+    // Cloud sync: machine-wide .env, applies on restart.
+    // syncBody turns the Cloud sync draft into the .env change, or returns nothing after a toast saying what's missing.
+    function syncBody() {
+      const body = {}; let note;
+      if (setup.syncOn) {
+        const k = setup.kind;
+        if (!k) return toast('Choose where the board lives');
+        const url = (setup.edit.AGENT_KANBAN_STATE || '').trim();
+        if (SCHEME[k] && (k !== setup.saved || url) && !SCHEME[k].test(url)) return toast('Enter the ' + URL_LABEL[k] + ': ' + EXAMPLE[k]);
+        if (k === 'turso' && !item('AGENT_KANBAN_TURSO_URL').set && !(setup.edit.AGENT_KANBAN_TURSO_URL || '').trim()) return toast('Enter the Turso URL');
+        if (k !== 'turso') for (const key of ['AGENT_KANBAN_TURSO_URL', 'AGENT_KANBAN_TURSO_TOKEN']) if (item(key)?.set) body[key] = ''; // the board lives in one place
+        if (!SCHEME[k] && item('AGENT_KANBAN_STATE')?.set) body.AGENT_KANBAN_STATE = '';
+        setupItems(KIND_KEYS[k]).filter(typed).forEach(i => body[i.key] = (setup.edit[i.key] || '').trim());
+        if (item('AGENT_KANBAN_SYNC')?.value === 'off') body.AGENT_KANBAN_SYNC = '';
+        if (k !== setup.saved || !syncWas()) note = 'After a restart the board will live in ' + KINDS.find(x => x[0] === k)[1] + '.';
+      } else {
+        body.AGENT_KANBAN_SYNC = 'off'; // the remote settings stay saved for turning it back on
+        note = "Turn cloud sync off?\n\nAfter a restart this server uses this machine's kanban.db, not the remote board (keep a copy first with: agent-kanban state export). The remote settings stay saved.";
+      }
+      return { body, note };
+    }
+    Vue.watch(() => [setup.kind, setup.syncOn, JSON.stringify(setup.edit)], () => setup.tested = null); // a result is for what was tested
+    // testSync connects with the draft (typed values, else the saved ones) without saving anything.
+    async function testSync() {
+      const d = syncBody(); if (!d) return false;
+      setup.testing = true; setup.tested = null;
+      try {
+        const r = await fetch('/api/config/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d.body) });
+        const j = await r.json().catch(() => ({}));
+        setup.tested = r.ok ? { ok: true, msg: 'Connected to ' + j.ok } : { ok: false, msg: j.error || r.statusText };
+      } catch (e) { setup.tested = { ok: false, msg: e.message }; }
+      setup.testing = false;
+      return setup.tested.ok;
+    }
+    async function saveSync() {
+      const d = syncBody(); if (!d) return;
+      const { body, note } = d;
+      if (setup.syncOn && !(await testSync()) && !confirm(`The connection test failed:\n\n${setup.tested.msg}\n\nSave anyway?`)) return;
+      if (note && !confirm(note)) return;
+      try { await postSetup(body); toast('Saved. Restart agent-kanban to apply.'); } catch { /* toast already shown */ }
+    }
+    // Plans and tickets storage: this project, applies at once. Supabase keys belong here: only it uses them.
+    async function saveStore() {
+      if (storageDirty() && !confirm(storageMsg(setup.storage))) return;
+      const body = {}; setupItems(SUPABASE_KEYS).filter(typed).forEach(i => body[i.key] = (setup.edit[i.key] || '').trim());
+      try {
+        if (Object.keys(body).length) await postSetup(body);
+        await load();
+        if (storageDirty()) {
+          if (setup.storage === 'supabase' && S.B.supabase) return toast(S.B.supabase); // keys missing: stays a draft
+          f.settings.storage = setup.storage; saveSettings();
+        }
+        toast('Saved');
+      } catch { /* toast already shown */ }
+    }
+    function clearSetup(i) {
+      if (confirm(`Remove ${i.label} from ${setup.path}?`)) post('/api/config', { [i.key]: '' }).then(showSetup).then(load).catch(() => {});
+    }
+    const saveCols = () => later('cols', () => save('save_columns', clone(f.columns)));
+    const saveMembers = () => later('members', () => save('save_members', clone(f.members)));
+    const saveLabels = () => later('labels', () => save('save_labels', clone(f.labels)));
+    const setHeader = () => S.B.settings.board = f.settings.board;
+    const act = async fn => { try { await fn(); } catch { /* toast already shown */ } await load(); sync(); };
+    const moveCol = (i, d) => act(() => { const c = clone(f.columns); [c[i], c[i + d]] = [c[i + d], c[i]]; return api('save_columns', c); });
+    const delCol = i => act(() => api('save_columns', without(clone(f.columns), i)));
+    const setRole = i => { const r = f.columns[i].role; if (r) f.columns.forEach((c, j) => { if (j !== i && c.role === r) c.role = ''; }); saveCols(); }; // one done, one closed
+    async function addCol() {
+      await act(() => api('save_columns', [...clone(f.columns), { id: 'c' + Date.now().toString(36), name: 'New column', color: '#7f848e', role: '' }]));
+      await Vue.nextTick(); mainEl.value?.querySelector('#s-columns .row-i:last-child .grow')?.select();
+    }
+    const renameLabel = (from, to) => { to = to.trim(); return to && to !== from ? act(() => api('rename_label', { from, to })) : null; };
+    function delLabel(i) {
+      const l = f.labels[i];
+      if (l.tasks && !confirm(`Remove “${l.name}” from ${l.tasks} task(s)?`)) return;
+      act(() => api('save_labels', without(clone(f.labels), i)));
+    }
+    async function addLabel() {
+      const v = newLabel.value.trim(); if (!v) return;
+      if (labelColor(v)) return toast(`Label “${v}” already exists`);
+      newLabel.value = ''; await act(() => api('save_labels', [...clone(f.labels), { name: v, color: randColor() }]));
+    }
+    function delMember(i) {
+      if (!confirm(`Remove ${f.members[i].name}? Their tasks become unassigned.`)) return;
+      act(() => api('save_members', without(clone(f.members), i)));
+    }
+    async function addMember() {
+      const name = newMember.value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 32);
+      if (!name || member(name)) return toast(name ? `${name} already exists` : 'Invalid name');
+      newMember.value = ''; await act(() => api('save_members', [...clone(f.members), { name, color: randColor(), agent: false }]));
+    }
+    async function copy(code, i) { await navigator.clipboard?.writeText(code).catch(() => {}); copied.value = i; setTimeout(() => copied.value = -1, 1500); }
+    async function importFile(e) {
+      const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        if (!confirm(`Replace the whole board with ${data.tasks?.length ?? 0} imported tasks?`)) return;
+        await act(() => api('import', data));
+      } catch (err) { toast('Import failed: ' + err.message); }
+    }
+    function deleteAll() { if (confirm(`Delete all ${S.B.tasks.length} tasks? This cannot be undone.`)) act(() => api('delete_all_tasks')); }
+    return { f, NAV, navOn, mainEl, copied, newLabel, newMember, theme, accent, nextId, snippets, setup, saveSync, testSync, saveStore, clearSetup, syncDirty, storeDirty,
+      KINDS, KIND_KEYS, SUPABASE_KEYS, URL_LABEL, syncEnv, setupItems, hold, backendEnv, backendDirty, showSupabase,
+      ARCHIVE: [[0, 'Never'], [7, 'After 7 days'], [14, 'After 14 days'], [30, 'After 30 days']],
+      THEMES: [['system', '◐ System'], ['light', '☀ Light'], ['dark', '☾ Dark']], ACCENTS, PERMS, GLYPH,
+      iconOf, count, go, closeSettings, setTheme, setAccent, deleteProject, setHeader,
+      saveSettings, saveCols, saveMembers, saveLabels, moveCol, delCol, setRole, addCol, renameLabel, delLabel, addLabel,
+      delMember, addMember, copy, importFile, deleteAll };
+  },
+};
+
+// ---------- Passage comments on plans ----------
+// A comment anchors to the text it was made on: the quote with ~32 characters each side, taken from the plan's
+// rendered text with whitespace collapsed (a web-annotation "text quote" anchor). The same index builds the anchor
+// and finds it again after a re-render or a new version, so passages in tables and code blocks match too.
+const PC_SKIP = '.mermaid, .dg-expand, .copy, script, style';
+const PC_BLOCK = /^(P|LI|TD|TH|H[1-6]|PRE|BLOCKQUOTE|DT|DD|DIV|TR|SECTION|ARTICLE|FIGCAPTION|SUMMARY|DETAILS|TABLE)$/;
+function passageIndex(root) {
+  const text = [], pos = [];
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT,
+    { acceptNode: n => n.parentElement?.closest(PC_SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT });
+  const blockOf = n => { let e = n.parentElement; while (e && e !== root && !PC_BLOCK.test(e.tagName)) e = e.parentElement; return e; };
+  let last = null;
+  for (let n; (n = w.nextNode());) {
+    const b = blockOf(n), v = n.nodeValue;
+    if (b !== last && text.length && text[text.length - 1] !== ' ') { text.push(' '); pos.push({ n, o: 0, v: true }); } // cells and paragraphs read apart
+    last = b;
+    for (let i = 0; i < v.length; i++) {
+      if (/\s/.test(v[i])) { if (!text.length || text[text.length - 1] === ' ') continue; text.push(' '); } else text.push(v[i]);
+      pos.push({ n, o: i });
+    }
+  }
+  return { s: text.join(''), pos };
+}
+// The anchor of a selection inside root, or null.
+function passageAnchor(root, range) {
+  const { s, pos } = passageIndex(root);
+  let a = -1, b = -1;
+  pos.forEach((p, i) => {
+    if (!p.v && range.comparePoint(p.n, p.o) === 0 && range.comparePoint(p.n, p.o + 1) === 0) { if (a < 0) a = i; b = i; }
+  });
+  if (a < 0) return null;
+  while (a < b && s[a] === ' ') a++;
+  while (b > a && s[b] === ' ') b--;
+  const quote = s.slice(a, b + 1).trim();
+  if (!quote) return null;
+  if (quote.length > 500) return { tooLong: true };
+  const start = range.startContainer;
+  // the nearest ## heading at or before the selection (none before the first one: the lede has no section)
+  const sec = [...root.querySelectorAll('h2')].filter(h => h.contains(start) || (h.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING)).pop();
+  return { quote, prefix: s.slice(Math.max(0, a - 32), a), suffix: s.slice(b + 1, b + 33), section: sec?.textContent.trim() || '' };
+}
+// Where the comment's quote is in s: the occurrence whose surroundings best match its prefix and suffix, or -1.
+function findPassage(s, c) {
+  let best = -1, score = -1;
+  const p = (c.prefix || '').trimEnd(), q = (c.suffix || '').trimStart();
+  for (let i = s.indexOf(c.quote); i >= 0; i = s.indexOf(c.quote, i + 1)) {
+    const before = s.slice(Math.max(0, i - 80), i).trimEnd(), after = s.slice(i + c.quote.length).trimStart().slice(0, 80);
+    let k = 0, j = 0;
+    while (k < p.length && k < before.length && p[p.length - 1 - k] === before[before.length - 1 - k]) k++;
+    while (j < q.length && j < after.length && q[j] === after[j]) j++;
+    if (k + j > score) { score = k + j; best = i; }
+  }
+  return best;
+}
+// Wraps the comment's passage in <mark class="pc">, one per text node it spans. False when the passage is gone.
+function markPassage(root, c, cls) {
+  const { s, pos } = passageIndex(root), i = findPassage(s, c);
+  if (i < 0) return false;
+  const runs = new Map();
+  for (let k = i; k < i + c.quote.length; k++) {
+    const p = pos[k];
+    if (p.v) continue;
+    const g = runs.get(p.n);
+    if (g) g.b = p.o; else runs.set(p.n, { a: p.o, b: p.o });
+  }
+  runs.forEach((g, n) => {
+    if (!n.nodeValue.slice(g.a, g.b + 1).trim()) return; // whitespace between table cells: not markable
+    const r = document.createRange(); r.setStart(n, g.a); r.setEnd(n, g.b + 1);
+    const m = document.createElement('mark'); m.className = cls; m.dataset.c = c.id; r.surroundContents(m);
+  });
+  return true;
+}
+function unmarkPassages(root) {
+  root.querySelectorAll('mark.pc').forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); });
+}
+
+const Plans = {
+  template: '#tpl-plans',
+  setup() {
+    // Plans on this board, narrowed by the header's filter box; awaiting approval first.
+    const all = Vue.computed(() => {
+      const q = S.q.trim().toLowerCase();
+      return S.B.tasks.filter(x => x.planStatus && (!q || (x.id + ' ' + x.title + ' ' + x.planStatus).toLowerCase().includes(q)))
+        .sort((a, b) => b.updated - a.updated);
+    });
+    const groups = Vue.computed(() => [{ name: 'Waiting for you', items: all.value.filter(x => x.planStatus === 'awaiting') },
+      { name: 'Plans', items: all.value.filter(x => x.planStatus !== 'awaiting') }]);
+    const cur = Vue.computed(() => S.B.tasks.find(x => x.id === S.planId && x.planStatus) || groups.value[0].items[0] || groups.value[1].items[0] || null);
+    const pageURL = Vue.computed(() => cur.value && `/api/p/${encodeURIComponent(S.proj)}/plan/${encodeURIComponent(cur.value.id)}?v=${cur.value.planVersion}`);
+    const planAt = Vue.computed(() => new Date(cur.value?.planUpdated || cur.value?.updated));
+    const artEl = Vue.ref(null), bodyEl = Vue.ref(null), toc = Vue.ref([]), active = Vue.ref(0);
+    // Render on open and when a new version lands, then build "On this page" from the h1/h2s.
+    Vue.watch([() => cur.value?.id, () => cur.value?.plan, () => cur.value?.planVersion, artEl], async () => {
+      await Vue.nextTick();
+      const el = artEl.value, x = cur.value;
+      if (!el || !x) return (toc.value = []);
+      // _key: what is shown. _md stays the markdown source only: a theme change re-renders every .md from _md.
+      const key = x.id + '@' + x.planVersion + ':' + (x.planFormat === 'html' ? '' : x.plan);
+      if (el._key === key) return;
+      el._key = key;
+      if (x.planFormat === 'html') {
+        el._md = null;
+        const page = await fetch(pageURL.value).then(r => r.ok ? r.text() : '').catch(() => '');
+        if (el._key !== key) return; // another plan opened meanwhile
+        renderHtml(el, htmlPlan(page));
+      } else { el._md = planMdx(x.plan); renderMd(el, el._md); }
+      restoreTo = readHash().split('/')[3] || null; // #project/plans/KB-1/<heading>: scroll back there once rendered
+      bodyEl.value && (bodyEl.value.scrollTop = 0);
+      toc.value = heads().map(h => h.textContent); active.value = 0;
+    }, { immediate: true });
+    // Headings by position, not by id: a theme switch re-renders the plan and would drop injected ids.
+    const heads = () => [...(artEl.value?.querySelectorAll('h1, h2') || [])];
+    const jump = i => heads()[i]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const slug = s => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+    let restoreTo = null;
+    function restore() {
+      if (!bodyEl.value?.offsetParent) return; // still hidden (v-show): retried when the view opens
+      const h = restoreTo === 'comments' ? secEl.value : restoreTo && heads().find(h => slug(h.textContent) === restoreTo);
+      restoreTo = null; h?.scrollIntoView({ block: 'start' });
+    }
+    Vue.watch(() => S.view, v => v === 'plans' && Vue.nextTick(restore));
+    function spy() { // scrolling the plan also hides the Comment button
+      sel.value = null;
+      const top = bodyEl.value?.getBoundingClientRect().top ?? 0;
+      let at = 0;
+      heads().forEach((h, i) => { if (h.getBoundingClientRect().top - top < 80) at = i; });
+      if (secEl.value && secEl.value.getBoundingClientRect().top - top < 80) at = toc.value.length; // the Comments section
+      active.value = at;
+      // keep the section in the URL, so a reload lands back on it
+      if (restoreTo || !cur.value) return;
+      const sec = bodyEl.value.scrollTop < 10 ? '' : at < toc.value.length ? slug(toc.value[at]) : 'comments';
+      const parts = [S.proj, 'plans', cur.value.id, ...(sec ? [sec] : [])];
+      if (readHash() !== parts.join('/')) history.replaceState(null, '', hashOf(...parts));
+    }
+    const setPlan = status => save('set_plan', { id: cur.value.id, version: cur.value.planVersion, status });
+    // Delete menu: the plan only (the task stays), or the whole task.
+    const delEl = Vue.ref(null);
+    async function removePlan() {
+      const x = cur.value; delEl.value && (delEl.value.open = false);
+      if (!confirm(`Delete the plan of ${x.id} (v${x.planVersion})? The task, its comments and history stay.` + (x.planPath ? `\n\n${x.planPath} is left in the repo, unlinked.` : '') + '\n\nThis cannot be undone.')) return;
+      await save('set_plan', { id: x.id, version: x.planVersion, body: '' });
+      S.planId = null; setHash(S.proj, 'plans');
+    }
+    async function deleteWithPlan() {
+      const x = cur.value, n = subsOf(x.id).length; delEl.value && (delEl.value.open = false);
+      if (!confirm(`Delete ${x.id} “${x.title}”${n ? ` and its ${n} sub-task${n === 1 ? '' : 's'}` : ''}, with its plan and comments? This cannot be undone.` + (x.planPath ? `\n\n${x.planPath} is left in the repo.` : ''))) return;
+      await save('delete_task', { id: x.id });
+      S.planId = null; setHash(S.proj, 'plans');
+    }
+
+    // Passage comments: highlights in the plan, a thread popover, and a list in the right rail.
+    const pcs = Vue.computed(() => (cur.value?.comments || []).filter(c => c.quote && !c.replyTo));
+    const openPcs = Vue.computed(() => pcs.value.filter(c => !c.resolved));
+    const resolvedPcs = Vue.computed(() => pcs.value.filter(c => c.resolved));
+    const repliesOf = id => (cur.value?.comments || []).filter(c => c.replyTo === id);
+    const placed = Vue.ref([]), showResolved = Vue.ref(false); // placed: open comments found in the plan, in reading order
+    // The Comments section: open ones in reading order, then outdated ones, then (on request) resolved ones.
+    const sectionPcs = Vue.computed(() => [
+      ...placed.value.map(id => openPcs.value.find(c => c.id === id)).filter(Boolean),
+      ...openPcs.value.filter(c => !placed.value.includes(c.id)),
+      ...(showResolved.value ? resolvedPcs.value : [])]);
+    const isOut = c => !c.resolved && !placed.value.includes(c.id); // its passage is no longer in the plan
+    function applyMarks() {
+      const el = artEl.value;
+      if (!el) return;
+      restore();
+      unmarkPassages(el);
+      for (const c of pcs.value) if (!c.resolved || showResolved.value) markPassage(el, c, 'pc' + (c.resolved ? ' done' : ''));
+      const open = new Set(openPcs.value.map(c => c.id));
+      placed.value = [...new Set([...el.querySelectorAll('mark.pc')].map(m => +m.dataset.c))].filter(id => open.has(id));
+    }
+    Vue.watch(() => pcs.value.map(c => c.id + (c.resolved ? 'r' : '')).join() + showResolved.value, () => Vue.nextTick(applyMarks));
+
+    const sel = Vue.ref(null), pop = Vue.ref(null), popDraft = Vue.ref(''), popText = Vue.ref(null);
+    const popC = Vue.computed(() => pop.value?.mode === 'thread' ? pcs.value.find(c => c.id === pop.value.id) : null);
+    const place = (x, y) => ({ x: Math.max(16, Math.min(x, innerWidth - 396)), y: Math.max(16, Math.min(y, innerHeight - 260)) });
+    function onSelect() {
+      setTimeout(() => { // after the browser settles the selection
+        const s = getSelection(), el = artEl.value;
+        if (!s || s.isCollapsed || !s.rangeCount || !el || !el.contains(s.anchorNode) || !el.contains(s.focusNode)) return (sel.value = null);
+        const range = s.getRangeAt(0), anchor = passageAnchor(el, range);
+        if (!anchor) return (sel.value = null);
+        const b = range.getBoundingClientRect();
+        sel.value = { x: Math.max(60, Math.min(b.left + b.width / 2, innerWidth - 60)), y: Math.max(48, b.top), bottom: b.bottom, anchor };
+      });
+    }
+    async function openPop(p) { pop.value = p; popDraft.value = ''; await Vue.nextTick(); popText.value?.focus(); }
+    function startNew() {
+      const s = sel.value;
+      if (!s) return;
+      if (s.anchor.tooLong) return toast('Select less: a passage comment quotes at most 500 characters');
+      sel.value = null;
+      openPop({ mode: 'new', anchor: s.anchor, ...place(s.x - 190, s.bottom + 10) });
+    }
+    function openThread(id, rect) { openPop({ mode: 'thread', id, ...place(rect.left, rect.bottom + 8) }); }
+    function onMarkClick(e) {
+      const m = e.target.closest('mark.pc');
+      if (m && getSelection().isCollapsed) openThread(+m.dataset.c, m.getBoundingClientRect());
+    }
+    // From the Comments section to the passage: scroll it into view and flash it.
+    function jumpTo(c) {
+      const all = artEl.value?.querySelectorAll(`mark.pc[data-c="${c.id}"]`);
+      if (!all?.length) return;
+      all[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      all.forEach(x => { x.classList.remove('flash'); void x.offsetWidth; x.classList.add('flash'); });
+    }
+    const secEl = Vue.ref(null);
+    const jumpComments = () => secEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const replyFor = Vue.ref(null), replyDraft = Vue.ref(''), replyText = Vue.ref([]); // replyText: v-for ref, the one open box
+    const startReply = c => { replyFor.value = c.id; replyDraft.value = ''; Vue.nextTick(() => replyText.value[0]?.focus()); };
+    // Post a plan comment; once it lands run done() and reload (a failure already showed a toast).
+    const postPc = (body, done) => api('add_comment', { id: cur.value.id, ...body }).then(() => { done(); load(); }, () => {});
+    function sendInline(c) { const text = replyDraft.value.trim(); if (text) postPc({ text, reply_to: c.id }, () => replyFor.value = null); }
+    function sendNew() {
+      const text = popDraft.value.trim(), p = pop.value;
+      if (text && p) postPc({ text, anchor: p.anchor }, () => { pop.value = null; getSelection().removeAllRanges(); });
+    }
+    function sendReply() {
+      const text = popDraft.value.trim(), c = popC.value;
+      if (text && c) postPc({ text, reply_to: c.id }, () => popDraft.value = '');
+    }
+    async function resolve(c) {
+      try { await api('resolve_comment', { task: cur.value.id, id: c.id, resolved: !c.resolved }); } catch { return; }
+      pop.value = null; load();
+    }
+    // Clicking elsewhere closes the popover; scrolling the plan hides the Comment button.
+    const outside = e => {
+      if (pop.value && !e.target.closest('.pc-pop, mark.pc, .pc-add')) pop.value = null;
+      if (delEl.value?.open && !e.target.closest('.plan-del')) delEl.value.open = false;
+    };
+    Vue.onMounted(() => document.addEventListener('mousedown', outside));
+    Vue.onUnmounted(() => document.removeEventListener('mousedown', outside));
+    Vue.watch(() => cur.value?.id, () => { pop.value = null; sel.value = null; });
+    // Per-card dropdown: the plan task's sub-tasks and checklist.
+    const openWork = Vue.reactive(new Set());
+    const toggleWork = id => openWork.has(id) ? openWork.delete(id) : openWork.add(id);
+    const hasWork = x => subsOf(x.id).length + x.checklist.length > 0;
+    return { delEl, removePlan, deleteWithPlan, openWork, toggleWork, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy, setPlan, openTask,
+      pcs, openPcs, resolvedPcs, sectionPcs, isOut, repliesOf, showResolved, sel, pop, popC, popDraft, popText,
+      onSelect, startNew, onMarkClick, jumpTo, secEl, jumpComments, replyFor, replyDraft, startReply, sendInline, sendNew, sendReply, resolve, applyMarks, planAt, replyText };
+  },
+};
+
+
+// ---------- Controls ----------
+document.addEventListener('click', e => {
+  const f = e.target.closest('[data-open]'); if (f) return openTask(f.dataset.open); // before .card: sub-task rows sit inside cards
+  const pl = e.target.closest('[data-plan]'); if (pl) return openPlan(pl.dataset.plan); // plan cards in the Plans view
+  const c = e.target.closest('.card'); if (c) return openTask(c.dataset.id);
+});
+async function newTask() {
+  const t = await api('create_task', { title: 'Untitled task' }).catch(() => null); if (!t) return;
+  await load(); openTask(t.id); await Vue.nextTick(); $('.d-title')?.select();
+}
+const setPanel = on => { S.sidePanel = on; store.set('kanban:panel', on ? null : 'off'); };
+setPanel(store.get('kanban:panel') !== 'off');
+document.addEventListener('keydown', e => {
+  if (pickerOpen(e)) return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return S.palOpen ? closePalette() : openPalette(); }
+  if (e.key === 'Escape' && S.palOpen) return closePalette();
+  if (e.key === 'Escape' && S.projOpen) return toggleProjects(false);
+  if (e.key === 'Escape' && S.openId) return closeTask();
+  if (e.key === 'Escape') return closeSettings();
+  if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'Enter' && e.target.matches('.card')) openTask(e.target.dataset.id);
+  if (e.key === '/') { e.preventDefault(); openPalette(); }
+  if (e.key === 'f') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
+  if (e.key === 'p') { e.preventDefault(); toggleProjects(); }
+  if (e.key === 'n') { e.preventDefault(); newTask(); }
+  if (e.key === ',') { e.preventDefault(); openSettings(); }
+});
+
+Vue.createApp({
+  components: { KbHeader: Header, KbProjects: Projects, KbPalette: Palette, KbSide: Side, KbBoard: Board, KbDrawer: Drawer, KbSettings: Settings, KbPlans: Plans },
+  setup: () => ({ awaiting: Vue.computed(() => S.B.tasks.some(t => t.planStatus === 'awaiting')),
+    openPalette, closePalette, toggleProjects, setPanel, newTask, openPlan, showBoard, openSettings, closeTask, closeSettings }),
+}).use(shared).mount('#app');
+// Drag the left edge of any drawer to resize; width remembered per browser, double-click resets.
+document.querySelectorAll('.drawer').forEach(d => {
+  const h = document.createElement('div'), key = 'kanban:w:' + d.id;
+  h.className = 'resize'; h.title = 'Drag to resize · double-click to reset'; d.prepend(h);
+  const w = store.get(key); if (w) d.style.width = w + 'px';
+  h.onpointerdown = e => {
+    e.preventDefault(); h.setPointerCapture(e.pointerId); d.classList.add('resizing');
+    h.onpointermove = ev => d.style.width = Math.min(innerWidth, Math.max(420, innerWidth - ev.clientX)) + 'px';
+    h.onpointerup = () => { h.onpointermove = null; d.classList.remove('resizing'); store.set(key, parseInt(d.style.width)); };
+  };
+  h.ondblclick = () => { d.style.width = ''; store.set(key, null); };
+});
+
+connect();
+</script>
+</body>
+</html>
