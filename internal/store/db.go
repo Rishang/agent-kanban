@@ -37,7 +37,7 @@ type DB struct {
 
 	stMu     sync.Mutex // guards seen and syncSt
 	seen     map[string]int64
-	planMod  map[string]string // linked plan file → mtime+size RefreshPlans last read (guarded by stMu)
+	planMod  map[string]string // project|plan|linked file → mtime+size RefreshPlans last read (guarded by stMu)
 	localDir map[string]string // project → its folder on this machine (guarded by stMu; projectdir.go)
 	readOnly bool              // opened by OpenSource: every write is refused
 
@@ -83,7 +83,12 @@ var schema = []string{
 		labels TEXT NOT NULL DEFAULT '[]', checklist TEXT NOT NULL DEFAULT '[]', pos REAL NOT NULL, created INTEGER NOT NULL,
 		updated INTEGER NOT NULL, link TEXT NOT NULL DEFAULT '', human INTEGER NOT NULL DEFAULT 0, parent TEXT NOT NULL DEFAULT '',
 		plan TEXT NOT NULL DEFAULT '', plan_status TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, plan_path TEXT NOT NULL DEFAULT '', plan_approved INTEGER NOT NULL DEFAULT 0, plan_updated INTEGER NOT NULL DEFAULT 0,
-		story TEXT NOT NULL DEFAULT '', PRIMARY KEY (project, id))`,
+		story TEXT NOT NULL DEFAULT '', plan_id TEXT NOT NULL DEFAULT '', PRIMARY KEY (project, id))`,
+	// A plan of one or more tasks (tasks.plan_id). The tasks' own plan columns are from when a plan was part of its
+	// task: adoptPlans moves them here; only plan_version is still used, on a task whose plan was removed.
+	`CREATE TABLE IF NOT EXISTS plans (project TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL,
+		version INTEGER NOT NULL, path TEXT NOT NULL DEFAULT '', approved INTEGER NOT NULL DEFAULT 0, updated INTEGER NOT NULL DEFAULT 0,
+		PRIMARY KEY (project, id))`,
 	`CREATE TABLE IF NOT EXISTS stories (project TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '',
 		status TEXT NOT NULL DEFAULT 'open', labels TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, updated INTEGER NOT NULL,
 		PRIMARY KEY (project, id))`,
@@ -213,6 +218,8 @@ func (d *DB) migrate() error {
 		{`SELECT plan_updated FROM tasks LIMIT 0`, []string{add("plan_updated", `INTEGER NOT NULL DEFAULT 0`), `UPDATE tasks SET plan_updated=updated WHERE plan<>''`}},
 		// the story a task is in (optional).
 		{`SELECT story FROM tasks LIMIT 0`, []string{add("story", `TEXT NOT NULL DEFAULT ''`)}},
+		// the plan a task is on; adoptAllPlans fills it for plans kept on their task.
+		{`SELECT plan_id FROM tasks LIMIT 0`, []string{add("plan_id", `TEXT NOT NULL DEFAULT ''`)}},
 		// comments on a passage of a plan (quote anchor), replies and resolving; defaults leave old comments plain.
 		{`SELECT quote FROM comments LIMIT 0`, []string{cadd("quote", `TEXT NOT NULL DEFAULT ''`), cadd("prefix", `TEXT NOT NULL DEFAULT ''`),
 			cadd("suffix", `TEXT NOT NULL DEFAULT ''`), cadd("section", `TEXT NOT NULL DEFAULT ''`), cadd("plan_version", `INTEGER NOT NULL DEFAULT 0`),
@@ -230,6 +237,9 @@ func (d *DB) migrate() error {
 		}
 	}
 	if err := d.addColumnRoles(); err != nil {
+		return err
+	}
+	if err := d.adoptAllPlans(); err != nil {
 		return err
 	}
 	return d.upgradeProjects()
@@ -957,6 +967,8 @@ func (d *DB) Search(raw string, limit int) ([]Hit, error) {
 				switch {
 				case id == term:
 					best, h.Where = 100, "id"
+				case strings.ToLower(t.PlanID) == term:
+					best, h.Where = 100, "plan id"
 				case strings.HasPrefix(id, term):
 					best = 40
 				}
@@ -1009,7 +1021,7 @@ func searchTasks(q querier, pid string, text bool) ([]Task, error) {
 	if text {
 		descr = "descr"
 	}
-	rows, err := q.Query(`SELECT id,title,`+descr+`,col,priority,assignee,due,labels,updated,human FROM tasks WHERE project=? ORDER BY pos`, pid)
+	rows, err := q.Query(`SELECT id,title,`+descr+`,col,priority,assignee,due,labels,updated,human,plan_id FROM tasks WHERE project=? ORDER BY pos`, pid)
 	if err != nil {
 		return nil, err
 	}
@@ -1017,7 +1029,7 @@ func searchTasks(q querier, pid string, text bool) ([]Task, error) {
 	for rows.Next() {
 		var t Task
 		var labels string
-		if err := rows.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &t.Updated, &t.Human); err != nil {
+		if err := rows.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &t.Updated, &t.Human, &t.PlanID); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -1036,7 +1048,7 @@ func searchTasks(q querier, pid string, text bool) ([]Task, error) {
 		return nil, err
 	}
 	for i := range out {
-		out[i].Comments = cm[out[i].ID]
+		out[i].Comments = commentsOf(cm, out[i].ID, out[i].PlanID)
 	}
 	return out, nil
 }

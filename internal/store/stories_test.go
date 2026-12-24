@@ -38,7 +38,7 @@ func storyScenario(t *testing.T, d *DB) {
 
 	// ids come from the task counter: a story never takes a task's id
 	st, err := s.CreateStory("claude", "mcp", StoryInput{Title: "  Search  ", Description: "find things", Labels: []string{"feature"}})
-	if err != nil || st.ID != "KB-2" || st.Title != "Search" || st.Status != "open" || st.Comments == nil {
+	if err != nil || st.ID != "KBS-2" || st.Title != "Search" || st.Status != "open" || st.Comments == nil {
 		t.Fatalf("create: %+v %v", st, err)
 	}
 	if b, _ := s.CreateTask("me", "ui", TaskInput{Title: "UI"}); b.ID != "KB-3" {
@@ -278,7 +278,7 @@ func TestStoryState(t *testing.T) {
 	if got, _ := sb.Task(task.ID); got.Story != st.ID {
 		t.Fatalf("story link lost: %q", got.Story)
 	}
-	if n, _ := sb.CreateStory("me", "ui", StoryInput{Title: "n"}); n.ID != "KB-3" {
+	if n, _ := sb.CreateStory("me", "ui", StoryInput{Title: "n"}); n.ID != "KBS-3" {
 		t.Fatalf("counter after import: %s", n.ID)
 	}
 
@@ -574,7 +574,7 @@ func TestLinkedDocOwnStory(t *testing.T) {
 		t.Fatal(err)
 	}
 	st = inStory(t, s, a.ID)
-	if f := readFile(t, doc); !strings.HasPrefix(st.ID, "MY-APP-") || !strings.Contains(f, "story: "+st.ID) {
+	if f := readFile(t, doc); !strings.HasPrefix(st.ID, "MY-APPS-") || !strings.Contains(f, "story: "+st.ID) {
 		t.Fatalf("story %s not written:\n%s", st.ID, f)
 	}
 	if err := s.DeleteStory("me", "ui", st.ID); err != nil {

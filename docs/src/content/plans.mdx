@@ -8,7 +8,7 @@ tag: Workflow
 ---
 import Callout from '../components/Callout.astro';
 
-An agent attaches an implementation plan to a task. You read it on the board, comment on any passage, edit it, and
+An agent attaches an implementation plan to a task, or to several tasks that carry out one design. You read it on the board, comment on any passage, edit it, and
 press **Approve**. Only then does the agent write code. The [`kanban-plan`](/skills/) skill teaches agents this loop.
 
 ![Highlight a plan passage, ask @claude about it, and the agent replies in the thread](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/plan.gif)
@@ -30,6 +30,20 @@ flowchart LR
 - **Markdown or MDX.** Front matter and leading `import` / `export` lines are stripped; mermaid, code and SVG render.
 - **An html-plan-report page**, shown as a page with its `_assets` inlined, in a sandbox that can't reach the board.
 - Up to 1 MB.
+
+## One plan, several tasks
+
+A task has at most one plan; a plan can cover several tasks. They share its text, version, approval and comments, so you
+review it once, and a revision sends it back to **awaiting** for all of them.
+
+- Put tasks on a plan from its **Tasks** menu in the Plans view, or pick **Use an existing plan** in a task's drawer.
+- Agents use `set_plan id=12 path=… tasks=[13,14]`, or `set_plan id=KBP-7 tasks=[15]` later. Linking the same plan file to
+  a second task shares the plan too.
+- A sub-task without its own plan is under its parent's.
+- Taking a task off a plan leaves the plan on the others. Deleting the last task deletes the plan.
+
+A plan's id is the project's prefix plus `P`, like `KBP-7`, with a number from the same counter as tasks and stories.
+Plans made before this got theirs when the board was upgraded.
 
 ## Versions and status
 

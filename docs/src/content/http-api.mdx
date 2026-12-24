@@ -53,10 +53,10 @@ while `/api` acts as you.
 | `move_task` | `id`, `column`, optional `before` |
 | `delete_task` | `id` |
 | `set_human` | `id`, `human` |
-| `add_comment` | `id` (task or story id), `text`, optional `reply_to` and `anchor` (the passage) |
+| `add_comment` | `id` (task, plan or story id), `text`, optional `reply_to` and `anchor` (the passage) |
 | `resolve_comment` | `task`, `id`, `resolved` |
 | `delete_comment` | `task`, `id` |
-| `set_plan` | the plan input, as for the MCP tool |
+| `set_plan` | `id` (a task on the plan, or the plan's id), then `body` or `path`, `status`, `tasks` (more tasks to put on it), and `version` (the one you were shown; needed to approve) |
 | `create_story`, `update_story`, `delete_story` | story fields; `id` |
 | `save_settings`, `save_columns`, `save_members`, `save_labels` | the whole object or list |
 | `rename_label` | `from`, `to` |

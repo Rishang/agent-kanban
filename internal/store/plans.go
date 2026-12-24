@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -22,11 +23,16 @@ var PlanStatuses = []string{"draft", "awaiting", "approved", "implemented", "imp
 // PlanApproved is the status only a human may set (from the board UI).
 const PlanApproved = "approved"
 
+// A plan is its own item (KBP-7) with one text, version, approval and set of passage comments. It covers one or more
+// tasks; a task is on at most one plan. A plan has no life without tasks: removing or deleting the last one drops it.
+
 type PlanInput struct {
-	ID     string  `json:"id" jsonschema:"task id"`
+	ID     string  `json:"id" jsonschema:"a task on the plan (or to give a plan), or the plan's id, e.g. KBP-7"`
 	Path   string  `json:"path,omitempty" jsonschema:"plan file inside the project folder (relative or absolute): .md/.mdx, or an html-plan-report page (its _assets are inlined); cheaper than body for long plans"`
-	Body   *string `json:"body,omitempty" jsonschema:"the plan as markdown, MDX or a standalone HTML page instead of path (replaces the old one; empty string removes the plan)"`
+	Body   *string `json:"body,omitempty" jsonschema:"the plan as markdown, MDX or a standalone HTML page instead of path (replaces the old one; empty string takes the task off its plan; with a plan id, removes the plan from all its tasks)"`
 	Status string  `json:"status,omitempty" jsonschema:"draft, awaiting, implemented, implemented-deviations or superseded (approved is set by a human on the board)"`
+	// Tasks are put on the plan next to ID.
+	Tasks []string `json:"tasks,omitempty" jsonschema:"more tasks this same plan covers, e.g. [13,14]: they share its text, version and approval. Each must have no plan of its own"`
 	// Version is the plan version the reviewer was shown; the board sends it so Approve can't sign off a newer, unseen version.
 	Version int `json:"version,omitempty" jsonschema:"leave out: the board sends the version a human reviewed"`
 }
@@ -65,15 +71,260 @@ func ParsePlan(src string) (body, status string) {
 	return strings.TrimSpace(src[len(mdxHeadRe.FindString(src)):]), status
 }
 
-// SetPlan writes a task's plan and/or its status. A new body bumps the version and, unless a status is given,
+// PlanPrefix is the id prefix of a project's plans: KBP for KB. The number comes from the tasks' counter, as with stories.
+func PlanPrefix(prefix string) string { return prefix + "P" }
+
+// leadCompare orders the tasks of a plan, and leadOrder is the same in SQL. The first is its lead task: what a plan
+// id stands for where a task is needed. Agents can't touch human-only tasks, so those come last.
+func leadCompare(a, b Task) int {
+	human := func(t Task) int { return map[bool]int{true: 1}[t.Human] }
+	return cmp.Or(cmp.Compare(human(a), human(b)), cmp.Compare(a.Created, b.Created), cmp.Compare(a.ID, b.ID))
+}
+
+const leadOrder = ` ORDER BY human, created, id`
+
+// PlanTasks groups the tasks that have a plan by plan, lead task first, in the order the plans first appear.
+func PlanTasks(tasks []Task) [][]Task {
+	at := map[string]int{}
+	var out [][]Task
+	for _, t := range tasks {
+		if t.PlanID == "" {
+			continue
+		}
+		i, ok := at[t.PlanID]
+		if !ok {
+			i = len(out)
+			at[t.PlanID], out = i, append(out, nil)
+		}
+		out[i] = append(out[i], t)
+	}
+	for _, ts := range out {
+		slices.SortFunc(ts, leadCompare)
+	}
+	return out
+}
+
+// planTask is the lead task of plan id; any other id is returned as it is.
+func planTask(q querier, pid, id string) (string, error) {
+	if id == "" {
+		return id, nil
+	}
+	var lead string
+	err := q.QueryRow(`SELECT id FROM tasks WHERE project=? AND plan_id=?`+leadOrder+` LIMIT 1`, pid, id).Scan(&lead)
+	if errors.Is(err, sql.ErrNoRows) {
+		return id, nil
+	}
+	return lead, err
+}
+
+// otherPlanTasks lists the tasks on plan besides task id, lead task first.
+func otherPlanTasks(q querier, pid, plan, id string) (ids []string, err error) {
+	rows, err := dumpRows(q, `SELECT id FROM tasks WHERE project=? AND plan_id=? AND id<>?`+leadOrder, pid, plan, id)
+	for _, r := range rows {
+		ids = append(ids, r["id"].(string))
+	}
+	return ids, err
+}
+
+// PlanTask is planTask for callers outside a write; an id that is no plan's comes back unchanged.
+func (s *Store) PlanTask(id string) string {
+	if t, err := planTask(s.db, s.pid, id); err == nil {
+		return t
+	}
+	return id
+}
+
+// savePlan writes the plan fields of t as plan t.PlanID.
+func savePlan(tx *sql.Tx, pid string, t Task) error {
+	_, err := tx.Exec(`INSERT INTO plans(project,id,body,status,version,path,approved,updated) VALUES (?,?,?,?,?,?,?,?)
+		ON CONFLICT(project,id) DO UPDATE SET body=excluded.body,status=excluded.status,version=excluded.version,path=excluded.path,approved=excluded.approved,updated=excluded.updated`,
+		pid, t.PlanID, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated)
+	return err
+}
+
+// movePassages moves the passage threads of a task to the plan it is now on, or a removed plan's to its task.
+func movePassages(tx *sql.Tx, pid, from, to string) error {
+	_, err := tx.Exec(`UPDATE comments SET task_id=? WHERE project=? AND task_id=? AND (quote<>'' OR reply_to IN
+		(SELECT id FROM comments WHERE project=? AND task_id=? AND quote<>''))`, to, pid, from, pid, from)
+	return err
+}
+
+// adoptPlans gives every plan that is still part of its task (written before plans had their own table) an id and a
+// row in plans. The ids depend only on the rows, so machines loading the same document agree on them.
+func adoptPlans(tx *sql.Tx, pid string) error {
+	rows, err := dumpRows(tx, `SELECT id FROM tasks WHERE project=? AND plan<>'' AND plan_id='' ORDER BY created, id`, pid)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	st, err := getSettings(tx, pid)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		task := r["id"].(string)
+		id, err := nextID(tx, pid, PlanPrefix(cmp.Or(st.Prefix, "KB")))
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`INSERT INTO plans(project,id,body,status,version,path,approved,updated)
+			SELECT project,CAST(? AS TEXT),plan,plan_status,plan_version,plan_path,plan_approved,plan_updated FROM tasks WHERE project=? AND id=?`, id, pid, task); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE tasks SET plan_id=?,plan='',plan_status='',plan_path='',plan_approved=0,plan_updated=0 WHERE project=? AND id=?`, id, pid, task); err != nil {
+			return err
+		}
+		if err := movePassages(tx, pid, task, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// adoptAllPlans runs adoptPlans on every project when the database is opened.
+func (d *DB) adoptAllPlans() error {
+	var n int
+	if err := d.db.QueryRow(`SELECT count(*) FROM tasks WHERE plan<>'' AND plan_id=''`).Scan(&n); err != nil || n == 0 {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	tx, err := d.begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	ps, err := dumpRows(tx, `SELECT id FROM projects ORDER BY id`)
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		if err := adoptPlans(tx, p["id"].(string)); err != nil {
+			return err
+		}
+	}
+	if err := d.commit(tx, ""); err != nil {
+		return err
+	}
+	d.nudgeSync()
+	return nil
+}
+
+// dropUnusedPlans deletes the plans, with their comments, that no task is on any more.
+func dropUnusedPlans(tx *sql.Tx, pid string) error {
+	const unused = ` FROM plans WHERE project=? AND id NOT IN (SELECT plan_id FROM tasks WHERE project=?)`
+	if _, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id IN (SELECT id`+unused+`)`, pid, pid, pid); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`DELETE`+unused, pid, pid)
+	return err
+}
+
+// removePlan takes task t off its plan; the last task, or whole, deletes the plan. A linked file is left alone. The
+// task keeps the version, so a later plan on it continues the numbering: the plan's comments, which go back to the
+// task, still say which version they were about.
+func (s *Store) removePlan(tx *sql.Tx, via string, t *Task, whole bool) (Event, error) {
+	if t.PlanID == "" {
+		return Event{}, nil
+	}
+	others, err := otherPlanTasks(tx, s.pid, t.PlanID, t.ID)
+	if err != nil {
+		return Event{}, err
+	}
+	e := Event{Action: "removed the plan of", TaskID: t.ID}
+	now := time.Now().UnixMilli()
+	if !whole && len(others) > 0 {
+		e.Detail = t.PlanID + " stays on " + strings.Join(others, ", ")
+		_, err = tx.Exec(`UPDATE tasks SET plan_id='',plan_version=?,updated=? WHERE project=? AND id=?`, t.PlanVersion, now, s.pid, t.ID)
+	} else {
+		if len(others) > 0 {
+			e.Detail = t.PlanID + ", also off " + strings.Join(others, ", ")
+		}
+		if via != "ui" {
+			human, err := humanTasks(tx, s.pid, `plan_id=?`, t.PlanID)
+			if err != nil {
+				return Event{}, err
+			}
+			if len(human) > 0 {
+				return Event{}, fmt.Errorf("%s is also the plan of human-only task(s) %s, which agents don't change; ask the user to remove it on the board", t.PlanID, strings.Join(human, ", "))
+			}
+		}
+		if err := movePassages(tx, s.pid, t.PlanID, t.ID); err != nil {
+			return Event{}, err
+		}
+		if _, err := tx.Exec(`UPDATE tasks SET plan_id='',plan_version=?,updated=? WHERE project=? AND plan_id=?`, t.PlanVersion, now, s.pid, t.PlanID); err != nil {
+			return Event{}, err
+		}
+		err = dropUnusedPlans(tx, s.pid)
+	}
+	t.PlanID, t.Plan, t.PlanStatus, t.PlanPath, t.PlanFormat, t.PlanApproved, t.PlanUpdated, t.Updated = "", "", "", "", "", 0, 0, now
+	return e, err
+}
+
+// tasksToAdd checks the tasks to put on t's plan and returns the ones that aren't on it yet.
+func (s *Store) tasksToAdd(tx *sql.Tx, via string, t Task, ids []string) (add []string, err error) {
+	for _, id := range ids {
+		o, err := getTask(tx, s.pid, id)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case o.ID == t.ID || slices.Contains(add, o.ID) || o.PlanID != "" && o.PlanID == t.PlanID:
+			continue
+		case o.PlanID != "":
+			return nil, fmt.Errorf("%s already has a plan, %s; a task is on one plan at most. Take it off that one first (set_plan id=%s body=\"\")", o.ID, o.PlanID, o.ID)
+		case o.Human && via != "ui":
+			return nil, fmt.Errorf("%s is a human-only task; agents don't change it", o.ID)
+		}
+		add = append(add, o.ID)
+	}
+	return add, nil
+}
+
+// putOnPlan links task id to plan, with the passage threads it has from an earlier plan.
+func putOnPlan(tx *sql.Tx, pid, id, plan string) error {
+	if _, err := tx.Exec(`UPDATE tasks SET plan_id=? WHERE project=? AND id=?`, plan, pid, id); err != nil {
+		return err
+	}
+	return movePassages(tx, pid, id, plan)
+}
+
+// joinFilePlan puts t, about to be linked to the plan file rel, on the plan that already has that file, if any: one
+// file is one plan, however many tasks link it.
+func (s *Store) joinFilePlan(tx *sql.Tx, t *Task, rel string) (joined bool, err error) {
+	var plan string
+	err = tx.QueryRow(`SELECT id FROM plans WHERE project=? AND path=? ORDER BY id LIMIT 1`, s.pid, rel).Scan(&plan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if t.PlanID != "" {
+		return false, fmt.Errorf("%s is the file of plan %s, and %s has its own plan %s. To share %s, first take the task off its plan (set_plan id=%s body=\"\")", rel, plan, t.ID, t.PlanID, plan, t.ID)
+	}
+	if err := putOnPlan(tx, s.pid, t.ID, plan); err != nil {
+		return false, err
+	}
+	*t, err = getTask(tx, s.pid, t.ID)
+	return true, err
+}
+
+// SetPlan writes the plan of a task (in.ID: one of its tasks, or the plan's id) and/or its status, and puts more tasks on it. A new body bumps the version and, unless a status is given,
 // asks for review again (awaiting). Only the UI may approve: an agent can't sign off its own plan.
 // With storage = files the plan is also a file in the repo (see planfile.go), written in the same transaction.
 func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
+	if t, err := s.Task(in.ID); err == nil && t.PlanID == "" {
+		s.pullBeforeID() // the plan will get a new id
+	}
 	undo := func() {} // puts the plan file back when the write is not saved, or is retried
 	err = s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		undo()
 		undo = func() {}
 		in := in // a retried write (Postgres) must start from the caller's input, not the last attempt's
+		given := in.ID
+		if in.ID, err = planTask(tx, s.pid, in.ID); err != nil {
+			return Event{}, err
+		}
 		if t, err = getTask(tx, s.pid, in.ID); err != nil {
 			return Event{}, err
 		}
@@ -86,7 +337,7 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			return Event{}, err
 		}
 		files := st.Storage == StorageFiles
-		linked := t.PlanPath
+		linked, joined := t.PlanPath, false
 		if in.Path != "" {
 			if in.Body != nil {
 				return Event{}, errors.New("give path or body, not both")
@@ -97,12 +348,21 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			}
 			in.Body = &content
 			if files {
+				if rel != linked {
+					if joined, err = s.joinFilePlan(tx, &t, rel); err != nil {
+						return Event{}, err
+					}
+				}
 				t.PlanPath = rel // linked: later edits to the file come back as new versions
 			}
 		}
 		status := strings.ToLower(strings.TrimSpace(in.Status))
-		if in.Body == nil && status == "" {
-			return Event{}, errors.New("give body, status or both")
+		if in.Body == nil && status == "" && len(in.Tasks) == 0 {
+			return Event{}, errors.New("give the plan (path or body), a status, or tasks to put on it")
+		}
+		add, err := s.tasksToAdd(tx, via, t, in.Tasks)
+		if err != nil {
+			return Event{}, err
 		}
 		changed := false
 		if in.Body != nil {
@@ -127,12 +387,8 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			if via != "ui" && fm != "draft" && fm != "awaiting" && fm != "superseded" {
 				fm = "" // a document can't move itself past review (approved, implemented); the board and set_plan status= decide
 			}
-			// Remove; a linked file is left alone, only unlinked. plan_version is kept, so a later plan on the task
-			// continues the numbering: comments made on the old versions still say which version they were about.
 			if body == "" {
-				_, err := tx.Exec(`UPDATE tasks SET plan='',plan_status='',plan_path='',plan_approved=0,plan_updated=0,updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, t.ID)
-				t.Plan, t.PlanStatus, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", "", 0, 0
-				return Event{Action: "removed the plan of", TaskID: t.ID}, err
+				return s.removePlan(tx, via, &t, given != t.ID)
 			}
 			old := t.Plan
 			if status == "" && body != old {
@@ -205,27 +461,52 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			t.PlanPath = newPlanPath(t) // files mode: a plan without a file gets one
 		}
 		statusChanged := status != t.PlanStatus
-		if !changed && !statusChanged && (in.Path == "" || t.PlanPath == linked) {
+		relinked := in.Path != "" && t.PlanPath != linked
+		if !changed && !statusChanged && !relinked && len(add) == 0 {
 			return Event{}, nil // nothing to do: no event
 		}
 		t.PlanStatus, t.Updated = status, time.Now().UnixMilli()
-		t.PlanUpdated = t.Updated
-		if _, err := tx.Exec(`UPDATE tasks SET plan=?,plan_status=?,plan_version=?,plan_path=?,plan_approved=?,plan_updated=?,updated=? WHERE project=? AND id=?`,
-			t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Updated, s.pid, t.ID); err != nil {
+		if changed || statusChanged || relinked && !joined {
+			t.PlanUpdated = t.Updated
+		}
+		if t.PlanID == "" {
+			if t.PlanID, err = nextID(tx, s.pid, PlanPrefix(st.Prefix)); err != nil {
+				return Event{}, err
+			}
+			add = append(add, t.ID)
+		}
+		if err := savePlan(tx, s.pid, t); err != nil {
 			return Event{}, err
 		}
+		for _, id := range add {
+			if err := putOnPlan(tx, s.pid, id, t.PlanID); err != nil {
+				return Event{}, err
+			}
+		}
+		if _, err := tx.Exec(`UPDATE tasks SET updated=? WHERE project=? AND plan_id=?`, t.Updated, s.pid, t.PlanID); err != nil {
+			return Event{}, err
+		}
+		add = slices.DeleteFunc(add, func(id string) bool { return id == t.ID })
 		if files && t.PlanPath != "" && dir != "" { // no checkout here: the machine with one writes it in reconcile
+			var story string // the file has one story: line, the lead task's
+			if err := tx.QueryRow(`SELECT story FROM tasks WHERE project=? AND plan_id=?`+leadOrder+` LIMIT 1`, s.pid, t.PlanID).Scan(&story); err != nil {
+				return Event{}, err
+			}
 			undo = planFileUndo(dir, t.PlanPath, func() {
-				err = writePlanFile(dir, t.PlanPath, t.Plan, t.PlanStatus, t.Story, !changed || via == "file" || in.Path != "")
+				err = writePlanFile(dir, t.PlanPath, t.Plan, t.PlanStatus, story, !changed || via == "file" || in.Path != "")
 			})
 			if err != nil {
 				return Event{}, fmt.Errorf("write %s: %w", t.PlanPath, err)
 			}
 		}
-		if !changed && !statusChanged {
-			return Event{Action: "linked the plan of", TaskID: t.ID, Detail: t.PlanPath}, nil
+		also := ""
+		if len(add) > 0 {
+			also = " · " + t.PlanID + " now also covers " + strings.Join(add, ", ")
 		}
-		detail := fmt.Sprintf("v%d · %s", t.PlanVersion, status)
+		if !changed && !statusChanged {
+			return Event{Action: "linked the plan of", TaskID: t.ID, Detail: strings.TrimPrefix(t.PlanPath+also, " · ")}, nil
+		}
+		detail := fmt.Sprintf("v%d · %s%s", t.PlanVersion, status, also)
 		if changed {
 			return Event{Action: "updated the plan of", TaskID: t.ID, Detail: detail}, nil
 		}
@@ -247,7 +528,7 @@ func (s *Store) RefreshPlans() {
 	if st, err := getSettings(s.db, s.pid); err != nil || st.Storage != StorageFiles {
 		return
 	}
-	rows, err := s.db.Query(`SELECT id,plan_path,plan FROM tasks WHERE project=? AND plan_path<>''`, s.pid)
+	rows, err := s.db.Query(`SELECT id,path,body FROM plans WHERE project=? AND path<>''`, s.pid)
 	if err != nil {
 		return
 	}
@@ -263,7 +544,7 @@ func (s *Store) RefreshPlans() {
 	for _, l := range ls {
 		// ponytail: mtime+size of the plan file only; an html plan's edited _assets show up on its next own edit
 		fi, err := os.Stat(filepath.Join(dir, l.path))
-		key := s.pid + "|" + l.path
+		key := s.pid + "|" + l.id + "|" + l.path
 		s.stMu.Lock()
 		stamp := ""
 		if err == nil {
@@ -306,18 +587,26 @@ func (d *DB) linkPlanFiles(pid string) {
 	if err != nil {
 		return
 	}
-	prefixes := map[string]bool{st.Prefix: true} // ids keep the prefix they were made with when the setting changes
-	for _, t := range tasks {
-		prefixes[idPrefix(t.ID)] = true
+	prefixes := map[string]bool{} // ids keep the prefix they were made with when the setting changes
+	addPrefix := func(p string) {
+		if p != "" {
+			prefixes[p], prefixes[StoryPrefix(p)] = true, true
+		}
 	}
-	delete(prefixes, "")
+	addPrefix(st.Prefix)
 	for _, t := range tasks {
-		if t.Plan == "" || IsHTMLPlan(t.Plan) {
+		addPrefix(idPrefix(t.ID))
+	}
+	seen := map[string]bool{} // boards from before shared plans can have two plans on one file: the first keeps its story: line
+	for _, ts := range PlanTasks(tasks) {
+		t := ts[0]
+		if IsHTMLPlan(t.Plan) || t.PlanPath != "" && seen[t.PlanPath] {
 			continue
 		}
+		seen[t.PlanPath] = true
 		// ponytail: reads every linked plan file on each write to catch a story move or a hand edit; track the
 		// story each file was written with if plan counts get large.
-		if t.PlanPath != "" { // linked: its front matter shows the task's story (it may have moved)
+		if t.PlanPath != "" { // linked: its front matter shows the lead task's story (it may have moved)
 			if err := setPlanFileStory(dir, t.PlanPath, t.Story, prefixes); err != nil {
 				log.Printf("plan file %s: %v", t.PlanPath, err)
 			}
@@ -333,13 +622,13 @@ func (d *DB) linkPlanFiles(pid string) {
 			log.Printf("plan file %s: %v", rel, err)
 			continue
 		}
-		if err := d.link(pid, t.ID, rel); err != nil {
-			log.Printf("link %s to %s: %v", t.ID, rel, err)
+		if err := d.link(pid, t.PlanID, rel); err != nil {
+			log.Printf("link %s to %s: %v", t.PlanID, rel, err)
 		}
 	}
 }
 
-// link records a plan file on its task in its own transaction, committed through the adapter so an object
+// link records a plan's file in its own transaction, committed through the adapter so an object
 // store uploads it too (d.db alone is only the in-memory copy there). Callers hold d.mu.
 func (d *DB) link(pid, id, rel string) error {
 	tx, err := d.begin()
@@ -347,7 +636,7 @@ func (d *DB) link(pid, id, rel string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE tasks SET plan_path=? WHERE project=? AND id=?`, rel, pid, id); err != nil {
+	if _, err := tx.Exec(`UPDATE plans SET path=? WHERE project=? AND id=?`, rel, pid, id); err != nil {
 		return err
 	}
 	return d.commit(tx, pid)

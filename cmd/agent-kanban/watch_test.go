@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/Rishang/agent-kanban/internal/store"
@@ -50,6 +51,30 @@ func TestCatchUpStories(t *testing.T) {
 	want := "KB-1 #2 (project p) me: @claude on the task\nKB-2 #3 (project p) me on \"fast search\": @claude how fast?\n"
 	if out != want {
 		t.Fatalf("catch-up printed %q, want %q", out, want)
+	}
+}
+
+// A comment on a shared plan is on each of its tasks: catch-up prints it once, also when --task names the second one.
+func TestCatchUpSharedPlan(t *testing.T) {
+	b := store.Board{Tasks: []store.Task{{ID: "KB-1", PlanID: "KBP-3"}, {ID: "KB-2", PlanID: "KBP-3"}}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(b) }))
+	defer srv.Close()
+	for only, want := range map[string]string{"": "KB-1 #7", "2": "KB-2 #7", "9": ""} {
+		b.Tasks[0].Comments, b.Tasks[1].Comments = nil, nil
+		w := watcher{base: srv.URL, name: "claude", project: "p", mention: mentionRe("claude"), only: map[string]bool{}, printed: map[int64]bool{}, seen: map[string]map[int64]bool{}}
+		if only != "" {
+			w.only[only] = true
+		}
+		w.catchUp()
+		c := []store.Comment{{ID: 7, Who: "me", Text: "@claude why?", Anchor: store.Anchor{Quote: "step"}}}
+		b.Tasks[0].Comments, b.Tasks[1].Comments = c, c
+		out := stdout(t, w.catchUp)
+		if !strings.HasPrefix(out, want) || want == "" && out != "" || strings.Count(out, "#7") > 1 {
+			t.Errorf("--task %q printed %q, want %q", only, out, want)
+		}
+		if again := stdout(t, w.catchUp); again != "" {
+			t.Errorf("--task %q printed it again: %q", only, again)
+		}
 	}
 }
 

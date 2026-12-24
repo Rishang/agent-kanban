@@ -207,7 +207,7 @@ func Handler(d *store.DB, web fs.FS, mcp, setup http.Handler) http.Handler {
 	// An html-plan-report page as the agent wrote it: the plan reader fetches it to render, and ↗ opens it in a tab. The CSP sandbox gives it an
 	// opaque origin, so its scripts (theme toggle, highlighting) run but can't call this API or read the board.
 	mux.HandleFunc("GET /api/p/{pid}/plan/{id}", withStore(func(w http.ResponseWriter, r *http.Request, s *store.Store) {
-		t, err := s.Task(r.PathValue("id"))
+		t, err := s.Task(s.PlanTask(r.PathValue("id")))
 		if err != nil || t.PlanFormat != "html" {
 			http.Error(w, "no HTML plan", http.StatusNotFound)
 			return
