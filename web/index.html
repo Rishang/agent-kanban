@@ -140,6 +140,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .swatch { width: 9px; height: 9px; border-radius: 3px; }
 .cards { flex: 1; padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; border-radius: 10px; transition: background .15s; }
 .cards.over { background: var(--drop); outline: 2px dashed var(--accent); outline-offset: -4px; }
+.empty button { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
 .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 18px 0; border: 1px dashed var(--border); border-radius: 10px; }
 
 /* Card */
@@ -150,7 +151,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .card.flash { animation: flash 1.4s; }
 @keyframes flash { 0% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: var(--shadow); } }
 .card .id { font: 11px var(--mono); color: var(--muted); display: flex; justify-content: space-between; }
-.card .title { font-weight: 500; margin: 4px 0 8px; }
+.card .title { font-weight: 500; margin: 4px 0 8px; overflow-wrap: anywhere; }
 .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
 .meta .avatar { margin-left: auto; }
 .tag { background: color-mix(in srgb, var(--lc, var(--accent)) 18%, transparent); color: var(--lc, var(--accent)); padding: 1px 7px; border-radius: 999px; font-weight: 500; }
@@ -481,6 +482,25 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .pv .size, .pv-size { font-size: 12px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin-left: 6px; color: var(--muted); }
 /* ---- plans view: the board's second view (rail → Plans); list column + plan column */
 .plan-list { flex: 0 0 300px; min-width: 260px; }
+/* Stories: the third view. Story cards on the left, the open story's tasks, plans and progress beside them. */
+.story-tag { font-size: 11px; color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: 0 6px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-doc { flex: 1 1 auto; min-width: 0; }
+.story-doc .story-body { padding: 14px 18px 40px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+.story-doc .story-title { font-size: 18px; font-weight: 600; background: none; border: 1px solid transparent; border-radius: 6px; padding: 4px 6px; margin-left: -6px; width: 100%; color: inherit; outline: none; }
+.story-doc .story-title:focus, .story-doc textarea:focus { border-color: var(--accent); }
+.story-doc .story-desc { display: flex; align-items: flex-start; gap: 8px; }
+.story-doc .story-desc .md { flex: 1; min-width: 0; }
+.story-doc .pc-sec { margin-top: 6px; font-size: 14px; }
+.story-doc .pc-sec h2 { font-size: 16px; }
+.story-doc textarea { width: 100%; min-height: 70px; background: var(--col); border: 1px solid transparent; border-radius: 8px; padding: 8px 10px; outline: none; resize: vertical; color: inherit; font: inherit; line-height: 1.5; }
+.rollup { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--muted); }
+.rollup b { color: var(--text); font-weight: 600; }
+.rollup .rbar { flex: 1 1 100%; height: 6px; border-radius: 999px; background: var(--panel); overflow: hidden; }
+.rollup .rbar span { display: block; height: 100%; background: var(--ok); }
+.story-tasks .sub { padding: 6px 8px; font-size: 13px; }
+.story-tasks .sub.kid { margin-left: 20px; }
+.story-labels { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.story-labels select.inp { width: auto; padding: 2px 6px; font-size: 12px; }
 .plan-sum { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); margin: 0 0 12px; }
 .plan-file { font: 12px var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .plan-acts { display: flex; align-items: center; gap: 8px; }
@@ -505,11 +525,11 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .plan-toc a { display: block; padding: 6px 12px; color: var(--muted); border-left: 2px solid var(--border); cursor: pointer; }
 .plan-toc a:hover { color: var(--text); }
 .plan-toc a.on { color: var(--text); border-left-color: var(--accent); }
-.rail button.dot { position: relative; }
+.rail button.dot { position: relative; animation: none; } /* a steady badge, not the sync light's pulse */
 .rail button.dot::after { content: ''; position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--p-high); }
 @container (max-width: 1200px) { .plan-body { grid-template-columns: minmax(0, 900px) 200px; gap: 40px; padding: 28px 32px 60px; } }
 @container (max-width: 900px) { .plan-body { grid-template-columns: minmax(0, 1fr); } .plan-toc { display: none; } }
-@media (max-width: 760px) { #plansView { flex-direction: column; } .plan-list { flex: none; max-height: 40vh; } .plan-body { padding: 20px 16px 48px; } }
+@media (max-width: 760px) { #plansView, #storiesView { flex-direction: column; } .plan-list { flex: none; max-height: 40vh; } .plan-body { padding: 20px 16px 48px; } }
 /* passage comments on plans */
 mark.pc { background: color-mix(in srgb, var(--p-med) 26%, transparent); color: inherit; border-bottom: 2px solid color-mix(in srgb, var(--p-med) 80%, transparent); border-radius: 2px; padding: 0; cursor: pointer; }
 mark.pc:hover, mark.pc.on { background: color-mix(in srgb, var(--p-med) 45%, transparent); }
@@ -607,7 +627,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
   .row-i { flex-wrap: wrap; }
 }
 
-@media (max-width: 1100px) { .side { display: none; } }
+@media (max-width: 1100px) { .side, #rPanel { display: none; } }
+@media (hover: none) { .pitem .pact { display: block; } .c-del { opacity: .8; } } /* touch: nothing to hover */
 @media (max-width: 700px) { .search { width: 100%; order: 10; } .board { padding: 12px; } }
 </style>
 </head>
@@ -618,8 +639,9 @@ mark.pc.flash { animation: pcflash 1.4s; }
   <button id="rSearch" @click="openPalette()" title="Search (/ or ⌘K)" aria-label="Search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
   <button id="rPanel" :class="{ on: S.sidePanel }" @click="setPanel(!S.sidePanel)" title="Toggle activity panel" aria-label="Toggle activity panel"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg></button>
   <button id="rNew" @click="newTask()" title="New task (n)" aria-label="New task"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+  <button id="rStories" :class="{ on: S.view === 'stories' }" @click="openStory()" title="Stories" aria-label="Stories"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 7h7M9 11h5"/></svg></button>
   <button id="rPlans" :class="{ on: S.view === 'plans', dot: awaiting }" @click="openPlan()" title="Plans" aria-label="Plans"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg></button>
-  <button id="rBoard" :class="{ on: S.view !== 'plans' }" @click="showBoard()" title="Board" aria-label="Board" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></svg></button>
+  <button id="rBoard" :class="{ on: S.view === 'board' }" @click="showBoard()" title="Board" aria-label="Board" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></svg></button>
   <div class="fill"></div>
   <button id="rProjects" :class="{ on: S.projOpen }" @click="toggleProjects()" title="Projects (p)" aria-label="Projects"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/></svg></button>
   <button id="settingsBtn" @click="openSettings()" title="Settings (,)" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
@@ -629,7 +651,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
 <div class="app">
 <header><kb-header></kb-header></header>
 <main>
-  <section class="board" id="board" v-show="S.view !== 'plans'"><kb-board></kb-board></section>
+  <section class="board" id="board" v-show="S.view === 'board'"><kb-board></kb-board></section>
+  <section class="board" id="storiesView" v-show="S.view === 'stories'" aria-label="Stories"><kb-stories></kb-stories></section>
   <section class="board" id="plansView" v-show="S.view === 'plans'" aria-label="Plans"><kb-plans></kb-plans></section>
   <aside class="side" v-show="S.sidePanel"><kb-side></kb-side></aside>
 </main>
@@ -669,8 +692,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <template v-else>
             <span class="pid" v-html="hl(it.hit.id, words)"></span>
             <span class="pt">{{ it.hit.human ? '👤 ' : '' }}<span v-html="hl(it.hit.title, words)"></span></span>
-            <span class="pm"><span class="tag" :style="{ '--lc': projColor(it.hit.project) }">{{ it.hit.projectName }}</span><span>{{ it.hit.columnName }}</span>
-              <span class="prio"><i :style="{ background: PRIO_COLOR[it.hit.priority] }"></i></span><avatar v-if="it.hit.assignee" :who="it.hit.assignee" /></span>
+            <span class="pm"><span class="tag" :style="{ '--lc': projColor(it.hit.project) }">{{ it.hit.projectName }}</span><span>{{ it.hit.story ? 'Story' : it.hit.columnName }}</span>
+              <span v-if="!it.hit.story" class="prio"><i :style="{ background: PRIO_COLOR[it.hit.priority] }"></i></span><avatar v-if="it.hit.assignee" :who="it.hit.assignee" /></span>
             <span v-if="it.hit.snippet" class="ps"><i>{{ it.hit.where }}:</i> <span v-html="hl(it.hit.snippet, words)"></span></span>
           </template>
         </div>
@@ -690,13 +713,13 @@ mark.pc.flash { animation: pcflash 1.4s; }
   <div class="spacer"></div>
   <input class="search" id="q" v-model="S.q" placeholder="Filter this board…  (f)" aria-label="Filter this board"
     @keydown.enter.prevent="$event.target.blur()" @keydown.esc.stop="S.q = ''; $event.target.blur()">
-  <select class="ctl" id="sort" v-model="S.sort" aria-label="Sort">
+  <select v-if="S.view === 'board'" class="ctl" id="sort" v-model="S.sort" aria-label="Sort">
     <option value="order">Sort: manual</option>
     <option value="priority">Sort: priority</option>
     <option value="due">Sort: due date</option>
     <option value="updated">Sort: recently updated</option>
   </select>
-  <select class="ctl" id="who" v-model="S.who" aria-label="Filter by assignee">
+  <select v-if="S.view === 'board'" class="ctl" id="who" v-model="S.who" aria-label="Filter by assignee">
     <option value="">All assignees</option><option v-for="m in S.B.members" :key="m.name">{{ m.name }}</option></select>
   <button class="btn" id="new" @click="newTask">+ New task</button>
 </script>
@@ -711,6 +734,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <div class="title">{{ x.title }}</div>
           <div class="meta"><span class="plan-badge" :style="{ '--plc': PLAN_COLOR[x.planStatus] }">{{ x.planStatus }}</span>
             <span>{{ colName(x.column) }} · {{ ago(x.updated) }}</span><avatar v-if="x.assignee" :who="x.assignee" />
+            <span v-if="x.story && storyById(x.story)" class="story-tag" :data-story="x.story" :title="'Story ' + x.story">{{ storyById(x.story).title }}</span>
             <button v-if="hasWork(x)" class="plan-tasks" :class="{ open: openWork.has(x.id) }" :aria-expanded="openWork.has(x.id)"
               :aria-label="(openWork.has(x.id) ? 'Hide' : 'Show') + ' tasks'" :title="(openWork.has(x.id) ? 'Hide' : 'Show') + ' the tasks under this plan'"
               @click.stop="toggleWork(x.id)"><icon name="subtasks" :size="16" /><icon name="chevron" :size="14" class="caret" /></button></div>
@@ -739,38 +763,43 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <a v-if="cur.planFormat === 'html'" class="icon-btn" :href="pageURL" target="_blank" rel="noopener" title="Open the original HTML page in a new tab">↗</a></div>
     <div class="plan-body" ref="bodyEl" @scroll.passive="spy">
       <div class="plan-main">
-      <article class="md pv" ref="artEl" @rendered="applyMarks" @mouseup="onSelect" @keyup="onSelect" @click="onMarkClick"></article>
-      <section class="pc-sec" ref="secEl" aria-label="Comments on this plan">
-        <h2>Comments <span class="pc-count">{{ openPcs.length }} open{{ resolvedPcs.length ? ' · ' + resolvedPcs.length + ' resolved' : '' }}</span></h2>
-        <p class="pc-help">Select any text in the plan to comment on it. The agent revises the plan for each open comment and replies;
-          once the plan reflects it, mark the comment resolved.</p>
-        <div v-for="c in sectionPcs" :key="c.id" class="pc-card" :class="{ out: isOut(c), done: c.resolved }" :data-pc="c.id">
-          <div class="pc-top">
-            <span class="pc-state" :class="c.resolved ? 'done' : isOut(c) ? 'out' : 'open'">{{ c.resolved ? 'resolved' : isOut(c) ? 'outdated' : 'open' }}</span>
-            <span v-if="c.section" class="pc-where">{{ c.section }}</span>
-            <span class="pc-ver">made on v{{ c.planVersion }}</span>
-            <span v-if="!c.resolved && c.planVersion < cur.planVersion" class="pc-rev" :title="'The plan is at v' + cur.planVersion + ' now: check the change, then resolve'">plan revised since · v{{ cur.planVersion }}</span>
-          </div>
-          <blockquote :class="{ jump: !isOut(c) && !c.resolved }" @click="!isOut(c) && !c.resolved && jumpTo(c)"
-            :title="isOut(c) ? 'This passage is no longer in the plan' : 'Show in the plan'">{{ c.quote }}</blockquote>
-          <comment v-for="x in [c, ...repliesOf(c.id)]" :key="x.id" :c="x" :task="cur.id" :replies="x.replyTo ? 0 : repliesOf(x.id).length" />
-          <div v-if="replyFor === c.id" class="pc-reply">
-            <textarea ref="replyText" v-model="replyDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendInline(c)" @keydown.enter.meta.prevent="sendInline(c)" @keydown.esc.stop="replyFor = null"></textarea>
-            <div class="row"><span class="hint">Ctrl+Enter to reply</span><button class="btn ghost" @click="replyFor = null">Cancel</button>
-              <button class="btn" :disabled="!replyDraft.trim()" @click="sendInline(c)">Reply</button></div></div>
-          <div v-else class="pc-acts">
-            <button class="btn ghost" @click="startReply(c)">Reply</button>
-            <button class="btn" :class="{ ghost: c.resolved }" @click="resolve(c)">{{ c.resolved ? 'Reopen' : 'Mark resolved' }}</button></div>
-        </div>
-        <a v-if="resolvedPcs.length" class="pc-more" @click="showResolved = !showResolved">{{ showResolved ? 'Hide' : 'Show' }} resolved comments ({{ resolvedPcs.length }})</a>
-        <p v-if="!pcs.length" class="ph">No comments yet.</p>
-      </section>
+      <article class="md pv" ref="artEl" @rendered="restore"></article>
+      <kb-passages ref="pc" :item="cur" :art="artEl" :version="cur.planVersion" what="plan" />
       </div>
       <nav class="plan-toc" aria-label="On this page">
         <span class="plan-date" :title="planAt.toLocaleString()">Updated {{ planAt.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) }} · {{ ago(+planAt) }}</span>
         <h5>On this page</h5>
         <a v-for="(h, i) in toc" :key="i" :class="{ on: i === active }" @click="jump(i)">{{ h }}</a>
-        <a :class="{ on: active === toc.length }" @click="jumpComments">Comments<span v-if="openPcs.length" class="pc-badge">{{ openPcs.length }}</span></a></nav></div>
+        <a :class="{ on: active === toc.length }" @click="jumpComments">Comments<span v-if="pc?.openCount" class="pc-badge">{{ pc.openCount }}</span></a></nav></div>
+  </div>
+</script>
+<!-- Passage comments (Vue): select text in a plan or a story's description to comment on it; threads, resolve, outdated. -->
+<script type="text/x-template" id="tpl-passages">
+  <section class="pc-sec" :aria-label="'Comments on this ' + what">
+    <h2>Comments <span class="pc-count">{{ openPcs.length }} open{{ resolvedPcs.length ? ' · ' + resolvedPcs.length + ' resolved' : '' }}</span></h2>
+    <p class="pc-help">Select any text in the {{ what }} to comment on it. The agent revises the {{ what }} for each open comment and replies;
+      once the {{ what }} reflects it, mark the comment resolved.</p>
+    <div v-for="c in sectionPcs" :key="c.id" class="pc-card" :class="{ out: isOut(c), done: c.resolved }" :data-pc="c.id">
+      <div class="pc-top">
+        <span class="pc-state" :class="c.resolved ? 'done' : isOut(c) ? 'out' : 'open'">{{ c.resolved ? 'resolved' : isOut(c) ? 'outdated' : 'open' }}</span>
+        <span v-if="c.section" class="pc-where">{{ c.section }}</span>
+        <template v-if="version"><span class="pc-ver">made on v{{ c.planVersion }}</span>
+        <span v-if="!c.resolved && c.planVersion < version" class="pc-rev" :title="'The ' + what + ' is at v' + version + ' now: check the change, then resolve'">{{ what }} revised since · v{{ version }}</span></template>
+      </div>
+      <blockquote :class="{ jump: !isOut(c) && !c.resolved }" @click="!isOut(c) && !c.resolved && jumpTo(c)"
+        :title="(isOut(c) ? 'This passage is no longer in the ' : 'Show in the ') + what">{{ c.quote }}</blockquote>
+      <comment v-for="x in [c, ...repliesOf(c.id)]" :key="x.id" :c="x" :task="item.id" :replies="x.replyTo ? 0 : repliesOf(x.id).length" />
+      <div v-if="replyFor === c.id" class="pc-reply">
+        <textarea ref="replyText" v-model="replyDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendInline(c)" @keydown.enter.meta.prevent="sendInline(c)" @keydown.esc.stop="replyFor = null"></textarea>
+        <div class="row"><span class="hint">Ctrl+Enter to reply</span><button class="btn ghost" @click="replyFor = null">Cancel</button>
+          <button class="btn" :disabled="!replyDraft.trim()" @click="sendInline(c)">Reply</button></div></div>
+      <div v-else class="pc-acts">
+        <button class="btn ghost" @click="startReply(c)">Reply</button>
+        <button class="btn" :class="{ ghost: c.resolved }" @click="resolve(c)">{{ c.resolved ? 'Reopen' : 'Mark resolved' }}</button></div>
+    </div>
+    <a v-if="resolvedPcs.length" class="pc-more" @click="showResolved = !showResolved">{{ showResolved ? 'Hide' : 'Show' }} resolved comments ({{ resolvedPcs.length }})</a>
+    <p v-if="!pcs.length" class="ph">No comments on the {{ what }} yet.</p>
+    <slot />
     <button v-if="sel" class="pc-add" :style="{ left: sel.x + 'px', top: sel.y + 'px' }" @mousedown.prevent @click="startNew" title="Comment on the selected text">
       <icon name="comment" :size="14" />Comment</button>
     <div v-if="pop" class="pc-pop" :style="{ left: pop.x + 'px', top: pop.y + 'px' }" @keydown.esc.stop="pop = null">
@@ -781,15 +810,75 @@ mark.pc.flash { animation: pcflash 1.4s; }
       </template>
       <template v-else-if="popC">
         <blockquote>{{ popC.quote }}</blockquote>
-        <p v-if="isOut(popC)" class="pc-note">Outdated: the plan changed since v{{ popC.planVersion }} and this passage is gone.</p>
-        <comment v-for="c in [popC, ...repliesOf(popC.id)]" :key="c.id" :c="c" :task="cur.id" :replies="c.replyTo ? 0 : repliesOf(c.id).length" @deleted="!c.replyTo && (pop = null)" />
+        <p v-if="isOut(popC)" class="pc-note">Outdated: the {{ what }} changed{{ version ? ' since v' + popC.planVersion : '' }} and this passage is gone.</p>
+        <comment v-for="c in [popC, ...repliesOf(popC.id)]" :key="c.id" :c="c" :task="item.id" :replies="c.replyTo ? 0 : repliesOf(c.id).length" @deleted="!c.replyTo && (pop = null)" />
         <textarea ref="popText" v-model="popDraft" placeholder="Reply…" @keydown.enter.ctrl.prevent="sendReply" @keydown.enter.meta.prevent="sendReply"></textarea>
         <div class="row"><span class="hint">Ctrl+Enter to reply</span>
           <button class="btn ghost" @click="resolve(popC)">{{ popC.resolved ? 'Reopen' : 'Mark resolved' }}</button>
           <button class="btn" :disabled="!popDraft.trim()" @click="sendReply">Reply</button></div>
       </template>
     </div>
+  </section>
+</script>
+<!-- Comments (Vue): an item's comment list and a box to add one; plain hides the passage threads <kb-passages> shows. -->
+<script type="text/x-template" id="tpl-thread">
+  <div class="thread">
+    <comment v-for="c in list" :key="c.id" :c="c" :task="item.id" :replies="item.comments.filter(x => x.replyTo === c.id).length">
+      <template #tags><small v-if="c.replyTo">· reply</small><small v-if="c.resolved">· resolved</small></template>
+      <blockquote v-if="c.quote" class="c-quote" :title="'On the plan' + (c.section ? ', ' + c.section : '')">“{{ c.quote }}”</blockquote></comment>
+    <p v-if="!list.length && !plain" class="ph" style="margin:0 0 8px">No comments yet.</p>
+    <div class="compose"><textarea v-model="text" placeholder="Write a comment… (markdown supported)"
+        @keydown.enter.ctrl.prevent.stop="send" @keydown.enter.meta.prevent.stop="send" @keydown.esc.stop="$event.target.blur()"></textarea>
+      <div class="row"><span class="hint" style="margin:0">Ctrl+Enter to send</span><button class="btn" @click="send">Comment</button></div></div>
   </div>
+</script>
+<!-- Stories (Vue): the board's third view. A story groups tasks, and shows their plans. -->
+<script type="text/x-template" id="tpl-stories">
+  <div class="column plan-list">
+    <div class="col-head">Stories <span class="count">{{ all.length }}</span></div>
+    <div class="quick" style="padding:0 10px 8px"><input class="inp" v-model="newTitle" placeholder="New story title, Enter to add" @keydown.enter="add" @keydown.esc.stop="newTitle = ''"></div>
+    <div class="cards">
+      <article v-for="x in all" :key="x.id" class="card" :class="{ sel: x.id === cur?.id }" :data-story="x.id" tabindex="0">
+        <div class="id"><span>{{ x.id }}</span><span>{{ x.status }}</span></div>
+        <div class="title">{{ x.title }}</div>
+        <div class="meta"><span>{{ roll(x).tasksDone }}/{{ roll(x).tasks }} tasks</span>
+          <span v-if="roll(x).plans">{{ roll(x).plansImplemented }}/{{ roll(x).plans }} plans</span>
+          <span v-if="roll(x).plansAwaiting" class="plan-badge" :style="{ '--plc': PLAN_COLOR.awaiting }">{{ roll(x).plansAwaiting }} awaiting</span>
+          <span v-for="l in x.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}</span>
+          <span v-if="x.comments.length">💬 {{ x.comments.length }}</span></div>
+        <div v-if="roll(x).tasks" class="progress"><span :style="{ width: roll(x).tasksDone / roll(x).tasks * 100 + '%' }"></span></div>
+      </article>
+      <p v-if="!all.length" class="ph" style="padding:0 4px">No stories{{ S.q ? ' match the filter' : ' yet. A story groups tasks (and their plans)' }}.</p>
+    </div></div>
+  <div v-if="cur" class="column story-doc">
+    <div class="col-head plan-head"><span class="pid">{{ cur.id }}</span><span class="pt">Story</span>
+      <select class="plan-st" :value="cur.status" title="Set by people; the progress below follows the tasks and plans" @change="update({ status: $event.target.value })">
+        <option v-for="st in S.B.storyStatuses" :key="st" :value="st">{{ st }}</option></select>
+      <button class="icon-btn" title="Delete story" aria-label="Delete story" @click="remove"><icon name="trash" :size="15" /></button></div>
+    <div class="story-body" @scroll.passive="pc?.hideSel()">
+      <input class="story-title" :value="title.draft ?? cur.title" aria-label="Story title" @focus="title.start(cur.title)" @input="title.draft = $event.target.value"
+        @keydown.enter="$event.target.blur()" @keydown.esc.stop="title.end(); $event.target.blur()" @blur="saveTitle">
+      <textarea v-if="editingDesc" ref="descBox" :value="desc.draft ?? cur.description" placeholder="What is this story for? (markdown)" @input="desc.draft = $event.target.value; grow($event.target)"
+        @keydown.esc.stop="$event.target.blur()" @keydown.enter.ctrl.prevent="$event.target.blur()" @keydown.enter.meta.prevent="$event.target.blur()" @blur="saveDesc"></textarea>
+      <div v-else class="story-desc"><article ref="descEl" class="md" v-md="cur.description || ''" data-ph="What is this story for? (markdown)" @click="!cur.description && editDesc()"></article>
+        <button class="icon-btn" title="Edit the description" @click="editDesc">✎ Edit</button></div>
+      <div class="chips story-labels">
+        <span v-for="(l, i) in cur.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}<button :aria-label="'Remove ' + l" @click="update({ labels: without(cur.labels, i) })">×</button></span>
+        <select v-if="freeLabels.length" class="inp" aria-label="Add a label to this story" :value="''" @change="update({ labels: [...cur.labels, $event.target.value] }); $event.target.value = ''">
+          <option value="">+ label</option><option v-for="l in freeLabels" :key="l" :value="l">{{ l }}</option></select></div>
+      <div class="rollup"><span><b>{{ roll(cur).tasksDone }}/{{ roll(cur).tasks }}</b> tasks done</span><span><b>{{ roll(cur).plansImplemented }}/{{ roll(cur).plans }}</b> plans implemented</span>
+        <span v-if="roll(cur).plansAwaiting"><b>{{ roll(cur).plansAwaiting }}</b> awaiting review</span>
+        <div class="rbar" :title="roll(cur).tasksDone + ' of ' + roll(cur).tasks + ' tasks done'"><span :style="{ width: (roll(cur).tasks ? roll(cur).tasksDone / roll(cur).tasks * 100 : 0) + '%' }"></span></div></div>
+      <div class="d-sec"><h4>Tasks and plans</h4>
+        <div class="subs story-tasks">
+          <div v-for="k in tasksOf(cur)" :key="k.id" class="sub" :class="{ fin: finished(k), kid: !!k.parent }" :data-open="k.id" :title="k.id + ' · ' + colName(k.column)">
+            <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span>
+            <span v-if="k.planStatus" class="plan-badge" :data-plan="k.id" :style="{ '--plc': PLAN_COLOR[k.planStatus] }" :title="'Open the plan (v' + k.planVersion + ')'">plan v{{ k.planVersion }} · {{ k.planStatus }}</span>
+            <avatar v-if="k.assignee" :who="k.assignee" /></div>
+          <p v-if="!tasksOf(cur).length" class="ph">No tasks yet. Add one here, or pick this story in a task’s Story field.</p></div>
+        <input class="add-line" v-model="taskText" placeholder="+ Add task" aria-label="Add a task to this story" @keydown.enter="addTask" @keydown.esc.stop="taskText = ''; $event.target.blur()"></div>
+      <kb-passages ref="pc" :item="cur" :art="descEl" what="description"><kb-thread :item="cur" plain /></kb-passages>
+    </div></div>
 </script>
 <!-- Board (Vue): columns, cards, drag and drop, quick add. -->
 <script type="text/x-template" id="tpl-board">
@@ -814,12 +903,13 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <span v-if="t.checklist.length">☑ {{ done(t) }}/{{ t.checklist.length }}</span>
           <span v-if="t.comments.length">💬 {{ t.comments.length }}</span>
           <span v-if="t.planStatus" class="plan-badge" :style="{ '--plc': PLAN_COLOR[t.planStatus] }" :title="'Plan v' + t.planVersion">plan · {{ t.planStatus }}</span>
+          <span v-if="t.story && storyById(t.story)" class="story-tag" :data-story="t.story" :title="'Story ' + t.story">{{ storyById(t.story).title }}</span>
           <span v-if="t.link" title="Has a link">🔗</span>
           <avatar v-if="t.assignee" :who="t.assignee" />
         </div>
         <div v-if="t.checklist.length" class="progress"><span :style="{ width: done(t) / t.checklist.length * 100 + '%' }"></span></div>
       </article>
-      <div v-if="!lists[c.id].length" class="empty">Drop tasks here</div>
+      <div v-if="!lists[c.id].length" class="empty"><template v-if="(S.q || S.who) && total(c.id)">No matches · <button @click="S.q = S.who = ''">clear filter</button></template><template v-else>Drop tasks here</template></div>
     </div>
     <div class="quick" :data-col="c.id">
       <input v-if="quickCol === c.id" :ref="el => quickEl = el" v-model="quickText" placeholder="Task title, Enter to add · Esc to cancel"
@@ -836,13 +926,14 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <button :class="{ on: mode === 'task' }" role="tab" @click="setMode('task')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4v16M5 8h6M5 16h6"/><rect x="13" y="5" width="7" height="6" rx="1.5"/><rect x="13" y="13" width="7" height="6" rx="1.5"/></svg>By task</button></div>
     <ul class="feed">
       <template v-if="mode === 'time'">
-        <li v-for="(e, i) in S.B.events" :key="i" :class="{ link: openable(e.taskId) }" :data-open="openable(e.taskId) ? e.taskId : null">
+        <li v-for="(e, i) in S.B.events" :key="i" :class="{ link: openable(e.taskId) || storyById(e.taskId) }" :data-open="openable(e.taskId) ? e.taskId : null"
+          :data-story="!openable(e.taskId) && storyById(e.taskId) ? e.taskId : null">
           <avatar :who="e.who" /><div><b>{{ e.who }}</b> {{ e.action }} <code v-if="e.taskId">{{ e.taskId }}</code> {{ e.detail }}<small>{{ since(e.t) }} · via {{ e.via }}</small></div></li>
       </template>
       <template v-else>
         <li v-for="g in groups" :key="g.key" class="tgroup" :class="{ closed: collapsed.has(g.key) }">
           <div class="tg-head"><button class="caret" aria-label="Collapse" @click.stop="toggle(g.key)">▾</button>
-            <code v-if="g.id">{{ g.id }}</code><span class="tt" :data-open="g.task ? g.id : null" :title="g.title">{{ g.title }}</span>
+            <code v-if="g.id">{{ g.id }}</code><span class="tt" :data-open="g.task ? g.id : null" :data-story="g.story ? g.id : null" :title="g.title">{{ g.title }}</span>
             <small>{{ g.count }} · {{ since(g.t) }}</small></div>
           <div class="tg-kids"><div v-for="(r, i) in g.rows" :key="i" class="row"><avatar :who="r.who" />
             <div><b>{{ r.who }}</b> {{ r.action }} {{ r.detail }}<span v-if="r.n > 1" class="x">×{{ r.n }}</span><small>{{ since(r.t) }} · via {{ r.via }}</small></div></div></div></li>
@@ -889,8 +980,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
 
       <div class="d-sec"><h4>Plan</h4>
         <template v-if="editingPlan">
-          <textarea class="d-desc" ref="planEl" :value="t.plan || ''" placeholder="Implementation plan in markdown or MDX: decisions, approach, steps, risks… (```mermaid renders)"
-            @input="grow($event.target)" @blur="finishPlan" @keydown.esc.stop="$event.target.blur()"></textarea>
+          <textarea class="d-desc" ref="planEl" :value="plan.draft ?? t.plan" placeholder="Implementation plan in markdown or MDX: decisions, approach, steps, risks… (```mermaid renders)"
+            @input="plan.draft = $event.target.value; grow($event.target)" @blur="finishPlan" @keydown.esc.stop="$event.target.blur()"></textarea>
           <div class="hint">Saved as a new version when you leave the box · <b>Esc</b> to finish · empty removes the plan</div>
         </template>
         <template v-else-if="t.planStatus">
@@ -924,13 +1015,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <input class="add-line" v-model="subText" placeholder="+ Add sub-task" @keydown.enter="addSub" @keydown.esc.stop="subText = ''; $event.target.blur()"></div>
 
       <div class="d-sec"><h4>Comments · {{ t.comments.length }}</h4>
-        <comment v-for="c in t.comments" :key="c.id" :c="c" :task="t.id" :replies="t.comments.filter(x => x.replyTo === c.id).length">
-          <template #tags><small v-if="c.replyTo">· reply</small><small v-if="c.resolved">· resolved</small></template>
-          <blockquote v-if="c.quote" class="c-quote" :title="c.section ? 'On the plan, ' + c.section : 'On the plan'">“{{ c.quote }}”</blockquote></comment>
-        <p v-if="!t.comments.length" class="ph" style="margin:0 0 8px">No comments yet.</p>
-        <div class="compose"><textarea v-model="cmText" placeholder="Write a comment… (markdown supported)"
-            @keydown.enter.ctrl.prevent.stop="sendComment" @keydown.enter.meta.prevent.stop="sendComment" @keydown.esc.stop="$event.target.blur()"></textarea>
-          <div class="row"><span class="hint" style="margin:0">Ctrl+Enter to send</span><button class="btn" @click="sendComment">Comment</button></div></div></div>
+        <kb-thread :item="t" /></div>
     </div>
     <div class="d-side"><div class="props">
       <label class="prop"><span>Status</span><select :value="t.column" @change="move($event.target.value)"><button><selectedcontent></selectedcontent></button>
@@ -943,9 +1028,12 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <label v-if="!subs.length" class="prop"><span>Parent</span><select :value="t.parent || ''" @change="patch({ parent: $event.target.value })"><button><selectedcontent></selectedcontent></button>
         <option value="">None (top-level)</option>
         <option v-for="x in parentOpts" :key="x.id" :value="x.id"><span class="sid">{{ x.id }}</span>{{ x.title }}</option></select></label>
+      <label class="prop" :title="t.parent ? 'A sub-task is in its parent’s story' : ''"><span>Story</span><select :value="t.story || ''" :disabled="!!t.parent" @change="patch({ story: $event.target.value })"><button><selectedcontent></selectedcontent></button>
+        <option value="">None</option>
+        <option v-for="x in S.B.stories" :key="x.id" :value="x.id"><span class="sid">{{ x.id }}</span>{{ x.title }}<small v-if="x.status === 'done' || x.status === 'closed'" class="opt-note"> {{ x.status }}</small></option></select></label>
       <label class="prop"><span>Due date</span><input type="date" :value="t.due || ''" @change="patch({ due: $event.target.value })"></label>
-      <div class="prop"><span>Link</span><div class="linkrow"><input type="url" :value="t.link || ''" placeholder="https://… PR, issue, doc"
-          @change="patch({ link: $event.target.value.trim() })" @keydown.esc.stop="$event.target.value = t.link || ''; $event.target.blur()">
+      <div class="prop"><span>Link</span><div class="linkrow"><input type="url" :value="link.draft ?? t.link" placeholder="https://… PR, issue, doc" @focus="link.start(t.link || '')" @input="link.draft = $event.target.value"
+          @keydown.enter="$event.target.blur()" @keydown.esc.stop="link.end(); $event.target.blur()" @blur="saveLink">
         <a v-if="/^https?:\/\//i.test(t.link || '')" :href="t.link" target="_blank" rel="noopener noreferrer" title="Open link">↗</a></div></div>
       <label class="prop"><span>Human</span><div class="hrow"><input type="checkbox" class="toggle" :checked="t.human" @change="setHuman($event.target.checked)"><small>Agents skip it</small></div></label>
       <div class="prop"><span>Labels</span><div class="chips">
@@ -997,11 +1085,12 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <button v-for="[n, c] in ACCENTS" :key="c" :class="{ on: accent === c }" :style="{ background: c }" :title="n" :aria-label="n + ' accent'" @click="setAccent(c); accent = c"></button></div></div>
       </section>
 
-      <section class="s-sec" id="s-labels"><h3>Labels</h3><p>Agents can only use these. Rename or recolor everywhere at once; deleting removes the label from every task.</p>
+      <section class="s-sec" id="s-labels"><h3>Labels</h3><p>Agents can only use these. Rename or recolor everywhere at once; deleting removes the label from every task and story.</p>
         <div class="list"><div v-for="(l, i) in f.labels" :key="l.name" class="row-i">
           <input type="color" v-model="l.color" aria-label="Label color" @input="saveLabels">
-          <input class="inp grow" :value="l.name" aria-label="Label name" @change="renameLabel(l.name, $event.target.value)">
-          <span class="tag" :style="{ '--lc': l.color }">{{ l.name }}</span><span class="muted">{{ l.tasks }} task{{ l.tasks === 1 ? '' : 's' }}</span>
+          <input class="inp grow" :value="ren.of === l.name && ren.draft != null ? ren.draft : l.name" aria-label="Label name" @focus="ren.start(l.name); ren.of = l.name" @input="ren.draft = $event.target.value"
+            @change="renameLabel(l.name, $event.target.value)" @blur="ren.end()">
+          <span class="tag" :style="{ '--lc': l.color }">{{ l.name }}</span><span class="muted">{{ labelUse(l) }}</span>
           <button class="icon-btn danger" aria-label="Delete label" @click="delLabel(i)">✕</button></div>
           <div v-if="!f.labels.length" class="row-i muted">No labels yet.</div></div>
         <input class="inp" v-model="newLabel" placeholder="+ New label (Enter)" style="margin-top:10px" @keydown.enter="addLabel">
@@ -1030,7 +1119,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
 
       <section class="s-sec" id="s-data"><h3>Data</h3><p v-if="!S.B.sync">Everything lives in one Turso (SQLite-compatible) file. Back it up like any other file while the server is stopped.</p>
         <p v-else>The board lives at the remote below; this server works on <code>{{ S.B.db }}</code>. Back it up with <code>agent-kanban state export</code>.</p>
-        <div class="field"><span>Database</span><span><code>{{ S.B.db }}</code> · {{ S.B.tasks.length }} tasks · {{ S.B.tasks.reduce((n, t) => n + t.comments.length, 0) }} comments</span></div>
+        <div class="field"><span>Database</span><span><code>{{ S.B.db }}</code> · {{ S.B.tasks.length }} tasks · {{ [...S.B.tasks, ...S.B.stories].reduce((n, x) => n + x.comments.length, 0) }} comments</span></div>
         <div class="field"><span>Cloud sync<small>Share the board between machines or with a team. Saved to <code>{{ setup.path }}</code>; applies when the server restarts.</small></span>
           <div class="hrow"><input type="checkbox" class="toggle" v-model="setup.syncOn" :disabled="syncEnv">
             <span v-if="S.B.sync">Remote <code>{{ S.B.sync.remote }}</code> ·
@@ -1056,7 +1145,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <select class="inp" v-model="setup.storage">
             <option value="">Board database only</option><option value="files">Project files (.agent-kanban/)</option>
             <option value="supabase">Supabase (board + mirror){{ S.B.supabase ? ': not set up' : '' }}</option></select></label>
-        <div v-if="showSupabase" class="field stack" id="s-supabase"><span>Supabase mirror<small>Create the <code>kanban_plans</code> and <code>kanban_tickets</code> tables first (README: Mirror to Supabase).</small></span>
+        <div v-if="showSupabase" class="field stack" id="s-supabase"><span>Supabase mirror<small>Create the <code>kanban_plans</code> and <code>kanban_tickets</code> tables first (<a href="https://rishang.github.io/agent-kanban/supabase-mirror/" target="_blank" rel="noopener">docs: Supabase mirror</a>).</small></span>
           <div class="setup">
             <label v-for="i in setupItems(SUPABASE_KEYS)" :key="i.key" class="setup-row"><span>{{ i.label }}</span>
               <small v-if="i.env">set in the server's environment</small>
@@ -1067,7 +1156,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <div class="field"><span>Backup</span><span style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn ghost" :href="'api/p/' + encodeURIComponent(S.proj) + '/export'" download style="text-decoration:none">Export JSON</a>
           <label class="btn ghost">Import JSON<input type="file" accept="application/json" hidden @change="importFile"></label></span></div>
-        <div class="danger-zone"><div><b>Delete all tasks</b><small>Columns, members, labels and settings are kept. Cannot be undone.</small></div>
+        <div class="danger-zone"><div><b>Delete all tasks</b><small>Stories, columns, members, labels and settings are kept. Cannot be undone.</small></div>
           <button class="btn red" @click="deleteAll">Delete tasks</button></div>
         <div class="danger-zone"><div><b>Delete project “{{ f.settings.board }}”</b><small>Removes the project with all its tasks, comments and history. Members stay. Cannot be undone.</small></div>
           <button class="btn red" :disabled="S.projects.length < 2" :title="S.projects.length < 2 ? 'Can\'t delete the last project' : null" @click="deleteProject(S.proj)">Delete project</button></div>
@@ -1085,7 +1174,7 @@ if (!window.Vue || !window.marked || !window.DOMPurify) {
 }
 // ---------- State (from GET /api/board, refreshed on every SSE event) ----------
 // All UI state. S.B is the board from GET /api/board, replaced on every SSE event.
-const S = Vue.reactive({ B: { settings: { perms: {} }, columns: [], members: [], labels: [], priorities: [], tasks: [], events: [], seen: {}, db: '' }, openId: null, view: 'board', planId: null, online: null, palOpen: false, projOpen: false, settingsOpen: false, sidePanel: true, saved: '', live: false, q: '', who: '', sort: 'updated', flashId: null,
+const S = Vue.reactive({ B: { settings: { perms: {} }, columns: [], members: [], labels: [], priorities: [], tasks: [], stories: [], storyStatuses: [], events: [], seen: {}, db: '' }, openId: null, view: 'board', planId: null, storyId: null, online: null, palOpen: false, projOpen: false, settingsOpen: false, sidePanel: true, saved: '', live: false, q: '', who: '', sort: 'updated', flashId: null,
   projects: [], proj: null });
 const members = Vue.computed(() => Object.fromEntries(S.B.members.map(m => [m.name, m])));
 const labels = Vue.computed(() => Object.fromEntries(S.B.labels.map(l => [l.name, l.color])));
@@ -1093,11 +1182,12 @@ const member = name => members.value[name], labelColor = name => labels.value[na
 const PRIO = { urgent: 0, high: 1, medium: 2, low: 3 };
 // Plan lifecycle, as the store's PlanStatuses; agents can't set approved.
 const PLAN_COLOR = { draft: 'var(--muted)', awaiting: 'var(--p-high)', approved: 'var(--ok)', implemented: 'var(--ok)', 'implemented-deviations': 'var(--plan-dev)', superseded: 'var(--muted)' };
+const storyById = id => S.B.stories?.find(x => x.id === id);
 const PRIO_COLOR = { urgent: 'var(--p-urgent)', high: 'var(--p-high)', medium: 'var(--p-med)', low: 'var(--p-low)' };
 // One family (Tailwind 500s): equal weight, readable as text on dark and as button fill with white text.
 const ACCENTS = [['Blue', '#3b82f6'], ['Indigo', '#6366f1'], ['Violet', '#8b5cf6'], ['Pink', '#ec4899'], ['Rose', '#f43f5e'],
   ['Orange', '#f97316'], ['Amber', '#f59e0b'], ['Emerald', '#10b981'], ['Teal', '#14b8a6'], ['Sky', '#0ea5e9'], ['Grey', '#71717a']];
-const PERMS = { create: 'Create tasks', edit: 'Edit fields & checklists', move: 'Move between columns', finish: 'Move to the Done column', close: 'Close tasks (won’t do)', comment: 'Comment', delete: 'Delete tasks' };
+const PERMS = { create: 'Create tasks & stories', edit: 'Edit tasks & stories', move: 'Move between columns', finish: 'Move to the Done column', close: 'Close tasks (won’t do)', comment: 'Comment', delete: 'Delete tasks & stories' };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1156,7 +1246,11 @@ function toast(msg) {
 
 // ---------- Server ----------
 async function post(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }).catch(() => null);
+  if (!r) {
+    S.saved = 'Not saved: the server is unreachable'; toast(S.saved);
+    throw Object.assign(new Error(S.saved), { offline: true });
+  }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { toast(j.error || r.statusText); throw new Error(j.error || r.statusText); }
   return j;
@@ -1166,17 +1260,39 @@ async function api(op, body) {
   S.saved = 'Saved · ' + new Date().toLocaleTimeString();
   return j;
 }
+// Save a written text (title, description). While the server is unreachable the newest version waits here and is
+// sent when it is back; the page keeps showing it meanwhile.
+const unsent = new Map();
+async function saveText(op, body) {
+  const url = '/api/p/' + encodeURIComponent(S.proj) + '/' + op, key = [url, body.id, ...Object.keys(body)].join();
+  unsent.delete(key);
+  try { await api(op, body); } catch (e) {
+    if (!e.offline) return;
+    unsent.set(key, [url, body]); toast('The server is unreachable. Your text is sent when it is back; keep this tab open.');
+  }
+}
+async function sendUnsent() {
+  for (const [key, [url, body]] of [...unsent]) { unsent.delete(key); await post(url, body).then(() => S.saved = 'Saved · ' + new Date().toLocaleTimeString(), e => e.offline && unsent.set(key, [url, body])); }
+}
 // Run an op, then reload the board whether it worked or not (a failure already showed a toast).
 const save = (op, body) => api(op, body).catch(() => {}).then(load);
 
-let reqSeq = 0, applied = 0, flashEv = null, routed = false;
-async function load() {
-  const my = ++reqSeq;
-  const r = await fetch('/api/p/' + encodeURIComponent(S.proj) + '/board');
+let flashEv = null, routed = false, loading = null, queued = null;
+// One board request at a time: calls made while one runs share a single follow-up, so a burst of events costs two
+// requests, and every caller gets a board read after its call.
+function load() {
+  if (!loading) return loading = loadNow().finally(() => loading = null);
+  return queued ??= loading.catch(() => {}).then(() => { queued = null; return load(); });
+}
+let ldT; const loadSoon = () => ldT ??= setTimeout(() => { ldT = null; load(); }, 100); // for live events: they come in bursts
+async function loadNow() {
+  const pid = S.proj;
+  const r = await fetch('/api/p/' + encodeURIComponent(pid) + '/board').catch(() => null);
+  if (!r) return; // unreachable: keep showing what we have; reconnecting loads again
   const b = await r.json();
-  if (my < applied) return; // a newer response already landed
-  if (!r.ok) { toast(b.error || 'Project not found'); const other = S.projects.find(p => p.id !== S.proj); return other && switchProject(other.id); }
-  applied = my; S.B = b;
+  if (pid !== S.proj) return; // switched meanwhile: that project's own load follows
+  if (!r.ok) { toast(b.error || 'Project not found'); switchProject(S.projects.find(p => p.id !== pid)?.id); return; }
+  S.B = b;
   afterLoad();
 }
 
@@ -1198,11 +1314,12 @@ async function boot() {
 }
 async function switchProject(pid, fromRoute) {
   if (!pid || !S.projects.some(p => p.id === pid)) return;
-  if (S.openId) closeTask();
+  leaveTask(); doneTyping(); closeSettings(); // these save to the project being left
+  S.openId = S.planId = S.storyId = null;
   S.proj = pid; store.set('kanban:project', pid);
-  S.q = '';
+  S.q = S.who = '';
   await load();
-  if (!fromRoute) setHash(pid);
+  if (!fromRoute) setHash(pid, ...viewHash());
 }
 function toggleProjects(on = !S.projOpen) { S.projOpen = on; store.set('kanban:projects', on ? '1' : null); }
 toggleProjects(store.get('kanban:projects') === '1');
@@ -1219,7 +1336,8 @@ async function renameProject(p, name) {
 async function deleteProject(pid) {
   const p = S.projects.find(x => x.id === pid); if (!p) return;
   if (S.projects.length <= 1) return toast("Can't delete the last project");
-  if (prompt(`Type “${p.name}” to delete this project and all ${p.total} of its tasks`) !== p.name) return;
+  const typed = prompt(`Type “${p.name}” to delete this project and all ${p.total} of its tasks`);
+  if (typed !== p.name) return typed && toast('The name doesn’t match: nothing was deleted');
   if (!await post('/api/projects/remove', { id: pid }).then(() => true, () => false)) return;
   await loadProjects();
   if (pid === S.proj) switchProject(S.projects[0]?.id);
@@ -1263,9 +1381,9 @@ const CommentBubble = {
 const setMd = (el, b) => { if (el._md !== b.value) { el._md = b.value; renderMd(el, b.value); } };
 const vMd = { mounted: setMd, updated: setMd };
 const shared = { install(app) {
-  Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
+  Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, storyById, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
   app.config.compilerOptions.isCustomElement = tag => tag === 'selectedcontent'; // native element of the customizable select
-  app.component('avatar', Avatar).component('icon', Icon).component('comment', CommentBubble).directive('md', vMd);
+  app.component('avatar', Avatar).component('icon', Icon).component('comment', CommentBubble).component('kb-passages', Passages).component('kb-thread', Thread).directive('md', vMd);
 } };
 
 // ---------- Header: project name (click to rename), live status, board filters ----------
@@ -1324,7 +1442,10 @@ const Palette = {
   setup() {
     const q = Vue.ref(''), items = Vue.ref([]), sel = Vue.ref(0), words = Vue.ref([]), inEl = Vue.ref(null), resEl = Vue.ref(null);
     let timer, seq = 0, groupOf = [];
-    async function search() {
+    let last = null; // the newest search: Enter waits for it, so it never picks from an older list
+    const search = () => last = runSearch();
+    async function runSearch() {
+      timer = clearTimeout(timer);
       const text = q.value.trim(), my = ++seq;
       const hits = await fetch('/api/search?q=' + encodeURIComponent(text)).then(r => r.json()).catch(() => []);
       if (my !== seq) return;
@@ -1332,7 +1453,7 @@ const Palette = {
       const projs = words.value.length && words.value.length === text.split(/\s+/).length
         ? S.projects.filter(p => words.value.every(w => (p.name + ' ' + p.id).toLowerCase().includes(w))) : [];
       items.value = [...projs.map(p => ({ project: p })), ...(Array.isArray(hits) ? hits : []).map(h => ({ hit: h }))];
-      groupOf = items.value.map(it => it.project ? 'Projects' : text ? 'Tasks' : 'Recent');
+      groupOf = items.value.map(it => it.project ? 'Projects' : text ? 'Tasks and stories' : 'Recent');
       sel.value = 0;
     }
     const group = i => groupOf[i] !== groupOf[i - 1] ? groupOf[i] : '';
@@ -1344,12 +1465,12 @@ const Palette = {
       closePalette();
       if (it.project) return switchProject(it.project.id);
       if (it.hit.project !== S.proj) await switchProject(it.hit.project);
-      openTask(it.hit.id);
+      if (it.hit.story) openStory(it.hit.id); else openTask(it.hit.id);
     }
     function onKey(e) {
       const n = items.value.length;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) sel.value = (sel.value + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; }
-      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); choose(sel.value); }
+      if (e.key === 'Enter') { e.preventDefault(); if (timer) search(); last.then(() => S.palOpen && choose(sel.value)); }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePalette(); }
     }
     function insert(f) {
@@ -1360,16 +1481,21 @@ const Palette = {
   },
 };
 
+// A hidden tab lets go of its event stream: a browser allows six connections to one server, so more open tabs than
+// that would never load. Showing the tab again reconnects, which reloads the board.
+let es = null;
 function connect() {
-  const es = new EventSource('/api/events');
-  es.onopen = () => { S.online = true; boot(); };
+  es = new EventSource('/api/events');
+  es.onopen = async () => { S.online = true; await sendUnsent(); await boot(); if (document.hidden) disconnect(); };
   es.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.project === S.proj || m.via === 'sync') { flashEv = m; load(); }
+    if (m.project === S.proj || m.via === 'sync') { flashEv = m; loadSoon(); }
     loadProjectsSoon(); // counts / list
   };
   es.onerror = () => S.online = false; // EventSource reconnects by itself
 }
+function disconnect() { es?.close(); es = null; }
+document.addEventListener('visibilitychange', () => { if (document.hidden) disconnect(); else if (!es) connect(); });
 
 // debounced saves keyed by field; flush() forces a pending save now
 const pending = {};
@@ -1389,6 +1515,9 @@ function afterLoad() {
   }
 }
 
+S.sort = store.get('kanban:sort') || S.sort;
+Vue.watch(() => S.sort, v => store.set('kanban:sort', v));
+
 // ---------- Board ----------
 function sorted(list) {
   const k = S.sort;
@@ -1407,6 +1536,9 @@ const TOOLS = [
   ['list_labels()', 'Labels with task counts'], ['create_task(title, …)', 'One task'], ['create_tasks(tasks)', 'Up to 50 tasks'],
   ['update_task(id, fields…)', 'Edit fields'], ['move_task(id, column, before?)', 'Move a task'], ['check_item(id, item, done)', 'Tick one checklist item'],
   ['add_comment(id, text)', 'Markdown comment'], ['delete_task(id)', 'Off by default'],
+  ['set_plan(id, path | body, status?)', 'Attach a plan for you to approve'], ['get_plan(id)', 'A plan and its open comments'], ['list_plans(q?, status?)', 'Find plans'],
+  ['list_stories()', 'Stories with their progress'], ['get_story(id)', 'A story, its tasks and comments'],
+  ['create_story(title, …)', 'One story'], ['update_story(id, fields…)', 'Edit a story'], ['delete_story(id)', 'Off by default; its tasks stay'],
 ];
 const Side = {
   template: '#tpl-side',
@@ -1423,15 +1555,15 @@ const Side = {
       const by = new Map(); // task id → events, newest first; insertion order = most recently active first
       for (const e of S.B.events) { const k = e.taskId || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
       return [...by].map(([k, evs]) => {
-        const task = k && byId(k);
+        const task = k && byId(k), story = k && storyById(k);
         const rows = [];
         for (const e of evs) { // fold runs like "codex updated checklist" ×3
           const last = rows.at(-1);
           if (last && last.who === e.who && last.action === e.action && last.detail === e.detail) last.n++;
           else rows.push({ ...e, n: 1 });
         }
-        return { key: k || '__board', id: k, task, rows, count: evs.length, t: evs[0].t,
-          title: k ? (task ? task.title : (evs.find(e => e.detail && /created|deleted/.test(e.action))?.detail || 'deleted task')) : 'Board' };
+        return { key: k || '__board', id: k, task, story, rows, count: evs.length, t: evs[0].t,
+          title: k ? (task || story ? (task || story).title : (evs.find(e => e.detail && /created|deleted/.test(e.action))?.detail || 'deleted task')) : 'Board' };
       });
     });
     return { TOOLS, tab, mode, collapsed, live, groups, since, setMode, toggle, openable };
@@ -1452,7 +1584,7 @@ const Board = {
     const lists = Vue.computed(() => Object.fromEntries(S.B.columns.map(c => [c.id, sorted(visible.value.filter(t => t.column === c.id))])));
     const totals = Vue.computed(() => { const n = {}; for (const t of S.B.tasks) if (isTop(t) && !archived(t)) n[t.column] = (n[t.column] || 0) + 1; return n; });
     const total = col => totals.value[col] || 0;
-    const overdue = t => t.due && !finished(t) && t.due < new Date().toISOString().slice(0, 10);
+    const overdue = t => t.due && !finished(t) && t.due < new Date().toLocaleDateString('sv');
     function onOver(e, col) { if (!dragId.value) return; e.preventDefault(); overCol.value = col; }
     async function onDrop(e, col) {
       if (!dragId.value) return;
@@ -1460,7 +1592,7 @@ const Board = {
       const id = dragId.value; dragId.value = overCol.value = null;
       const after = [...e.currentTarget.querySelectorAll('.card')].filter(c => c.dataset.id !== id)
         .find(c => e.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2);
-      S.sort = 'order';
+      if (S.sort !== 'order') { S.sort = 'order'; toast('Sort is now manual, so the card stays where you drop it'); }
       await api('move_task', { id, column: col, before: after?.dataset.id || '' }).catch(() => {});
       load();
     }
@@ -1468,8 +1600,8 @@ const Board = {
     async function addQuick(col) {
       const v = quickText.value.trim(); if (!v) return;
       quickText.value = '';
-      await api('create_task', { title: v, column: col }).catch(() => {});
-      await load(); quickEl.value?.focus(); // stay open for the next one
+      const t = await api('create_task', { title: v, column: col }).catch(() => { quickText.value = v; });
+      await load(); if (t && !lists.value[col]?.some(x => x.id === t.id)) toast(`${t.id} added; the current filter hides it`); quickEl.value?.focus(); // stay open for the next one
     }
     return { dragId, overCol, quickCol, quickText, quickEl,
       lists, total, done: doneCount, overdue, onOver, onDrop, openQuick, addQuick };
@@ -1654,37 +1786,61 @@ function htmlPlan(page) {
   return DOMPurify.sanitize((defs ? defs.outerHTML : '') + main.innerHTML, { USE_PROFILES: { html: true, svg: true, svgFilters: true } });
 }
 
-// Plans is the board's second view: #project/plans, #project/plans/KB-12.
-function openPlan(id = S.planId) { closeTask(); closeSettings(); S.view = 'plans'; S.planId = id || null; setHash(S.proj, 'plans', ...(id ? [id] : [])); }
-function showBoard() { closeTask(); closeSettings(); S.view = 'board'; S.planId = null; setHash(S.proj); }
+// The views besides the board, each with the item it has open: #project/plans/KB-12, #project/stories/KB-9.
+const VIEW_SEL = { plans: 'planId', stories: 'storyId' };
+// setView shows view with item id open; the board clears every view's open item.
+function setView(view, id) {
+  doneTyping();
+  S.view = view;
+  if (VIEW_SEL[view]) S[VIEW_SEL[view]] = id || null;
+  else for (const k of Object.values(VIEW_SEL)) S[k] = null;
+}
+function viewHash() { const k = VIEW_SEL[S.view]; return k ? [S.view, ...(S[k] ? [S[k]] : [])] : []; }
+function showView(view, id) { closeTask(); closeSettings(); setView(view, id); setHash(S.proj, ...viewHash()); }
+function openPlan(id = S.planId) { showView('plans', id); }
+function openStory(id = S.storyId) { showView('stories', id); }
+function showBoard() { showView('board'); }
 
 // ---------- Drawer (task details, autosave) ----------
+// Leaving a text box saves it: do so before the item it belongs to is switched away.
+function doneTyping() {
+  const el = document.activeElement; if (el?.closest('#drawer, #storiesView .story-body')) el.blur();
+}
+// Finish what is being typed in the open task, while it is still the open one.
+function leaveTask() {
+  if (!S.openId) return;
+  doneTyping(); flush('title'); flush('desc');
+}
 function openTask(id) {
-  closeSettings(); S.openId = id;
+  leaveTask(); closeSettings(); S.openId = id;
   setHash(S.proj, id);
 }
 function closeTask() {
   if (!S.openId) return;
-  flush('title'); flush('desc'); S.openId = null;
-  if (S.view === 'plans') setHash(S.proj, 'plans', ...(S.planId ? [S.planId] : [])); else setHash(S.proj);
+  leaveTask(); S.openId = null;
+  setHash(S.proj, ...viewHash());
 }
-// URLs: http://host/#project opens a board, #project/KB-12 a task, #project/KB-12/plan its plan; back/forward work.
+// URLs: http://host/#project opens a board, #project/KB-12 a task; back/forward work.
 async function route() {
   const [pid, id, sub] = readHash().split('/');
   if (pid && pid !== S.proj) {
     if (!S.projects.some(p => p.id === pid)) return toast(`Project ${pid} not found`);
     await switchProject(pid, true);
   }
-  if (id === 'plans') { S.openId = null; S.view = 'plans'; S.planId = sub || null; return; }
-  if (!id) { S.view = 'board'; S.planId = null; return closeTask(); }
+  if (id === 'stories' && sub && !storyById(sub)) toast(`Story ${sub} not found`);
+  if (VIEW_SEL[id]) { leaveTask(); S.openId = null; return setView(id, sub); }
+  if (!id) { setView('board'); return closeTask(); }
   if (id === S.openId) return;
-  if (byId(id)) openTask(id); else toast(`Task ${id} not found`);
+  if (byId(id)) openTask(id); else if (storyById(id)) openStory(id); else toast(`Task ${id} not found`);
 }
 window.addEventListener('hashchange', route);
 const grow = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
 
 // Typed-text draft: while a field is focused it shows the draft, so a live reload can't overwrite it.
-const draft = () => Vue.reactive({ draft: null, orig: '', start(v) { this.draft = v; this.orig = v; }, end() { this.draft = null; } });
+// known: the texts this edit started from or saved; anything else on the board is someone else's newer text.
+const draft = () => Vue.reactive({ draft: null, orig: '', known: [], start(v) { this.draft = v; this.orig = v; this.known = [v]; }, end() { this.draft = null; },
+  clash(live) { return !this.known.includes(live); } });
+const keepMine = what => confirm(`${what} was changed by someone else while you were editing.\n\nOK: save yours, replacing theirs.\nCancel: keep theirs and drop yours.`);
 
 // A "rendered" event fires once the text is final (code highlighting replaces code text), for passage highlights.
 function renderHtml(el, html) {
@@ -1708,10 +1864,10 @@ const Drawer = {
   template: '#tpl-drawer',
   setup() {
     const t = Vue.computed(() => byId(S.openId));
-    const title = draft(), desc = draft();
-    const editingDesc = Vue.ref(false), editingPlan = Vue.ref(false), planEl = Vue.ref(null), ckText = Vue.ref(''), cmText = Vue.ref(''), labelText = Vue.ref(''), copied = Vue.ref(false);
+    const title = draft(), desc = draft(), plan = draft(), link = draft();
+    const editingDesc = Vue.ref(false), editingPlan = Vue.ref(false), planEl = Vue.ref(null), ckText = Vue.ref(''), labelText = Vue.ref(''), copied = Vue.ref(false);
     const titleEl = Vue.ref(null), descEl = Vue.ref(null);
-    Vue.watch(() => S.openId, () => { editingDesc.value = editingPlan.value = false; title.end(); desc.end(); ckText.value = cmText.value = labelText.value = subText.value = ''; });
+    Vue.watch(() => S.openId, () => { editingDesc.value = editingPlan.value = false; title.end(); desc.end(); plan.end(); link.end(); ckText.value = labelText.value = subText.value = ''; });
     const done = Vue.computed(() => doneCount(t.value));
     const subs = Vue.computed(() => t.value ? subsOf(t.value.id) : []);
     const parentTask = Vue.computed(() => t.value?.parent ? byId(t.value.parent) : null);
@@ -1720,7 +1876,7 @@ const Drawer = {
     async function addSub(e) {
       const v = subText.value.trim(); if (!v) return;
       subText.value = '';
-      await api('create_task', { title: v, parent: t.value.id }).catch(() => {});
+      await api('create_task', { title: v, parent: t.value.id }).catch(() => { subText.value = v; });
       await load(); e?.target?.focus(); // stay in the box for the next one
     }
     const freeLabels = Vue.computed(() => S.B.labels.map(l => l.name).filter(l => !t.value?.labels.includes(l)));
@@ -1730,13 +1886,14 @@ const Drawer = {
       grow(e.target); title.draft = e.target.value; const id = t.value.id, v = title.draft;
       if (!v.trim()) return;
       t.value.title = v; // shown after blur and on refocus, before the save lands
-      later('title', () => save('update_task', { id, title: v })); // this task, even if another opens first
+      later('title', () => saveText('update_task', { id, title: v }).then(load)); // this task, even if another opens first
     }
     const endTitle = () => { title.end(); flush('title'); };
     function cancelTitle(e) {
       clearTimeout(pending.title?.t); delete pending.title;
-      const v = title.orig; title.end(); t.value.title = e.target.value = v; grow(e.target);
-      api('update_task', { id: t.value.id, title: v }).catch(() => {}); e.target.blur();
+      const v = title.orig, changed = t.value.title !== v; title.end(); t.value.title = e.target.value = v; grow(e.target);
+      if (changed) api('update_task', { id: t.value.id, title: v }).catch(() => {});
+      e.target.blur();
     }
     async function editDesc() {
       desc.start(t.value.description); editingDesc.value = true; await Vue.nextTick();
@@ -1744,11 +1901,22 @@ const Drawer = {
     }
     function onDesc(e) {
       grow(e.target); desc.draft = e.target.value; const id = t.value.id, v = desc.draft;
-      later('desc', () => api('update_task', { id, description: v }).then(load).catch(() => {}), 700);
+      later('desc', () => saveDesc(id, v), 700);
+    }
+    function saveDesc(id, v, finished) {
+      const x = byId(id); if (!x) return;
+      if (desc.clash(x.description)) {
+        if (!finished) return toast('Someone else changed this description: finish editing to choose which to keep');
+        if (!keepMine('This description')) return;
+      }
+      desc.known.push(v); x.description = v; // shown until the reload lands
+      saveText('update_task', { id, description: v }).then(load);
     }
     function finishDesc() {
-      if (t.value && desc.draft != null) t.value.description = desc.draft; // show it until the reload lands
-      flush('desc'); desc.end(); editingDesc.value = false;
+      const v = desc.draft; if (v == null) return; // already finished
+      clearTimeout(pending.desc?.t); delete pending.desc;
+      if (t.value && v !== desc.known.at(-1)) saveDesc(t.value.id, v, true);
+      desc.end(); editingDesc.value = false;
     }
     const onDescClick = e => { if (!e.target.closest('a, input, .mermaid, .svgview, svg')) editDesc(); };
     // Ctrl/⌘+Enter anywhere in the drawer (except the comment box): save and close
@@ -1759,9 +1927,14 @@ const Drawer = {
       if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter') return;
       e.preventDefault(); e.stopPropagation(); flush('title'); flush('desc'); e.target.blur?.(); closeTask();
     }
+    function saveLink() {
+      const v = link.draft?.trim(); link.end();
+      if (v != null && v !== (t.value.link || '')) { t.value.link = v; patch({ link: v }); }
+    }
     const toggleCheck = (i, v) => { const ck = clone(t.value.checklist); ck[i].done = v; patch({ checklist: ck }); };
     const removeCheck = i => patch({ checklist: without(t.value.checklist, i) });
-    async function addCheck() { const v = ckText.value.trim(); if (!v) return; ckText.value = ''; await patch({ checklist: [...t.value.checklist, { text: v, done: false }] }); }
+    async function addCheck() { const v = ckText.value.trim(); if (!v) return; ckText.value = '';
+      await api('update_task', { id: t.value.id, checklist: [...t.value.checklist, { text: v, done: false }] }).catch(() => { ckText.value = v; }); await load(); }
     async function addLabel() {
       const v = labelText.value.trim(); if (!v) return;
       if (!labelColor(v)) { // new label: add it to the board first
@@ -1771,22 +1944,22 @@ const Drawer = {
       labelText.value = '';
       if (!t.value.labels.includes(v)) await patch({ labels: [...t.value.labels, v] });
     }
-    async function sendComment() {
-      const v = cmText.value.trim(); if (!v) return;
-      await api('add_comment', { id: t.value.id, text: v }).then(() => { cmText.value = ''; }).catch(() => {});
-      load();
-    }
     const move = col => save('move_task', { id: t.value.id, column: col });
     const setHuman = v => save('set_human', { id: t.value.id, human: v });
     const setPlan = body => save('set_plan', { id: t.value.id, version: t.value.planVersion, ...body });
+    let planV = 0; // the version being edited: the server refuses the save if a newer one came in meanwhile
     async function editPlan() {
-      editingPlan.value = true; await Vue.nextTick();
+      plan.start(t.value.plan || ''); planV = t.value.planVersion; editingPlan.value = true; await Vue.nextTick();
       const d = planEl.value; if (d) { grow(d); d.focus(); }
     }
-    function finishPlan(e) { // one save per edit: every changed body is a new version
+    async function finishPlan() { // one save per edit: every changed body is a new version
+      const v = plan.draft, x = t.value;
+      if (!editingPlan.value || v == null) return;
       editingPlan.value = false;
-      const v = e.target.value;
-      if (v.trim() !== (t.value.plan || '')) setPlan({ body: v, status: v.trim() ? t.value.planStatus || 'awaiting' : '' });
+      if (!x || v.trim() === plan.orig.trim()) return plan.end();
+      const ok = await api('set_plan', { id: x.id, version: planV, body: v, status: v.trim() ? x.planStatus || 'awaiting' : '' }).then(() => true, () => false);
+      if (ok) plan.end(); else if (S.openId === x.id) editingPlan.value = true; // refused (the toast says why): keep the text
+      load();
     }
     async function copyLink() {
       await navigator.clipboard?.writeText(location.origin + location.pathname + hashOf(S.proj, t.value.id)).catch(() => {});
@@ -1805,9 +1978,9 @@ const Drawer = {
       const id = t.value.id; closeTask();
       await api('delete_task', { id }).catch(() => {}); load();
     }
-    return { t, title, desc, editingDesc, ckText, cmText, labelText, copied, titleEl, descEl, done, freeLabels,
+    return { t, title, desc, plan, link, saveLink, editingDesc, ckText, labelText, copied, titleEl, descEl, done, freeLabels,
       closeTask, patch, onTitle, endTitle, cancelTitle, editDesc, onDesc, finishDesc, onDescClick, onKey,
-      toggleCheck, removeCheck, addCheck, addLabel, sendComment, move, setHuman, copyLink, toggleWide, wide, deleteTask,
+      toggleCheck, removeCheck, addCheck, addLabel, move, setHuman, copyLink, toggleWide, wide, deleteTask,
       subs, parentTask, parentOpts, subText, addSub, editingPlan, planEl, setPlan, editPlan, finishPlan, grow, openPlan };
   },
 };
@@ -1831,7 +2004,11 @@ setAccent(store.get('kanban:accent'));
 
 // ---------- Settings ----------
 function openSettings() { if (S.openId) closeTask(); S.settingsOpen = true; }
-function closeSettings() { if (!S.settingsOpen) return; Object.keys(pending).forEach(flush); S.settingsOpen = false; }
+function closeSettings() {
+  if (!S.settingsOpen) return;
+  const el = document.activeElement; if (el?.closest('#settings')) el.blur(); // the hidden form must not take more keys
+  Object.keys(pending).forEach(flush); S.settingsOpen = false;
+}
 
 const Settings = {
   template: '#tpl-settings',
@@ -1848,7 +2025,7 @@ const Settings = {
     const go = id => { navOn.value = id; mainEl.value?.querySelector('#' + id)?.scrollIntoView({ behavior: 'smooth' }); };
     const counts = Vue.computed(() => { const n = {}; for (const t of S.B.tasks) n[t.column] = (n[t.column] || 0) + 1; return n; });
     const count = id => counts.value[id] || 0;
-    const nextId = Vue.computed(() => `${(f.settings.prefix || 'KB').toUpperCase()}-${Math.max(0, ...S.B.tasks.map(t => +t.id.split('-').pop() || 0)) + 1}`);
+    const nextId = Vue.computed(() => `${(f.settings.prefix || 'KB').toUpperCase()}-${Math.max(0, ...[...S.B.tasks, ...S.B.stories].map(t => +t.id.split('-').pop() || 0)) + 1}`);
     // with AGENT_KANBAN_TOKEN set, agents must send it; the snippets read it from the env, the board never sees it
     const snippets = Vue.computed(() => [
       ['Claude Code (run inside the repo)', `claude mcp add --transport http kanban "${location.origin}/mcp?agent=claude&project=${S.proj}"` + (S.auth ? ' --header "Authorization: Bearer $AGENT_KANBAN_TOKEN"' : '')],
@@ -1967,7 +2144,8 @@ const Settings = {
       if (confirm(`Remove ${i.label} from ${setup.path}?`)) post('/api/config', { [i.key]: '' }).then(showSetup).then(load).catch(() => {});
     }
     const saveCols = () => later('cols', () => save('save_columns', clone(f.columns)));
-    const saveMembers = () => later('members', () => save('save_members', clone(f.members)));
+    // From the live list, with this form's edits on top: an agent that joined meanwhile isn't in the form yet.
+    const saveMembers = () => later('members', () => save('save_members', S.B.members.map(m => clone(f.members.find(x => x.name === m.name) || m))));
     const saveLabels = () => later('labels', () => save('save_labels', clone(f.labels)));
     const setHeader = () => S.B.settings.board = f.settings.board;
     const act = async fn => { try { await fn(); } catch { /* toast already shown */ } await load(); sync(); };
@@ -1978,10 +2156,13 @@ const Settings = {
       await act(() => api('save_columns', [...clone(f.columns), { id: 'c' + Date.now().toString(36), name: 'New column', color: '#7f848e', role: '' }]));
       await Vue.nextTick(); mainEl.value?.querySelector('#s-columns .row-i:last-child .grow')?.select();
     }
+    const ren = draft(); ren.of = ''; // the label being renamed
+    const storiesWith = l => S.B.stories.filter(x => x.labels.includes(l.name)).length;
+    const labelUse = l => { const n = storiesWith(l); return `${l.tasks} task${l.tasks === 1 ? '' : 's'}` + (n ? `, ${n} stor${n === 1 ? 'y' : 'ies'}` : ''); };
     const renameLabel = (from, to) => { to = to.trim(); return to && to !== from ? act(() => api('rename_label', { from, to })) : null; };
     function delLabel(i) {
       const l = f.labels[i];
-      if (l.tasks && !confirm(`Remove “${l.name}” from ${l.tasks} task(s)?`)) return;
+      if ((l.tasks || storiesWith(l)) && !confirm(`Remove “${l.name}” from ${labelUse(l)}?`)) return;
       act(() => api('save_labels', without(clone(f.labels), i)));
     }
     async function addLabel() {
@@ -1991,28 +2172,28 @@ const Settings = {
     }
     function delMember(i) {
       if (!confirm(`Remove ${f.members[i].name}? Their tasks become unassigned.`)) return;
-      act(() => api('save_members', without(clone(f.members), i)));
+      act(() => api('save_members', S.B.members.filter(m => m.name !== f.members[i].name)));
     }
     async function addMember() {
       const name = newMember.value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 32);
       if (!name || member(name)) return toast(name ? `${name} already exists` : 'Invalid name');
-      newMember.value = ''; await act(() => api('save_members', [...clone(f.members), { name, color: randColor(), agent: false }]));
+      newMember.value = ''; await act(() => api('save_members', [...S.B.members, { name, color: randColor(), agent: false }]));
     }
     async function copy(code, i) { await navigator.clipboard?.writeText(code).catch(() => {}); copied.value = i; setTimeout(() => copied.value = -1, 1500); }
     async function importFile(e) {
       const file = e.target.files[0]; e.target.value = ''; if (!file) return;
       try {
         const data = JSON.parse(await file.text());
-        if (!confirm(`Replace the whole board with ${data.tasks?.length ?? 0} imported tasks?`)) return;
+        if (!confirm(`Replace this whole board?\n\nNow: ${S.B.tasks.length} tasks, ${S.B.stories.length} stories.\nIn the file: ${data.tasks?.length ?? 0} tasks, ${data.stories?.length ?? 0} stories.\n\nThis cannot be undone. Use Export JSON first to keep a copy.`)) return;
         await act(() => api('import', data));
       } catch (err) { toast('Import failed: ' + err.message); }
     }
     function deleteAll() { if (confirm(`Delete all ${S.B.tasks.length} tasks? This cannot be undone.`)) act(() => api('delete_all_tasks')); }
     return { f, NAV, navOn, mainEl, copied, newLabel, newMember, theme, accent, nextId, snippets, setup, saveSync, testSync, saveStore, clearSetup, syncDirty, storeDirty,
-      KINDS, KIND_KEYS, SUPABASE_KEYS, URL_LABEL, syncEnv, setupItems, hold, backendEnv, backendDirty, showSupabase,
+      KINDS, KIND_KEYS, SUPABASE_KEYS, URL_LABEL, syncEnv, setupItems, hold, backendEnv, showSupabase,
       ARCHIVE: [[0, 'Never'], [7, 'After 7 days'], [14, 'After 14 days'], [30, 'After 30 days']],
       THEMES: [['system', '◐ System'], ['light', '☀ Light'], ['dark', '☾ Dark']], ACCENTS, PERMS, GLYPH,
-      iconOf, count, go, closeSettings, setTheme, setAccent, deleteProject, setHeader,
+      iconOf, ren, labelUse, count, go, closeSettings, setTheme, setAccent, deleteProject, setHeader,
       saveSettings, saveCols, saveMembers, saveLabels, moveCol, delCol, setRole, addCol, renameLabel, delLabel, addLabel,
       delMember, addMember, copy, importFile, deleteAll };
   },
@@ -2094,6 +2275,185 @@ function unmarkPassages(root) {
   root.querySelectorAll('mark.pc').forEach(m => { const p = m.parentNode; m.replaceWith(...m.childNodes); p.normalize(); });
 }
 
+// <kb-passages :item :art what version>: comments on passages of an item's text (art: the element showing it), a
+// task's plan or a story's description. Select text to comment, click a highlight for its thread; the section lists
+// them, open ones in reading order. version is the plan's (0: the text has no versions). Its slot ends the section.
+const Passages = {
+  template: '#tpl-passages',
+  props: { item: Object, art: null, what: String, version: { type: Number, default: 0 } },
+  setup(props) {
+    const pcs = Vue.computed(() => (props.item?.comments || []).filter(c => c.quote && !c.replyTo));
+    const openPcs = Vue.computed(() => pcs.value.filter(c => !c.resolved));
+    const resolvedPcs = Vue.computed(() => pcs.value.filter(c => c.resolved));
+    const repliesOf = id => (props.item?.comments || []).filter(c => c.replyTo === id);
+    const placed = Vue.ref([]), showResolved = Vue.ref(false); // placed: open comments found in the plan, in reading order
+    // The Comments section: open ones in reading order, then outdated ones, then (on request) resolved ones.
+    const sectionPcs = Vue.computed(() => [
+      ...placed.value.map(id => openPcs.value.find(c => c.id === id)).filter(Boolean),
+      ...openPcs.value.filter(c => !placed.value.includes(c.id)),
+      ...(showResolved.value ? resolvedPcs.value : [])]);
+    const isOut = c => !c.resolved && !placed.value.includes(c.id); // its passage is no longer in the text
+    function applyMarks() {
+      const el = props.art;
+      if (!el) return;
+      unmarkPassages(el);
+      for (const c of pcs.value) if (!c.resolved || showResolved.value) markPassage(el, c, 'pc' + (c.resolved ? ' done' : ''));
+      const open = new Set(openPcs.value.map(c => c.id));
+      placed.value = [...new Set([...el.querySelectorAll('mark.pc')].map(m => +m.dataset.c))].filter(id => open.has(id));
+    }
+    Vue.watch(() => pcs.value.map(c => c.id + (c.resolved ? 'r' : '')).join() + showResolved.value, () => Vue.nextTick(applyMarks));
+
+    const sel = Vue.ref(null), pop = Vue.ref(null), popDraft = Vue.ref(''), popText = Vue.ref(null);
+    const popC = Vue.computed(() => pop.value?.mode === 'thread' ? pcs.value.find(c => c.id === pop.value.id) : null);
+    const place = (x, y) => ({ x: Math.max(16, Math.min(x, innerWidth - 396)), y: Math.max(16, Math.min(y, innerHeight - 260)) });
+    function onSelect() {
+      setTimeout(() => { // after the browser settles the selection
+        const s = getSelection(), el = props.art;
+        if (!s || s.isCollapsed || !s.rangeCount || !el || !el.contains(s.anchorNode) || !el.contains(s.focusNode)) return (sel.value = null);
+        const range = s.getRangeAt(0), anchor = passageAnchor(el, range);
+        if (!anchor) return (sel.value = null);
+        const b = range.getBoundingClientRect();
+        sel.value = { x: Math.max(60, Math.min(b.left + b.width / 2, innerWidth - 60)), y: Math.max(48, b.top), bottom: b.bottom, anchor };
+      });
+    }
+    async function openPop(p) { pop.value = p; popDraft.value = ''; await Vue.nextTick(); popText.value?.focus(); }
+    function startNew() {
+      const s = sel.value;
+      if (!s) return;
+      if (s.anchor.tooLong) return toast('Select less: a passage comment quotes at most 500 characters');
+      sel.value = null;
+      openPop({ mode: 'new', anchor: s.anchor, ...place(s.x - 190, s.bottom + 10) });
+    }
+    function openThread(id, rect) { openPop({ mode: 'thread', id, ...place(rect.left, rect.bottom + 8) }); }
+    function onMarkClick(e) {
+      const m = e.target.closest('mark.pc');
+      if (m && getSelection().isCollapsed) openThread(+m.dataset.c, m.getBoundingClientRect());
+    }
+    // From the Comments section to the passage: scroll it into view and flash it.
+    function jumpTo(c) {
+      const all = props.art?.querySelectorAll(`mark.pc[data-c="${c.id}"]`);
+      if (!all?.length) return;
+      all[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      all.forEach(x => { x.classList.remove('flash'); void x.offsetWidth; x.classList.add('flash'); });
+    }
+    const replyFor = Vue.ref(null), replyDraft = Vue.ref(''), replyText = Vue.ref([]); // replyText: v-for ref, the one open box
+    const startReply = c => { replyFor.value = c.id; replyDraft.value = ''; Vue.nextTick(() => replyText.value[0]?.focus()); };
+    // Post a comment; once it lands run done() and reload (a failure already showed a toast).
+    const postPc = (body, done) => api('add_comment', { id: props.item.id, ...body }).then(() => { done(); load(); }, () => {});
+    function sendInline(c) { const text = replyDraft.value.trim(); if (text) postPc({ text, reply_to: c.id }, () => replyFor.value = null); }
+    function sendNew() {
+      const text = popDraft.value.trim(), p = pop.value;
+      if (text && p) postPc({ text, anchor: p.anchor }, () => { pop.value = null; getSelection().removeAllRanges(); });
+    }
+    function sendReply() {
+      const text = popDraft.value.trim(), c = popC.value;
+      if (text && c) postPc({ text, reply_to: c.id }, () => popDraft.value = '');
+    }
+    async function resolve(c) {
+      try { await api('resolve_comment', { task: props.item.id, id: c.id, resolved: !c.resolved }); } catch { return; }
+      pop.value = null; load();
+    }
+    // Clicking elsewhere closes the popover, unless a comment is being written; scrolling the text (the view calls hideSel) hides the Comment button.
+    const outside = e => { if (pop.value && !popDraft.value.trim() && !e.target.closest('.pc-pop, mark.pc, .pc-add')) pop.value = null; };
+    const hideSel = () => { sel.value = null; };
+    Vue.watch(() => props.item?.id, () => { pop.value = null; sel.value = null; });
+    // The text is the view's element: listen on it while it is the one shown (a re-render or an edit swaps it).
+    const on = { mouseup: onSelect, keyup: onSelect, click: onMarkClick, rendered: applyMarks };
+    const listen = (el, add) => el && Object.entries(on).forEach(([k, f]) => add ? el.addEventListener(k, f) : el.removeEventListener(k, f));
+    Vue.watch(() => props.art, (el, old) => { listen(old, false); listen(el, true); Vue.nextTick(applyMarks); }, { immediate: true });
+    Vue.onMounted(() => document.addEventListener('mousedown', outside));
+    Vue.onUnmounted(() => { document.removeEventListener('mousedown', outside); listen(props.art, false); });
+    const openCount = Vue.computed(() => openPcs.value.length);
+    return { pcs, openPcs, resolvedPcs, sectionPcs, isOut, repliesOf, showResolved, sel, pop, popC, popDraft, popText, openCount, hideSel,
+      startNew, jumpTo, replyFor, replyDraft, startReply, sendInline, sendNew, sendReply, resolve, replyText };
+  },
+};
+
+// <kb-thread :item plain>: an item's comments and a box to add one. plain leaves out passage threads (their
+// comment and replies), which a <kb-passages> beside it shows.
+const unsentComments = Vue.reactive({}); // project/item → the comment being written, kept while other items are open
+const Thread = {
+  template: '#tpl-thread',
+  props: { item: Object, plain: Boolean },
+  setup(props) {
+    const key = () => S.proj + '/' + props.item?.id;
+    const text = Vue.computed({ get: () => unsentComments[key()] || '', set: v => { unsentComments[key()] = v; } });
+    const list = Vue.computed(() => {
+      const cs = props.item.comments;
+      if (!props.plain) return cs;
+      const passage = new Set(cs.filter(c => c.quote && !c.replyTo).map(c => c.id));
+      return cs.filter(c => !passage.has(c.id) && !passage.has(c.replyTo));
+    });
+    async function send() {
+      const v = text.value.trim(); if (!v) return;
+      const k = key();
+      await api('add_comment', { id: props.item.id, text: v }).then(() => { delete unsentComments[k]; }).catch(() => {});
+      load();
+    }
+    return { text, list, send };
+  },
+};
+
+const Stories = {
+  template: '#tpl-stories',
+  setup() {
+    const all = Vue.computed(() => {
+      const q = S.q.trim().toLowerCase();
+      return (S.B.stories || []).filter(x => !q || (x.id + ' ' + x.title + ' ' + x.status).toLowerCase().includes(q));
+    });
+    const cur = Vue.computed(() => storyById(S.storyId) || all.value[0] || null);
+    // A story's tasks: top-level ones in board order, each followed by its sub-tasks.
+    const tasksOf = x => S.B.tasks.filter(t => t.story === x.id && isTop(t)).flatMap(t => [t, ...subsOf(t.id).filter(k => k.story === x.id)]);
+    // Progress is counted by the server (StoryRollup), so the board and the agents' list_stories agree.
+    const roll = x => x.progress;
+    const freeLabels = Vue.computed(() => cur.value ? S.B.labels.map(l => l.name).filter(l => !cur.value.labels.includes(l)) : []);
+    const newTitle = Vue.ref(''), title = draft(), desc = draft();
+    // The description shows rendered (descEl: passage comments select in it) until Edit swaps in a box (descBox).
+    const editingDesc = Vue.ref(false), descEl = Vue.ref(null), descBox = Vue.ref(null), pc = Vue.ref(null);
+    Vue.watch(() => cur.value?.id, () => { title.end(); desc.end(); taskText.value = ''; editingDesc.value = false; });
+    async function editDesc() {
+      desc.start(cur.value.description); editingDesc.value = true; await Vue.nextTick();
+      const d = descBox.value; if (d) { grow(d); d.focus(); }
+    }
+    async function add() {
+      const v = newTitle.value.trim();
+      if (!v) return;
+      newTitle.value = '';
+      const st = await api('create_story', { title: v }).catch(() => { newTitle.value = v; });
+      await load();
+      if (st) openStory(st.id);
+    }
+    const update = fields => save('update_story', { id: cur.value.id, ...fields });
+    function saveTitle() {
+      const v = title.draft?.trim(), x = cur.value; title.end();
+      if (v && x && v !== x.title) { x.title = v; saveText('update_story', { id: x.id, title: v }).then(load); }
+    }
+    function saveDesc() {
+      const v = desc.draft, x = cur.value; if (v == null) return; // already saved
+      if (x && v !== desc.orig && (!desc.clash(x.description) || keepMine('This description'))) {
+        x.description = v; saveText('update_story', { id: x.id, description: v }).then(load);
+      }
+      desc.end(); editingDesc.value = false;
+    }
+    const taskText = Vue.ref('');
+    async function addTask(e) {
+      const v = taskText.value.trim(); if (!v) return;
+      taskText.value = '';
+      await api('create_task', { title: v, story: cur.value.id }).catch(() => { taskText.value = v; });
+      await load(); e.target.focus(); // stay in the box for the next one
+    }
+    async function remove() {
+      const x = cur.value, n = tasksOf(x).length;
+      if (!confirm(`Delete story ${x.id} “${x.title}” and its comments?` + (n ? ` Its ${n} task(s) stay on the board, with their plans, and leave the story.` : '') + '\n\nThis cannot be undone.')) return;
+      const ok = await api('delete_story', { id: x.id }).then(() => true, () => false);
+      await load();
+      if (ok) { S.storyId = null; setHash(S.proj, 'stories'); } // refused (the toast says why): stay on it, now up to date
+    }
+    return { all, cur, tasksOf, roll, freeLabels, newTitle, title, desc, add, update, saveTitle, saveDesc, remove, grow,
+      editingDesc, descEl, descBox, pc, editDesc, taskText, addTask };
+  },
+};
+
 const Plans = {
   template: '#tpl-plans',
   setup() {
@@ -2135,16 +2495,16 @@ const Plans = {
     let restoreTo = null;
     function restore() {
       if (!bodyEl.value?.offsetParent) return; // still hidden (v-show): retried when the view opens
-      const h = restoreTo === 'comments' ? secEl.value : restoreTo && heads().find(h => slug(h.textContent) === restoreTo);
+      const h = restoreTo === 'comments' ? secEl() : restoreTo && heads().find(h => slug(h.textContent) === restoreTo);
       restoreTo = null; h?.scrollIntoView({ block: 'start' });
     }
     Vue.watch(() => S.view, v => v === 'plans' && Vue.nextTick(restore));
     function spy() { // scrolling the plan also hides the Comment button
-      sel.value = null;
+      pc.value?.hideSel();
       const top = bodyEl.value?.getBoundingClientRect().top ?? 0;
       let at = 0;
       heads().forEach((h, i) => { if (h.getBoundingClientRect().top - top < 80) at = i; });
-      if (secEl.value && secEl.value.getBoundingClientRect().top - top < 80) at = toc.value.length; // the Comments section
+      if (secEl()?.getBoundingClientRect().top - top < 80) at = toc.value.length; // the Comments section
       active.value = at;
       // keep the section in the URL, so a reload lands back on it
       if (restoreTo || !cur.value) return;
@@ -2168,104 +2528,29 @@ const Plans = {
       S.planId = null; setHash(S.proj, 'plans');
     }
 
-    // Passage comments: highlights in the plan, a thread popover, and a list in the right rail.
-    const pcs = Vue.computed(() => (cur.value?.comments || []).filter(c => c.quote && !c.replyTo));
-    const openPcs = Vue.computed(() => pcs.value.filter(c => !c.resolved));
-    const resolvedPcs = Vue.computed(() => pcs.value.filter(c => c.resolved));
-    const repliesOf = id => (cur.value?.comments || []).filter(c => c.replyTo === id);
-    const placed = Vue.ref([]), showResolved = Vue.ref(false); // placed: open comments found in the plan, in reading order
-    // The Comments section: open ones in reading order, then outdated ones, then (on request) resolved ones.
-    const sectionPcs = Vue.computed(() => [
-      ...placed.value.map(id => openPcs.value.find(c => c.id === id)).filter(Boolean),
-      ...openPcs.value.filter(c => !placed.value.includes(c.id)),
-      ...(showResolved.value ? resolvedPcs.value : [])]);
-    const isOut = c => !c.resolved && !placed.value.includes(c.id); // its passage is no longer in the plan
-    function applyMarks() {
-      const el = artEl.value;
-      if (!el) return;
-      restore();
-      unmarkPassages(el);
-      for (const c of pcs.value) if (!c.resolved || showResolved.value) markPassage(el, c, 'pc' + (c.resolved ? ' done' : ''));
-      const open = new Set(openPcs.value.map(c => c.id));
-      placed.value = [...new Set([...el.querySelectorAll('mark.pc')].map(m => +m.dataset.c))].filter(id => open.has(id));
-    }
-    Vue.watch(() => pcs.value.map(c => c.id + (c.resolved ? 'r' : '')).join() + showResolved.value, () => Vue.nextTick(applyMarks));
-
-    const sel = Vue.ref(null), pop = Vue.ref(null), popDraft = Vue.ref(''), popText = Vue.ref(null);
-    const popC = Vue.computed(() => pop.value?.mode === 'thread' ? pcs.value.find(c => c.id === pop.value.id) : null);
-    const place = (x, y) => ({ x: Math.max(16, Math.min(x, innerWidth - 396)), y: Math.max(16, Math.min(y, innerHeight - 260)) });
-    function onSelect() {
-      setTimeout(() => { // after the browser settles the selection
-        const s = getSelection(), el = artEl.value;
-        if (!s || s.isCollapsed || !s.rangeCount || !el || !el.contains(s.anchorNode) || !el.contains(s.focusNode)) return (sel.value = null);
-        const range = s.getRangeAt(0), anchor = passageAnchor(el, range);
-        if (!anchor) return (sel.value = null);
-        const b = range.getBoundingClientRect();
-        sel.value = { x: Math.max(60, Math.min(b.left + b.width / 2, innerWidth - 60)), y: Math.max(48, b.top), bottom: b.bottom, anchor };
-      });
-    }
-    async function openPop(p) { pop.value = p; popDraft.value = ''; await Vue.nextTick(); popText.value?.focus(); }
-    function startNew() {
-      const s = sel.value;
-      if (!s) return;
-      if (s.anchor.tooLong) return toast('Select less: a passage comment quotes at most 500 characters');
-      sel.value = null;
-      openPop({ mode: 'new', anchor: s.anchor, ...place(s.x - 190, s.bottom + 10) });
-    }
-    function openThread(id, rect) { openPop({ mode: 'thread', id, ...place(rect.left, rect.bottom + 8) }); }
-    function onMarkClick(e) {
-      const m = e.target.closest('mark.pc');
-      if (m && getSelection().isCollapsed) openThread(+m.dataset.c, m.getBoundingClientRect());
-    }
-    // From the Comments section to the passage: scroll it into view and flash it.
-    function jumpTo(c) {
-      const all = artEl.value?.querySelectorAll(`mark.pc[data-c="${c.id}"]`);
-      if (!all?.length) return;
-      all[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
-      all.forEach(x => { x.classList.remove('flash'); void x.offsetWidth; x.classList.add('flash'); });
-    }
-    const secEl = Vue.ref(null);
-    const jumpComments = () => secEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    const replyFor = Vue.ref(null), replyDraft = Vue.ref(''), replyText = Vue.ref([]); // replyText: v-for ref, the one open box
-    const startReply = c => { replyFor.value = c.id; replyDraft.value = ''; Vue.nextTick(() => replyText.value[0]?.focus()); };
-    // Post a plan comment; once it lands run done() and reload (a failure already showed a toast).
-    const postPc = (body, done) => api('add_comment', { id: cur.value.id, ...body }).then(() => { done(); load(); }, () => {});
-    function sendInline(c) { const text = replyDraft.value.trim(); if (text) postPc({ text, reply_to: c.id }, () => replyFor.value = null); }
-    function sendNew() {
-      const text = popDraft.value.trim(), p = pop.value;
-      if (text && p) postPc({ text, anchor: p.anchor }, () => { pop.value = null; getSelection().removeAllRanges(); });
-    }
-    function sendReply() {
-      const text = popDraft.value.trim(), c = popC.value;
-      if (text && c) postPc({ text, reply_to: c.id }, () => popDraft.value = '');
-    }
-    async function resolve(c) {
-      try { await api('resolve_comment', { task: cur.value.id, id: c.id, resolved: !c.resolved }); } catch { return; }
-      pop.value = null; load();
-    }
-    // Clicking elsewhere closes the popover; scrolling the plan hides the Comment button.
-    const outside = e => {
-      if (pop.value && !e.target.closest('.pc-pop, mark.pc, .pc-add')) pop.value = null;
-      if (delEl.value?.open && !e.target.closest('.plan-del')) delEl.value.open = false;
-    };
+    // Passage comments live in <kb-passages>; the view asks it for its section (TOC, scroll spy) and open count.
+    const pc = Vue.ref(null), secEl = () => pc.value?.$el;
+    const outside = e => { if (delEl.value?.open && !e.target.closest('.plan-del')) delEl.value.open = false; };
     Vue.onMounted(() => document.addEventListener('mousedown', outside));
     Vue.onUnmounted(() => document.removeEventListener('mousedown', outside));
-    Vue.watch(() => cur.value?.id, () => { pop.value = null; sel.value = null; });
     // Per-card dropdown: the plan task's sub-tasks and checklist.
     const openWork = Vue.reactive(new Set());
     const toggleWork = id => openWork.has(id) ? openWork.delete(id) : openWork.add(id);
     const hasWork = x => subsOf(x.id).length + x.checklist.length > 0;
+    const jumpComments = () => secEl()?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     return { delEl, removePlan, deleteWithPlan, openWork, toggleWork, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy, setPlan, openTask,
-      pcs, openPcs, resolvedPcs, sectionPcs, isOut, repliesOf, showResolved, sel, pop, popC, popDraft, popText,
-      onSelect, startNew, onMarkClick, jumpTo, secEl, jumpComments, replyFor, replyDraft, startReply, sendInline, sendNew, sendReply, resolve, applyMarks, planAt, replyText };
+      pc, jumpComments, restore, planAt };
   },
 };
 
 
 // ---------- Controls ----------
 document.addEventListener('click', e => {
-  const f = e.target.closest('[data-open]'); if (f) return openTask(f.dataset.open); // before .card: sub-task rows sit inside cards
-  const pl = e.target.closest('[data-plan]'); if (pl) return openPlan(pl.dataset.plan); // plan cards in the Plans view
+  // The innermost link wins: sub-task rows and story tags sit inside cards, plan badges inside story task rows.
+  const f = e.target.closest('[data-open], [data-plan], [data-story]');
+  if (f?.dataset.open) return openTask(f.dataset.open);
+  if (f?.dataset.plan) return openPlan(f.dataset.plan); // plan cards in the Plans view
+  if (f?.dataset.story) return openStory(f.dataset.story); // story cards and tags
   const c = e.target.closest('.card'); if (c) return openTask(c.dataset.id);
 });
 async function newTask() {
@@ -2282,18 +2567,18 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && S.openId) return closeTask();
   if (e.key === 'Escape') return closeSettings();
   if (e.target.closest('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === 'Enter' && e.target.matches('.card')) openTask(e.target.dataset.id);
+  if (e.key === 'Enter' && e.target.matches('.card')) e.target.dataset.story ? openStory(e.target.dataset.story) : e.target.dataset.plan ? openPlan(e.target.dataset.plan) : openTask(e.target.dataset.id);
   if (e.key === '/') { e.preventDefault(); openPalette(); }
   if (e.key === 'f') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
   if (e.key === 'p') { e.preventDefault(); toggleProjects(); }
-  if (e.key === 'n') { e.preventDefault(); newTask(); }
+  if (e.key === 'n' && !S.settingsOpen) { e.preventDefault(); newTask(); }
   if (e.key === ',') { e.preventDefault(); openSettings(); }
 });
 
 Vue.createApp({
-  components: { KbHeader: Header, KbProjects: Projects, KbPalette: Palette, KbSide: Side, KbBoard: Board, KbDrawer: Drawer, KbSettings: Settings, KbPlans: Plans },
+  components: { KbHeader: Header, KbProjects: Projects, KbPalette: Palette, KbSide: Side, KbBoard: Board, KbDrawer: Drawer, KbSettings: Settings, KbPlans: Plans, KbStories: Stories },
   setup: () => ({ awaiting: Vue.computed(() => S.B.tasks.some(t => t.planStatus === 'awaiting')),
-    openPalette, closePalette, toggleProjects, setPanel, newTask, openPlan, showBoard, openSettings, closeTask, closeSettings }),
+    openPalette, closePalette, toggleProjects, setPanel, newTask, openPlan, openStory, showBoard, openSettings, closeTask, closeSettings }),
 }).use(shared).mount('#app');
 // Drag the left edge of any drawer to resize; width remembered per browser, double-click resets.
 document.querySelectorAll('.drawer').forEach(d => {
