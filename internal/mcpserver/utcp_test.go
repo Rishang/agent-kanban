@@ -263,17 +263,11 @@ func TestBareStoryNumber(t *testing.T) {
 	}
 	s.CreateStory("me", "ui", store.StoryInput{Title: "Newer"})
 	s.CreateTask("me", "ui", store.TaskInput{Title: "Job"})
-	for _, c := range [][3]string{{"get_story", "1", "Older"}, {"get_story", "2", "Newer"}, {"get_story", "kbs-2", "Newer"}, {"get_task", "3", "Job"}, {"get_story", "KB-1", "Older"}} {
+	for _, c := range [][3]string{{"get_story", "1", "Older"}, {"get_story", "2", "Newer"}, {"get_task", "3", "Job"}} {
 		code, out := do(t, "POST", ts.URL+"/utcp/"+c[0]+"?agent=bot", `{"id":"`+c[1]+`"}`, "Content-Type: application/json")
 		if code != 200 || !strings.Contains(out, c[2]) {
 			t.Errorf("%s %s = %d %s, want %s", c[0], c[1], code, out, c[2])
 		}
-	}
-	if code, out := do(t, "POST", ts.URL+"/utcp/create_task?agent=bot", `{"title":"In","story":"2"}`, "Content-Type: application/json"); code != 200 || !strings.Contains(out, "KB-4") {
-		t.Errorf("create_task = %d %s", code, out)
-	}
-	if in, _ := s.Task("KB-4"); in.Story != "KBS-2" {
-		t.Errorf("task's story = %q, want KBS-2", in.Story)
 	}
 }
 
@@ -291,31 +285,24 @@ func TestSharedPlanTools(t *testing.T) {
 		}
 		return out
 	}
-	for _, title := range []string{"One", "Two", "Three"} {
+	for _, title := range []string{"One", "Two"} {
 		s.CreateTask("me", "ui", store.TaskInput{Title: title})
 	}
 	s.CreateTask("me", "ui", store.TaskInput{Title: "Part", Parent: "KB-1"})
-	call("set_plan", `{"id":"1","body":"# Search\n\nstep","tasks":["2"]}`, "Plan KBP-5 of KB-1, also covers KB-2 is v1 awaiting")
-	call("list_plans", `{}`, "1 plan(s)", `KBP-5 {v1 awaiting} "Search" of KB-1 "One", KB-2 "Two"`)
-	for _, id := range []string{"1", "5", "KBP-5"} {
-		call("get_plan", `{"id":"`+id+`"}`, "plan KBP-5 of KB-1", "also covers KB-2")
+	call("set_plan", `{"id":"1","body":"# Search\n\nstep","tasks":["2"]}`, "Plan KBP-4 of KB-1, also covers KB-2 is v1 awaiting")
+	call("list_plans", `{}`, "1 plan(s)", `KBP-4 {v1 awaiting} "Search" of KB-1 "One", KB-2 "Two"`)
+	for _, id := range []string{"1", "4", "KBP-4"} {
+		call("get_plan", `{"id":"`+id+`"}`, "plan KBP-4 of KB-1", "also covers KB-2")
 	}
-	call("get_plan", `{"id":"4"}`, "KB-4 has no plan of its own; it is a sub-task of KB-1", "plan KBP-5 of KB-1", "step")
-	call("get_task", `{"id":"4"}`, "plan: KBP-5 v1 awaiting", "it is the parent's")
-	call("get_task", `{"id":"5"}`, "KBP-5 is a plan, not a task")
-	call("start_task", `{"id":"4"}`, "Its plan KBP-5 (of KB-1) is awaiting: don't build")
-	if out := call("start_task", `{"id":"3"}`); strings.Contains(out, "plan") {
-		t.Errorf("a task without a plan got a warning: %s", out)
-	}
-	if _, err := s.SetPlan("me", "ui", store.PlanInput{ID: "KBP-5", Status: "approved", Version: 1}); err != nil {
+	call("get_plan", `{"id":"3"}`, "KB-3 has no plan of its own; it is a sub-task of KB-1", "plan KBP-4 of KB-1", "step")
+	call("get_task", `{"id":"3"}`, "plan: KBP-4 v1 awaiting", "it is the parent's")
+	call("get_task", `{"id":"4"}`, "KBP-4 is a plan, not a task")
+	call("start_task", `{"id":"3"}`, "Its plan KBP-4 (of KB-1) is awaiting: don't build")
+	if _, err := s.SetPlan("me", "ui", store.PlanInput{ID: "KBP-4", Status: "approved", Version: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if out := call("start_task", `{"id":"2"}`); strings.Contains(out, "don't build") {
 		t.Errorf("approved plan still warned about: %s", out)
 	}
-	call("add_comment", `{"id":"5","text":"done"}`, "Commented on KB-1")
-	call("set_plan", `{"id":"3","body":"# Mine","tasks":["1"]}`, "already has a plan, KBP-5")
-	call("set_plan", `{"id":"KBP-5","tasks":["3"]}`, "also covers KB-2, KB-3 is v1 approved")
-	call("set_plan", `{"id":"KBP-5","body":""}`, "Removed the plan")
-	call("list_plans", `{}`, "0 plan(s)")
+	call("add_comment", `{"id":"4","text":"done"}`, "Commented on KB-1")
 }

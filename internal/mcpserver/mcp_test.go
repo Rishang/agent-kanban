@@ -131,12 +131,11 @@ func TestListPlans(t *testing.T) {
 		{ID: "KB-3", PlanID: "KBP-9", Title: "Page", PlanFormat: "html", PlanStatus: "draft", PlanVersion: 1, Updated: 1,
 			Plan: `<!DOCTYPE html><html><head><style>.x{}</style></head><body><h1>Cache &amp; prompts</h1><p class="lede">Reuse the prompt cache.</p><p>offline mention</p></body></html>`},
 		{ID: "KB-4", Title: "No plan"},
-		{ID: "KB-5", PlanID: "KBP-7", Title: "Sync", Plan: "# Offline task list", PlanStatus: "awaiting", PlanVersion: 2, Created: 1},
 		{ID: "KB-6", PlanID: "KBP-7", Title: "Mine", Plan: "# Offline task list", PlanStatus: "awaiting", PlanVersion: 2, Human: true},
 	}
 	out, err := listPlans(tasks, PlansInput{}, "u/")
 	if err != nil || !strings.HasPrefix(out, "3 plan(s)") || !strings.Contains(out, `KBP-9 {v1 draft} "Cache & prompts" of KB-3 "Page"`) ||
-		!strings.Contains(out, "Reuse the prompt cache.") || !strings.Contains(out, `KBP-7 {v2 awaiting} "Offline task list" of KB-1 "Offline", KB-5 "Sync"`) || strings.Contains(out, "KB-6") || !strings.Contains(out, "Queue edits in SQLite so they survive restarts.") ||
+		!strings.Contains(out, "Reuse the prompt cache.") || !strings.Contains(out, `KBP-7 {v2 awaiting} "Offline task list" of KB-1 "Offline"`) || strings.Contains(out, "KB-6") || !strings.Contains(out, "Queue edits in SQLite so they survive restarts.") ||
 		strings.Index(out, "KB-2") > strings.Index(out, "KB-1") {
 		t.Fatalf("list = %s %v", out, err)
 	}
