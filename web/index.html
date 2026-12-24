@@ -1256,9 +1256,20 @@ async function post(url, body) {
   return j;
 }
 async function api(op, body) {
+  if (fresh && (body?.id === fresh.id || body?.parent === fresh.id)) fresh = null; // the new task is in use
   const j = await post('/api/p/' + encodeURIComponent(S.proj) + '/' + op, body);
   S.saved = 'Saved · ' + new Date().toLocaleTimeString();
   return j;
+}
+// The task "New task" just made, until something is done with it. Closed untouched, it is removed again.
+let fresh = null;
+async function dropUntouched() {
+  const f = fresh, pid = '/api/p/' + encodeURIComponent(S.proj);
+  if (!f || f.id !== S.openId || unsentComments[S.proj + '/' + f.id]?.trim()) return;
+  fresh = null;
+  const b = await fetch(pid + '/board').then(r => r.json()).catch(() => null), t = b?.tasks?.find(x => x.id === f.id);
+  if (!t || t.updated !== f.updated || t.comments.length || b.tasks.some(x => x.parent === t.id)) return; // someone else used it
+  await post(pid + '/delete_task', { id: f.id }).then(load, () => {});
 }
 // Save a written text (title, description). While the server is unreachable the newest version waits here and is
 // sent when it is back; the page keeps showing it meanwhile.
@@ -1810,6 +1821,7 @@ function doneTyping() {
 function leaveTask() {
   if (!S.openId) return;
   doneTyping(); flush('title'); flush('desc');
+  dropUntouched();
 }
 function openTask(id) {
   leaveTask(); closeSettings(); S.openId = id;
@@ -1975,7 +1987,7 @@ const Drawer = {
     async function deleteTask() {
       const n = subs.value.length;
       if (!confirm(n ? `Delete ${t.value.id} and its ${n} sub-task${n === 1 ? '' : 's'}? This cannot be undone.` : `Delete ${t.value.id}? This cannot be undone.`)) return;
-      const id = t.value.id; closeTask();
+      const id = t.value.id; fresh = null; closeTask();
       await api('delete_task', { id }).catch(() => {}); load();
     }
     return { t, title, desc, plan, link, saveLink, editingDesc, ckText, labelText, copied, titleEl, descEl, done, freeLabels,
@@ -2555,7 +2567,8 @@ document.addEventListener('click', e => {
 });
 async function newTask() {
   const t = await api('create_task', { title: 'Untitled task' }).catch(() => null); if (!t) return;
-  await load(); openTask(t.id); await Vue.nextTick(); $('.d-title')?.select();
+  await load(); openTask(t.id); fresh = { id: t.id, updated: t.updated };
+  await Vue.nextTick(); $('.d-title')?.select();
 }
 const setPanel = on => { S.sidePanel = on; store.set('kanban:panel', on ? null : 'off'); };
 setPanel(store.get('kanban:panel') !== 'off');
