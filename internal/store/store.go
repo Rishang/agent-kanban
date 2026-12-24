@@ -768,7 +768,7 @@ func (s *Store) lastSeq(q querier) (seq int) {
 	return seq
 }
 
-// nextID takes the project's next number (seq:<project>, shared by tasks and stories) and returns it as an id.
+// nextID takes the project's next number (seq:<project>, shared by tasks and stories) and returns it as an id with prefix.
 // Writes are serialised (and queued on Postgres), so two writers never get the same number.
 func (s *Store) nextID(tx *sql.Tx, prefix string) (string, error) {
 	seq := s.lastSeq(tx) + 1

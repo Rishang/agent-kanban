@@ -180,7 +180,7 @@ func TestStoryTools(t *testing.T) {
 		t.Helper()
 		return do(t, "POST", ts.URL+"/utcp/"+tool+"?agent=bot", body, "Content-Type: application/json")
 	}
-	if code, out := call("create_story", `{"title":"Search"}`); code != 200 || !strings.Contains(out, "Created story KB-1") {
+	if code, out := call("create_story", `{"title":"Search"}`); code != 200 || !strings.Contains(out, "Created story KBS-1") {
 		t.Fatalf("create_story = %d %s", code, out)
 	}
 	if code, out := call("create_task", `{"title":"index","story":"1"}`); code != 200 || !strings.Contains(out, "KB-2") {
@@ -189,29 +189,29 @@ func TestStoryTools(t *testing.T) {
 	if code, out := call("set_plan", `{"id":"2","body":"# p"}`); code != 200 || !strings.Contains(out, "v1 awaiting") {
 		t.Errorf("set_plan = %d %s", code, out)
 	}
-	if code, out := call("get_story", `{"id":"KB-1"}`); code != 200 || !strings.Contains(out, "0/1 plans implemented") || !strings.Contains(out, `KB-2 [todo]`) || !strings.Contains(out, "⊂KB-1") {
+	if code, out := call("get_story", `{"id":"KBS-1"}`); code != 200 || !strings.Contains(out, "0/1 plans implemented") || !strings.Contains(out, `KB-2 [todo]`) || !strings.Contains(out, "⊂KBS-1") {
 		t.Errorf("get_story = %d %s", code, out)
 	}
 	// comments on a story: an agent replies to a passage of its description, get_story lists the thread
-	s.UpdateStory("me", "ui", store.StoryPatch{ID: "KB-1", Description: new("## Goal\nfast search")})
-	c, err := s.AddComment("me", "ui", store.CommentInput{ID: "KB-1", Text: "how fast?", Anchor: &store.Anchor{Quote: "fast search", Section: "Goal"}})
+	s.UpdateStory("me", "ui", store.StoryPatch{ID: "KBS-1", Description: new("## Goal\nfast search")})
+	c, err := s.AddComment("me", "ui", store.CommentInput{ID: "KBS-1", Text: "how fast?", Anchor: &store.Anchor{Quote: "fast search", Section: "Goal"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, out := call("add_comment", fmt.Sprintf(`{"id":"1","text":"under 100 ms","reply_to":%d}`, c.ID)); code != 200 || !strings.Contains(out, "/#"+s.ProjectID()+"/stories/KB-1") {
+	if code, out := call("add_comment", fmt.Sprintf(`{"id":"1","text":"under 100 ms","reply_to":%d}`, c.ID)); code != 200 || !strings.Contains(out, "/#"+s.ProjectID()+"/stories/KBS-1") {
 		t.Errorf("add_comment on a story = %d %s", code, out)
 	}
-	s.AddComment("me", "ui", store.CommentInput{ID: "KB-1", Text: "ship it"})
+	s.AddComment("me", "ui", store.CommentInput{ID: "KBS-1", Text: "ship it"})
 	// as get_plan does: the open passage threads with what to do, plain comments in full
 	if code, out := call("get_story", `{"id":"1"}`); code != 200 || !strings.Contains(out, "Revise the description (update_story) for each") ||
 		!strings.Contains(out, fmt.Sprintf(`- #%d [Goal] "fast search", me: how fast?`+"\n  - bot: under 100 ms", c.ID)) || !strings.Contains(out, " me:\nship it") {
 		t.Errorf("get_story comments = %d %s", code, out)
 	}
-	s.ResolveComment("me", "ui", "KB-1", c.ID, true)
+	s.ResolveComment("me", "ui", "KBS-1", c.ID, true)
 	if _, out := call("get_story", `{"id":"1"}`); strings.Contains(out, "[Goal]") || strings.Contains(out, "under 100 ms") {
 		t.Errorf("get_story lists a resolved thread: %s", out)
 	}
-	if code, out := call("list_stories", ""); code != 200 || !strings.Contains(out, `story KB-1 [open] "Search"`) {
+	if code, out := call("list_stories", ""); code != 200 || !strings.Contains(out, `story KBS-1 [open] "Search"`) {
 		t.Errorf("list_stories = %d %s", code, out)
 	}
 	if code, out := call("update_story", `{"id":"1","status":"done"}`); code != 400 || !strings.Contains(out, "human") {
@@ -242,10 +242,37 @@ func TestStoryTools(t *testing.T) {
 	}
 	human = false
 	s.UpdateTask("me", "ui", store.TaskPatch{ID: "KB-2", Human: &human})
-	if code, out := call("delete_story", `{"id":"1"}`); code != 200 || !strings.Contains(out, "Deleted story KB-1") {
+	if code, out := call("delete_story", `{"id":"1"}`); code != 200 || !strings.Contains(out, "Deleted story KBS-1") {
 		t.Errorf("delete_story = %d %s", code, out)
 	}
 	if t2, _ := s.Task("KB-2"); t2.Plan == "" || t2.Story != "" {
 		t.Errorf("task after delete_story: %+v", t2)
+	}
+}
+
+// A bare number finds the item that has it: a story, a task, or a story from before stories had their own prefix.
+func TestBareStoryNumber(t *testing.T) {
+	ts, s := testBoard(t)
+	b, err := s.Board()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Stories = []store.Story{{ID: "KB-1", Title: "Older"}}
+	if err := s.Import("me", b); err != nil {
+		t.Fatal(err)
+	}
+	s.CreateStory("me", "ui", store.StoryInput{Title: "Newer"})
+	s.CreateTask("me", "ui", store.TaskInput{Title: "Job"})
+	for _, c := range [][3]string{{"get_story", "1", "Older"}, {"get_story", "2", "Newer"}, {"get_story", "kbs-2", "Newer"}, {"get_task", "3", "Job"}, {"get_story", "KB-1", "Older"}} {
+		code, out := do(t, "POST", ts.URL+"/utcp/"+c[0]+"?agent=bot", `{"id":"`+c[1]+`"}`, "Content-Type: application/json")
+		if code != 200 || !strings.Contains(out, c[2]) {
+			t.Errorf("%s %s = %d %s, want %s", c[0], c[1], code, out, c[2])
+		}
+	}
+	if code, out := do(t, "POST", ts.URL+"/utcp/create_task?agent=bot", `{"title":"In","story":"2"}`, "Content-Type: application/json"); code != 200 || !strings.Contains(out, "KB-4") {
+		t.Errorf("create_task = %d %s", code, out)
+	}
+	if in, _ := s.Task("KB-4"); in.Story != "KBS-2" {
+		t.Errorf("task's story = %q, want KBS-2", in.Story)
 	}
 }

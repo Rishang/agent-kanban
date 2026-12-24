@@ -249,7 +249,7 @@ and its plan, need not be in one. A story with three planned tasks has three pla
    faster search and split it into tasks".
 2. **Describe it.** Write the goal and scope in markdown, and add labels.
 3. **Add tasks.** Type them under the story's **Tasks and plans**, pick the story in a task's **Story** field, or let the
-   agent create tasks with `story=KB-1`.
+   agent create tasks with `story=KBS-1`.
    Sub-tasks come along with their parent.
 4. **Follow it.** The story counts tasks done, plans implemented and plans waiting for your review. Click a task to
    open it, or its plan badge to read the plan.
@@ -277,7 +277,8 @@ Select text in the description to ask about it, and the agent answers in the thr
   passage (threads, resolve, outdated when the text changes), or add a comment on the whole story. Agents read them
   with `get_story` and answer with `add_comment reply_to`; only a person resolves one. Deleting a story deletes its comments.
 - **Delete:** the tasks stay, with their plans, and leave the story; plan files lose their `story:` line.
-- **Ids** come from the task counter (`KB-9`), so a story never shares a number with a task.
+- **Ids** are the project's prefix plus `S`: `KBS-9` is a story, `KB-12` a task. Both take their number from one counter,
+  so a number is never used twice. Stories made before this keep their `KB-9` id.
 - **Upgrading:** existing tasks and plans start outside any story. Board documents (`state export`, S3/folder) move to
   version 2: older versions open such a board read-only and refuse to import it, so upgrade every machine together.
 
@@ -470,7 +471,7 @@ priority: medium
 assignee: claude
 labels: [feature]
 parent: ""
-story: KB-20
+story: KBS-20
 due: ""
 human: false
 created: "2026-11-27T00:03:00Z"

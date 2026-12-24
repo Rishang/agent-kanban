@@ -200,7 +200,7 @@ func (w *watcher) catchUp() {
 		for _, t := range b.Tasks {
 			emitNew(t.ID, t.Comments)
 		}
-		for _, st := range b.Stories { // stories take ids from the tasks' counter: --task 9 matches story KB-9 too
+		for _, st := range b.Stories { // stories take ids from the tasks' counter: --task 9 matches story KBS-9 too
 			emitNew(st.ID, st.Comments)
 		}
 	}

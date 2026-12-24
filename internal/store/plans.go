@@ -306,11 +306,16 @@ func (d *DB) linkPlanFiles(pid string) {
 	if err != nil {
 		return
 	}
-	prefixes := map[string]bool{st.Prefix: true} // ids keep the prefix they were made with when the setting changes
-	for _, t := range tasks {
-		prefixes[idPrefix(t.ID)] = true
+	prefixes := map[string]bool{} // ids keep the prefix they were made with when the setting changes
+	addPrefix := func(p string) {
+		if p != "" {
+			prefixes[p], prefixes[StoryPrefix(p)] = true, true
+		}
 	}
-	delete(prefixes, "")
+	addPrefix(st.Prefix)
+	for _, t := range tasks {
+		addPrefix(idPrefix(t.ID))
+	}
 	for _, t := range tasks {
 		if t.Plan == "" || IsHTMLPlan(t.Plan) {
 			continue

@@ -1053,7 +1053,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
     <div class="s-main" ref="mainEl">
       <section class="s-sec" id="s-general"><h3>General</h3><p>Board-wide preferences, saved in <code>{{ S.B.db }}</code>.</p>
         <label class="field"><span>Board name</span><input class="inp" v-model="f.settings.board" @input="setHeader(); saveSettings()"></label>
-        <label class="field"><span>Ticket prefix<small>New tickets look like <b>{{ nextId }}</b></small></span>
+        <label class="field"><span>Ticket prefix<small>New tickets look like <b>{{ nextId }}</b>, stories like <b>{{ nextId.replace(/-(?=\d+$)/, 'S-') }}</b></small></span>
           <input class="inp" v-model="f.settings.prefix" maxlength="6" style="max-width:120px;text-transform:uppercase" @input="saveSettings"></label>
         <label class="field"><span>Default column<small>Where “+ New task” lands</small></span>
           <select class="inp" v-model="f.settings.defaultCol" @change="saveSettings"><option v-for="c in f.columns" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
@@ -1797,7 +1797,7 @@ function htmlPlan(page) {
   return DOMPurify.sanitize((defs ? defs.outerHTML : '') + main.innerHTML, { USE_PROFILES: { html: true, svg: true, svgFilters: true } });
 }
 
-// The views besides the board, each with the item it has open: #project/plans/KB-12, #project/stories/KB-9.
+// The views besides the board, each with the item it has open: #project/plans/KB-12, #project/stories/KBS-9.
 const VIEW_SEL = { plans: 'planId', stories: 'storyId' };
 // setView shows view with item id open; the board clears every view's open item.
 function setView(view, id) {

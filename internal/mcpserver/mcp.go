@@ -41,7 +41,7 @@ type CommentToolInput struct {
 }
 
 type StoryIDInput struct {
-	ID string `json:"id" jsonschema:"story id, e.g. KB-9 (or just 9)"`
+	ID string `json:"id" jsonschema:"story id, e.g. KBS-9 (or just 9)"`
 }
 
 type CheckInput struct {
@@ -463,7 +463,15 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 	}
 
 	meta := func() (store.Board, error) { return s.Meta() }
-	id := func(b store.Board, raw string) string { return normID(b.Settings.Prefix, raw) }
+	// id reads an id as given: 12 is story KBS-12 if there is one, else KB-12 (tasks and stories share the numbers).
+	id := func(b store.Board, raw string) string {
+		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil {
+			if st, err := s.Story(fmt.Sprintf("%s-%d", store.StoryPrefix(b.Settings.Prefix), n)); err == nil {
+				return st.ID
+			}
+		}
+		return normID(b.Settings.Prefix, raw)
+	}
 
 	// guard checks every perm, rejects human-only tasks and makes sure the agent is a member.
 	guard := func(b store.Board, taskID string, perms ...string) error {
@@ -1247,7 +1255,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_story", Annotations: ro,
 		Description: "A story: description, progress, its tasks with their plans' status and version (human-only tasks are left out), its comments (with ids for reply_to) " +
-			"and reviewers' open comments on passages of the description (revise it with update_story, then answer each with add_comment reply_to). id accepts 9 or KB-9."},
+			"and reviewers' open comments on passages of the description (revise it with update_story, then answer each with add_comment reply_to). id accepts 9 or KBS-9."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in StoryIDInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {

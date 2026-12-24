@@ -146,7 +146,7 @@ func (s *Store) CreateStory(who, via string, in StoryInput) (st Story, err error
 		if err := d.checkLabels(in.Labels); err != nil {
 			return Event{}, err
 		}
-		id, err := s.nextID(tx, d.st.Prefix)
+		id, err := s.nextID(tx, StoryPrefix(d.st.Prefix))
 		if err != nil {
 			return Event{}, err
 		}
@@ -156,6 +156,10 @@ func (s *Store) CreateStory(who, via string, in StoryInput) (st Story, err error
 	})
 	return
 }
+
+// StoryPrefix is the id prefix of a project's stories: KBS for KB, so KBS-9 reads as a story. The number comes from the
+// tasks' counter, so it alone still names one item. Stories made before this keep their KB-9.
+func StoryPrefix(prefix string) string { return prefix + "S" }
 
 func insertStory(tx *sql.Tx, pid string, st Story) error {
 	_, err := tx.Exec(`INSERT INTO stories(project,`+storyCols+`) VALUES (?,?,?,?,?,?,?,?)`,
