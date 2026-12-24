@@ -15,7 +15,7 @@ Stories come after release v0.4.0. In v0.4.0 and older, these tools and the **St
 </Callout>
 
 A **story** is a larger piece of work. It groups tasks, and with them their plans. Stories are optional: a task, and
-its plan, need not be in one. A story with three planned tasks has three plans; a new story starts empty.
+its plan, need not be in one. A plan shared by several of its tasks counts once; a new story starts empty.
 
 ![The Stories view: a story with its description, progress, tasks and plans](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/stories.png)
 
@@ -28,7 +28,7 @@ its plan, need not be in one. A story with three planned tasks has three plans; 
    faster search and split it into tasks".
 2. **Describe it.** Write the goal and scope in markdown, and add labels.
 3. **Add tasks.** Type them under the story's **Tasks and plans**, pick the story in a task's **Story** field, or let the
-   agent create tasks with `story=KB-1`.
+   agent create tasks with `story=KBS-1`.
    Sub-tasks come along with their parent.
 4. **Follow it.** The story counts tasks done, plans implemented and plans waiting for your review. Click a task to
    open it, or its plan badge to read the plan.
@@ -38,7 +38,8 @@ its plan, need not be in one. A story with three planned tasks has three plans; 
 
 - A task is in at most one story.
 - A sub-task is always in its parent's story; moving the parent moves its sub-tasks.
-- Story ids come from the task counter (`KB-9`), so a story never shares a number with a task.
+- Story ids are the project's prefix plus `S`: `KBS-9` is a story, `KB-12` a task, `KBP-7` a plan. All take their number from one
+  counter, so a number is never used twice. Stories made before this keep their `KB-9` id.
 
 ## Status and progress
 
@@ -76,10 +77,10 @@ answer with `add_comment reply_to`; only a person resolves one. `@claude` on a s
 
 ```text
 list_stories                    → id, status, title, progress
-get_story KB-20                 → description, tasks with plan status, comments
+get_story KBS-20                → description, tasks with plan status, comments
 create_story title=…            → an empty story
-create_task story=KB-20 …       → a task inside it
-update_task id=KB-12 story=KB-20
+create_task story=KBS-20 …      → a task inside it
+update_task id=KB-12 story=KBS-20
 update_story / delete_story
 ```
 

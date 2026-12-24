@@ -133,7 +133,9 @@ func (w *watcher) follow() error {
 		case m.Project == "": // the project list changed: this folder may have just been registered
 			w.resolve()
 		case m.Action == "commented on" && m.Via == "ui": // people comment on the board; agents ("mcp") never wake agents
-			w.emit(m.Project, m.TaskID, m.CommentID, m.Who, m.Quote, m.Text)
+			for _, task := range append([]string{m.TaskID}, m.AlsoOn...) { // --task may name any task on a shared plan; printed once
+				w.emit(m.Project, task, m.CommentID, m.Who, m.Quote, m.Text)
+			}
 		}
 	}
 	if sc.Err() != nil {
@@ -189,19 +191,23 @@ func (w *watcher) catchUp() {
 			seen = map[int64]bool{}
 			w.seen[pid] = seen
 		}
+		var looked []int64                                 // marked as seen after the loop: a shared plan's comments are on each of its tasks, and --task may want a later one
 		emitNew := func(item string, cs []store.Comment) { // item: a task or a story
 			for _, c := range cs {
 				if !seen[c.ID] && old && !agents[c.Who] {
 					w.emit(pid, item, c.ID, c.Who, c.Quote, c.Text)
 				}
-				seen[c.ID] = true
+				looked = append(looked, c.ID)
 			}
 		}
 		for _, t := range b.Tasks {
 			emitNew(t.ID, t.Comments)
 		}
-		for _, st := range b.Stories { // stories take ids from the tasks' counter: --task 9 matches story KB-9 too
+		for _, st := range b.Stories { // stories take ids from the tasks' counter: --task 9 matches story KBS-9 too
 			emitNew(st.ID, st.Comments)
+		}
+		for _, id := range looked {
+			seen[id] = true
 		}
 	}
 	if err != nil {

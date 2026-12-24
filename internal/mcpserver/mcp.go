@@ -33,6 +33,10 @@ type IDInput struct {
 	ID string `json:"id" jsonschema:"task id, e.g. KB-12 (or just 12)"`
 }
 
+type PlanIDInput struct {
+	ID string `json:"id" jsonschema:"a task's id, e.g. KB-12, or a plan's, e.g. KBP-7 (or just the number)"`
+}
+
 // CommentToolInput is add_comment's input: agents reply to passage comments (on a plan or a story) but don't anchor new ones.
 type CommentToolInput struct {
 	ID      string `json:"id" jsonschema:"task or story id"`
@@ -41,7 +45,7 @@ type CommentToolInput struct {
 }
 
 type StoryIDInput struct {
-	ID string `json:"id" jsonschema:"story id, e.g. KB-9 (or just 9)"`
+	ID string `json:"id" jsonschema:"story id, e.g. KBS-9 (or just 9)"`
 }
 
 type CheckInput struct {
@@ -405,9 +409,10 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			"4. finish_task when done: summary of what changed and how it was verified, plus the PR link; it goes to review.\n" +
 			"A task that should not be done at all (duplicate, obsolete, won't fix) is closed with close_task and a reason, not finished.\n" +
 			"Tasks can have sub-tasks one level deep (parent on create_task/update_task). Work on the sub-tasks; a parent can't be finished while any is open.\n" +
-			"For non-trivial work, attach an implementation plan with set_plan before coding; a human approves it on the board, so build only once get_plan says approved.\n" +
+			"For non-trivial work, attach an implementation plan with set_plan before coding; a human approves it on the board, so build only once get_plan says approved. " +
+			"One plan can cover several tasks (set_plan tasks=); a sub-task without its own plan is under its parent's.\n" +
 			"Stories (optional) group tasks: create_task/update_task story=, list_stories, create_story.\n" +
-			"Every result includes the task url; share it with the user. Columns and labels accept names in any case; ids accept 12 or KB-12. " +
+			"Every result includes the task url; share it with the user. Columns and labels accept names in any case; ids accept 12 or KB-12 (stories are KBS-9, plans KBP-7). " +
 			"Tasks marked human-only are not yours: they are hidden from list_tasks and read-only. If a call returns permission denied, don't retry; tell the user.",
 	})
 
@@ -440,7 +445,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			st += fmt.Sprintf(" (%d comments)", comments)
 		}
 		if t.PlanStatus != "" {
-			st += fmt.Sprintf(" {plan v%d %s}", t.PlanVersion, t.PlanStatus)
+			st += fmt.Sprintf(" {plan %s v%d %s}", t.PlanID, t.PlanVersion, t.PlanStatus)
 		}
 		return st
 	}
@@ -463,7 +468,52 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 	}
 
 	meta := func() (store.Board, error) { return s.Meta() }
-	id := func(b store.Board, raw string) string { return normID(b.Settings.Prefix, raw) }
+	// id reads an id as given: 12 is story KBS-12 or plan KBP-12 if there is one, else KB-12 (they share the numbers).
+	id := func(b store.Board, raw string) string {
+		if n, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil {
+			if st, err := s.Story(fmt.Sprintf("%s-%d", store.StoryPrefix(b.Settings.Prefix), n)); err == nil {
+				return st.ID
+			}
+			if p := fmt.Sprintf("%s-%d", store.PlanPrefix(b.Settings.Prefix), n); s.PlanTask(p) != p {
+				return p
+			}
+		}
+		return normID(b.Settings.Prefix, raw)
+	}
+
+	// planOver is the plan task t is under: its own or, on a sub-task without one, its parent's. of is the task it
+	// comes from; its Plan is "" when there is none.
+	planOver := func(t store.Task) (of store.Task) {
+		if t.Plan == "" && t.Parent != "" {
+			if p, err := s.Task(t.Parent); err == nil {
+				return p
+			}
+		}
+		return t
+	}
+	// covers lists the other tasks on t's plan.
+	covers := func(t store.Task) string {
+		tasks, err := s.Tasks()
+		if err != nil {
+			return ""
+		}
+		var ids []string
+		for _, ts := range store.PlanTasks(tasks) {
+			for _, o := range ts {
+				if o.PlanID != t.PlanID || o.ID == t.ID {
+					continue
+				}
+				if o.Human {
+					o.ID += " (human-only)"
+				}
+				ids = append(ids, o.ID)
+			}
+		}
+		if len(ids) == 0 {
+			return ""
+		}
+		return ", also covers " + strings.Join(ids, ", ")
+	}
 
 	// guard checks every perm, rejects human-only tasks and makes sure the agent is a member.
 	guard := func(b store.Board, taskID string, perms ...string) error {
@@ -704,8 +754,11 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.Link != "" {
 				o.WriteString("\nlink: " + t.Link)
 			}
-			if t.Plan != "" {
-				fmt.Fprintf(&o, "\nplan: v%d %s (get_plan to read it)", t.PlanVersion, t.PlanStatus)
+			if of := planOver(t); of.Plan != "" {
+				fmt.Fprintf(&o, "\nplan: %s v%d %s%s (get_plan to read it)", of.PlanID, of.PlanVersion, of.PlanStatus, covers(of))
+				if of.ID != t.ID {
+					o.WriteString("; it is the parent's: this sub-task has none of its own")
+				}
 			}
 			all, err := s.Tasks()
 			if err != nil {
@@ -952,7 +1005,11 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t, err = s.Task(t.ID); err != nil {
 				return nil, nil, err
 			}
-			return text(taskStatus("Started", t, b)), nil, nil
+			out := taskStatus("Started", t, b)
+			if of := planOver(t); of.PlanStatus == "draft" || of.PlanStatus == "awaiting" {
+				out += fmt.Sprintf("\nIts plan %s (of %s) is %s: don't build before a human approves it on the board (get_plan shows the status)", of.PlanID, of.ID, of.PlanStatus)
+			}
+			return text(out), nil, nil
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_progress",
@@ -1100,7 +1157,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if err != nil {
 				return nil, nil, err
 			}
-			in.ID = id(b, in.ID)
+			in.ID = s.PlanTask(id(b, in.ID)) // a plan's comments are added through its lead task
 			if err := guard(b, in.ID, "comment"); err != nil {
 				return nil, nil, err
 			}
@@ -1116,7 +1173,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_plans", Annotations: ro,
-		Description: "Plans on this board, one per task: id, status, version, title and the plan's one-line description, newest first. " +
+		Description: "Plans on this board: id, status, version, title, the tasks each covers and its one-line description, newest first. " +
 			"q ranks by BM25 relevance over title, description and body; regex (RE2) filters and shows the matching line; status filters. Then get_plan id."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in PlansInput) (*mcp.CallToolResult, any, error) {
 			s.RefreshPlans()
@@ -1131,16 +1188,21 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return text(out), nil, nil
 		})
 
-	mcp.AddTool(srv, &mcp.Tool{Name: "get_plan", Annotations: ro, Description: "A task's implementation plan (markdown) with its status and version, and reviewers' open comments on its passages " +
+	mcp.AddTool(srv, &mcp.Tool{Name: "get_plan", Annotations: ro, Description: "The implementation plan of a task (its parent's, for a sub-task without its own), or a plan by its id: markdown, the tasks it covers, status and version, and reviewers' open comments on its passages " +
 		"(answer each with add_comment reply_to). Build only when the status is approved: a human approves plans on the board."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, any, error) {
+		func(ctx context.Context, _ *mcp.CallToolRequest, in PlanIDInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
 				return nil, nil, err
 			}
-			t, err := s.Task(id(b, in.ID))
+			t, err := s.Task(s.PlanTask(id(b, in.ID)))
 			if err != nil {
 				return nil, nil, err
+			}
+			from := ""
+			if of := planOver(t); of.ID != t.ID && of.Plan != "" {
+				from = fmt.Sprintf("%s has no plan of its own; it is a sub-task of %s and under this one:\n", t.ID, of.ID)
+				t = of
 			}
 			if t.Plan == "" {
 				return text(t.ID + " has no plan · " + link + t.ID), nil, nil
@@ -1159,11 +1221,12 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.PlanPath != "" {
 				file = " · file " + t.PlanPath
 			}
-			return text(fmt.Sprintf("plan of %s %q: v%d %s%s · %s\n\n%s%s", t.ID, t.Title, t.PlanVersion, t.PlanStatus, file, link+t.ID, body, openPassages(t.Comments, "plan", t.PlanVersion, "Revise the plan"))), nil, nil
+			return text(fmt.Sprintf("%splan %s of %s %q%s: v%d %s%s · %s\n\n%s%s", from, t.PlanID, t.ID, t.Title, covers(t), t.PlanVersion, t.PlanStatus, file, link+t.ID, body, openPassages(t.Comments, "plan", t.PlanVersion, "Revise the plan"))), nil, nil
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_plan",
-		Description: "Attach or revise a task's implementation plan, or change its status. A plan is markdown/MDX (mermaid and code blocks render on the board) " +
+		Description: "Attach or revise a task's implementation plan, or change its status. A task has at most one plan; one plan can cover several tasks: " +
+			"tasks=[13,14] puts them on it too, and they share its version and approval. A plan is markdown/MDX (mermaid and code blocks render on the board) " +
 			"or an html-plan-report page (.plan/<task>.plan.html; shown as a page). Pass path to the file in the project (preferred) or body. A new or changed plan becomes a new version with status awaiting: " +
 			"a human reviews and approves it on the board; check get_plan before building. implemented needs exactly the approved version; " +
 			"when the build departs from it, send the deviation-log edit with status=implemented-deviations in the same call to keep the approval. " +
@@ -1175,8 +1238,11 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return nil, nil, err
 			}
 			in.ID = id(b, in.ID)
-			if err := guard(b, in.ID, "edit"); err != nil {
+			if err := guard(b, s.PlanTask(in.ID), "edit"); err != nil {
 				return nil, nil, err
+			}
+			for i := range in.Tasks {
+				in.Tasks[i] = id(b, in.Tasks[i])
 			}
 			t, err := s.SetPlan(agent, "mcp", in)
 			if err != nil {
@@ -1185,7 +1251,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.Plan == "" {
 				return text("Removed the plan of " + t.ID + " · " + link + t.ID), nil, nil
 			}
-			out := fmt.Sprintf("Plan of %s is v%d %s · %s", t.ID, t.PlanVersion, t.PlanStatus, link+t.ID)
+			out := fmt.Sprintf("Plan %s of %s%s is v%d %s · %s", t.PlanID, t.ID, covers(t), t.PlanVersion, t.PlanStatus, link+t.ID)
 			if t.PlanPath != "" {
 				out += " · file " + t.PlanPath + " (kept in sync: edit it and the board gets a new version)"
 			}
@@ -1247,7 +1313,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "get_story", Annotations: ro,
 		Description: "A story: description, progress, its tasks with their plans' status and version (human-only tasks are left out), its comments (with ids for reply_to) " +
-			"and reviewers' open comments on passages of the description (revise it with update_story, then answer each with add_comment reply_to). id accepts 9 or KB-9."},
+			"and reviewers' open comments on passages of the description (revise it with update_story, then answer each with add_comment reply_to). id accepts 9 or KBS-9."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in StoryIDInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -1279,7 +1345,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if hidden > 0 {
 				fmt.Fprintf(&o, "\n(%d human-only task(s) hidden)", hidden)
 			}
-			writeComments(&o, plainComments(st.Comments))
+			writeComments(&o, store.PlainComments(st.Comments))
 			o.WriteString(openPassages(st.Comments, "description", 0, "Revise the description (update_story)"))
 			return text(o.String()), nil, nil
 		})
@@ -1418,20 +1484,6 @@ func openPassages(cs []store.Comment, what string, version int, revise string) s
 		return ""
 	}
 	return fmt.Sprintf("\n\n---\nOpen comments on passages of this %s (%d). %s for each, then answer with add_comment reply_to=<#id>; a human resolves them on the board:%s", what, n, revise, o.String())
-}
-
-// plainComments leaves out the passage threads (each passage comment and its replies): openPassages lists the open ones.
-func plainComments(cs []store.Comment) []store.Comment {
-	passage := map[int64]bool{}
-	var out []store.Comment
-	for _, c := range cs {
-		if c.Quote != "" && c.ReplyTo == 0 {
-			passage[c.ID] = true
-		} else if !passage[c.ReplyTo] {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }

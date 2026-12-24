@@ -42,15 +42,15 @@ func TestStoryOps(t *testing.T) {
 	}
 
 	var st store.Story
-	if code, out := op("create_story", `{"title":"Search"}`, &st); code != 200 || st.ID != "KB-1" {
+	if code, out := op("create_story", `{"title":"Search"}`, &st); code != 200 || st.ID != "KBS-1" {
 		t.Fatalf("create_story = %d %s", code, out)
 	}
 	var task store.Task
-	op("create_task", `{"title":"index","story":"KB-1"}`, &task)
+	op("create_task", `{"title":"index","story":"KBS-1"}`, &task)
 	if code, out := op("set_plan", `{"id":"`+task.ID+`","body":"# p"}`, nil); code != 200 {
 		t.Fatalf("set_plan = %d %s", code, out)
 	}
-	if code, out := op("update_story", `{"id":"KB-1","status":"in-progress","labels":[]}`, &st); code != 200 || st.Status != "in-progress" {
+	if code, out := op("update_story", `{"id":"KBS-1","status":"in-progress","labels":[]}`, &st); code != 200 || st.Status != "in-progress" {
 		t.Fatalf("update_story = %d %s", code, out)
 	}
 	var b store.Board
@@ -63,7 +63,7 @@ func TestStoryOps(t *testing.T) {
 	if len(b.Stories) != 1 || b.Stories[0].Progress == nil || b.Stories[0].Progress.Plans != 1 || len(b.Statuses) != 4 {
 		t.Fatalf("board stories: %+v %v", b.Stories, b.Statuses)
 	}
-	if code, out := op("delete_story", `{"id":"KB-1"}`, nil); code != 200 {
+	if code, out := op("delete_story", `{"id":"KBS-1"}`, nil); code != 200 {
 		t.Fatalf("delete_story = %d %s", code, out)
 	}
 }

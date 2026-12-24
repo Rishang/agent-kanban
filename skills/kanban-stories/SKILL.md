@@ -5,12 +5,12 @@ description: Create, read, list, update or delete stories on the agent-kanban bo
 
 # Stories on the kanban board
 
-A **story** is a larger piece of work on the board: it groups tasks, and with them their plans. Stories are optional: a task, and its plan, need not be in one. A story holds any number of tasks and plans, including none. Tasks still move through the columns; a story is not a card in them (the board has a separate Stories view).
+A **story** is a larger piece of work on the board: it groups tasks, and with them their plans. Stories are optional: a task, and its plan, need not be in one. A story holds any number of tasks and plans, including none; a plan shared by several of its tasks counts once. Tasks still move through the columns; a story is not a card in them (the board has a separate Stories view).
 
 Rules the board enforces:
 - A task is in at most one story. A **sub-task is always in its parent's story**: moving a parent moves its sub-tasks, and a sub-task can't be moved on its own.
 - A story's **status** (`open`, `in-progress`, `done`, `closed`) is set by a human on the board. Never try to set it; its progress (tasks done, plans implemented) follows the tasks by itself.
-- Story ids share the task counter (`KB-9`), so `9` works too. Ask for "story KB-9" to be clear it isn't a task.
+- Story ids are the project's prefix plus `S` (`KBS-9`; tasks are `KB-12`). They share the task counter, so `9` works too. A story made by an older server keeps its `KB-9` id.
 
 ## Tools (agent-kanban MCP server)
 

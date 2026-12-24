@@ -53,9 +53,9 @@ MCP.
 
 | Tool | What it does |
 |---|---|
-| `list_plans` | Every plan: id, status, version, title and one-line description. Search with `q` (BM25), `regex` or `status` |
-| `get_plan` | A task's plan with status, version and reviewers' open comments on its passages |
-| `set_plan` | Attach or revise a plan from a file in the project or inline, or change its status. Each change is a new numbered version. A mermaid diagram that won't render is refused with the fixes |
+| `list_plans` | Every plan: id, status, version, title, the tasks it covers and one-line description. Search with `q` (BM25), `regex` or `status` |
+| `get_plan` | A plan, by its id or a task's (a sub-task without one shows its parent's), with status, version, the tasks it covers and reviewers' open comments on its passages |
+| `set_plan` | Attach or revise a plan from a file in the project or inline, or change its status. `tasks` puts more tasks on the same plan. Each change is a new numbered version. A mermaid diagram that won't render is refused with the fixes |
 
 Details in [Plans](/plans/).
 

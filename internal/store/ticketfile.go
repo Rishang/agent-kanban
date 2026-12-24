@@ -49,6 +49,7 @@ type TicketSubtask struct {
 }
 
 type TicketPlan struct {
+	ID       string `yaml:"id"` // the same on every ticket the plan covers
 	Status   string `yaml:"status"`
 	Version  int    `yaml:"version"`
 	Approved int    `yaml:"approved_version,omitempty"` // the version a human approved
@@ -126,7 +127,7 @@ func ticketFileOf(t Task, cols map[string]ticketCol, subs []Task) TicketFile {
 		f.Subtasks = append(f.Subtasks, TicketSubtask{s.ID, s.Title, col(s.Column).status})
 	}
 	if t.PlanStatus != "" {
-		f.Plan = &TicketPlan{t.PlanStatus, t.PlanVersion, t.PlanApproved}
+		f.Plan = &TicketPlan{t.PlanID, t.PlanStatus, t.PlanVersion, t.PlanApproved}
 	}
 	for _, c := range t.Checklist {
 		f.Checklist = append(f.Checklist, TicketCheck{fileText(c.Text), c.Done})
@@ -215,7 +216,7 @@ func storyFileOf(st Story, tasks []Task, cols map[string]ticketCol, finished map
 			r.Status = c.status
 		}
 		if t.PlanStatus != "" {
-			r.Plan = &TicketPlan{t.PlanStatus, t.PlanVersion, t.PlanApproved}
+			r.Plan = &TicketPlan{t.PlanID, t.PlanStatus, t.PlanVersion, t.PlanApproved}
 		}
 		f.Tasks = append(f.Tasks, r)
 	}

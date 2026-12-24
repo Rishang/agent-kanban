@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-// Stories group tasks. Stories are optional. A plan stays on its task (in its story, if any), so a story holds any number of
-// plans (none at first). A task is in at most one story and a sub-task is always in its parent's. A story's
+// Stories group tasks. Stories are optional. A story's plans are those of its tasks, so it holds any number of them (none at first). A task is in at most one story and a sub-task is always in its parent's. A story's
 // status is set by people on the board; its rollup (tasks done, plans implemented) is derived and only shown.
 
 // StoryStatuses is the status a human gives a story on the board.
@@ -39,7 +38,7 @@ type StoryInput struct {
 }
 
 type StoryPatch struct {
-	ID          string    `json:"id" jsonschema:"story id, e.g. KB-9"`
+	ID          string    `json:"id" jsonschema:"story id, e.g. KBS-9"`
 	Title       *string   `json:"title,omitempty" jsonschema:"short story title"`
 	Description *string   `json:"description,omitempty" jsonschema:"markdown (replaces the old one)"`
 	Status      *string   `json:"status,omitempty" jsonschema:"not for agents: a human sets a story's status on the board"`
@@ -74,7 +73,7 @@ func getStories(q querier, pid string, cm map[string][]Comment) ([]Story, error)
 		if err != nil {
 			return nil, err
 		}
-		st.Comments = commentsOf(cm, st.ID)
+		st.Comments = commentsOf(cm, st.ID, "")
 		out = append(out, st)
 	}
 	return out, rows.Err()
@@ -89,7 +88,7 @@ func getStory(q querier, pid, id string) (Story, error) {
 	if err != nil {
 		return st, err
 	}
-	st.Comments, err = itemComments(q, pid, id)
+	st.Comments, err = itemComments(q, pid, id, "")
 	return st, err
 }
 
@@ -146,7 +145,7 @@ func (s *Store) CreateStory(who, via string, in StoryInput) (st Story, err error
 		if err := d.checkLabels(in.Labels); err != nil {
 			return Event{}, err
 		}
-		id, err := s.nextID(tx, d.st.Prefix)
+		id, err := nextID(tx, s.pid, StoryPrefix(d.st.Prefix))
 		if err != nil {
 			return Event{}, err
 		}
@@ -156,6 +155,10 @@ func (s *Store) CreateStory(who, via string, in StoryInput) (st Story, err error
 	})
 	return
 }
+
+// StoryPrefix is the id prefix of a project's stories: KBS for KB, so KBS-9 reads as a story. The number comes from the
+// tasks' counter, so it alone still names one item. Stories made before this keep their KB-9.
+func StoryPrefix(prefix string) string { return prefix + "S" }
 
 func insertStory(tx *sql.Tx, pid string, st Story) error {
 	_, err := tx.Exec(`INSERT INTO stories(project,`+storyCols+`) VALUES (?,?,?,?,?,?,?,?)`,
@@ -253,10 +256,12 @@ type Rollup struct {
 	PlansAwaiting    int `json:"plansAwaiting"`
 }
 
-// StoryRollup counts the story's tasks (sub-tasks included) and their live plans (superseded ones left out).
+// StoryRollup counts the story's tasks (sub-tasks included) and their live plans (superseded ones left out),
+// a plan several of them share once.
 // finished is Finished(columns).
 func StoryRollup(tasks []Task, finished map[string]bool) Rollup {
 	var r Rollup
+	counted := map[string]bool{}
 	for _, t := range tasks {
 		r.Tasks++
 		if finished[t.Column] {
@@ -265,6 +270,10 @@ func StoryRollup(tasks []Task, finished map[string]bool) Rollup {
 		if t.PlanStatus == "" || t.PlanStatus == "superseded" { // no live plan on this task
 			continue
 		}
+		if t.PlanID != "" && counted[t.PlanID] {
+			continue
+		}
+		counted[t.PlanID] = true
 		r.Plans++
 		switch t.PlanStatus {
 		case "implemented", "implemented-deviations":

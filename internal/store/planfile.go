@@ -16,7 +16,7 @@ import (
 )
 
 // Plan files. A plan sent as a path is read from the project's folder. With the project setting
-// storage = "files" the task stays linked to that file (tasks.plan_path): edits in the repo come back
+// storage = "files" the task stays linked to that file (plans.path): edits in the repo come back
 // as new versions (RefreshPlans), and board edits and status changes are written to the file, so a spec kept
 // in git shows what was approved. The database copy stays either way, for sync and export.
 
@@ -192,7 +192,7 @@ func setFront(old, key, value string) string {
 
 // mdTarget resolves a linked markdown plan file for writing: inside dir, a regular file (or not there yet).
 func mdTarget(dir, rel string) (string, error) {
-	if filepath.IsAbs(rel) || !mdPlan(rel) { // plan_path can arrive by sync: only ever write markdown plan files
+	if filepath.IsAbs(rel) || !mdPlan(rel) { // a path can arrive by sync: only ever write markdown plan files
 		return "", fmt.Errorf("%s is not a markdown plan file", rel)
 	}
 	abs, _, err := planFile(dir, rel)
