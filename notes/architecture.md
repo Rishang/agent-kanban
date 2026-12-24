@@ -160,7 +160,7 @@ flowchart LR
     DB -->|"one way"| S[".agent-kanban/stories/id.yml"]
 ```
 
-- **Stories in files:** tickets and plan front matter name the task's `story:`. The board writes it and reconcile (`linkPlanFiles` → `setPlanFileStory`) puts back a hand edit; `ParsePlan` ignores it, so a file can't move a plan to another story, just as it can't approve one. Every story gets a one-way `stories/<id>.yml` (`renderStories`, written by the same `syncDir` as tickets).
+- **Stories in files:** tickets and plan front matter name the task's `story:`. The board writes it and reconcile (`linkPlanFiles` → `setPlanFileStory`) puts back a hand edit (for a task without a story it removes only a line naming a board id, so a linked document keeps a `story:` of its own); `ParsePlan` ignores it, so a file can't move a plan to another story, just as it can't approve one. Every story gets a one-way `stories/<id>.yml` (`renderStories`, written by the same `syncDir` as tickets).
 
 - **Default:** every new project starts in Project files mode, so the default setup is local SQLite plus files in the repo. A project without a folder writes no files until it gets one.
 - **One project per repo across machines:** `AddProject` looks a project up by its folder (`projects.dir`), then by `projects.origin`. That is the git remote, normalised to `host/owner/repo` with any credentials removed, so every teammate's checkout of one repo lands on the same project on a shared backend.

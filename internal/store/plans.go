@@ -283,7 +283,8 @@ func (s *Store) RefreshPlans() {
 // a file already at that path is left alone and its plan stays unlinked. Part of reconcile, under d.mu.
 func (d *DB) linkPlanFiles(pid string) {
 	dir, _ := d.projectDir(d.db, pid)
-	if st, err := getSettings(d.db, pid); dir == "" || err != nil || st.Storage != StorageFiles {
+	st, err := getSettings(d.db, pid)
+	if dir == "" || err != nil || st.Storage != StorageFiles {
 		return
 	}
 	if d.writable() != nil {
@@ -293,6 +294,11 @@ func (d *DB) linkPlanFiles(pid string) {
 	if err != nil {
 		return
 	}
+	prefixes := map[string]bool{st.Prefix: true} // ids keep the prefix they were made with when the setting changes
+	for _, t := range tasks {
+		prefixes[idPrefix(t.ID)] = true
+	}
+	delete(prefixes, "")
 	for _, t := range tasks {
 		if t.Plan == "" || IsHTMLPlan(t.Plan) {
 			continue
@@ -300,7 +306,7 @@ func (d *DB) linkPlanFiles(pid string) {
 		// ponytail: reads every linked plan file on each write to catch a story move or a hand edit; track the
 		// story each file was written with if plan counts get large.
 		if t.PlanPath != "" { // linked: its front matter shows the task's story (it may have moved)
-			if err := setPlanFileStory(dir, t.PlanPath, t.Story); err != nil {
+			if err := setPlanFileStory(dir, t.PlanPath, t.Story, prefixes); err != nil {
 				log.Printf("plan file %s: %v", t.PlanPath, err)
 			}
 			continue

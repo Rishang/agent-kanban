@@ -29,7 +29,7 @@ If your tools don't include `list_stories`, the server is older than stories: te
 
 ## Comments on a story
 
-Stories take comments as tasks do. On the board, people select text in a story's description to comment on that passage; `get_story` shows each one with its quote (`on the description [Section] "…"`). For each open one, revise the description with `update_story` if it needs a change, then answer with `add_comment id=<story> reply_to=<#id>` saying what you changed (or why not). Only a person resolves a comment, on the board.
+Stories take comments as tasks do. On the board, people select text in a story's description to comment on that passage; `get_story` ends with the open ones, under "Open comments on passages of this description" (`- #41 [Section] "quote", who: text`). For each, revise the description with `update_story` if it needs a change, then answer with `add_comment id=<story> reply_to=<#id>` saying what you changed (or why not). Only a person resolves a comment, on the board.
 
 ## Deleting a story
 

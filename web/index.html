@@ -1141,7 +1141,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <select class="inp" v-model="setup.storage">
             <option value="">Board database only</option><option value="files">Project files (.agent-kanban/)</option>
             <option value="supabase">Supabase (board + mirror){{ S.B.supabase ? ': not set up' : '' }}</option></select></label>
-        <div v-if="showSupabase" class="field stack" id="s-supabase"><span>Supabase mirror<small>Create the <code>kanban_plans</code> and <code>kanban_tickets</code> tables first (README: Mirror to Supabase).</small></span>
+        <div v-if="showSupabase" class="field stack" id="s-supabase"><span>Supabase mirror<small>Create the <code>kanban_plans</code> and <code>kanban_tickets</code> tables first (<a href="https://rishang.github.io/agent-kanban/supabase-mirror/" target="_blank" rel="noopener">docs: Supabase mirror</a>).</small></span>
           <div class="setup">
             <label v-for="i in setupItems(SUPABASE_KEYS)" :key="i.key" class="setup-row"><span>{{ i.label }}</span>
               <small v-if="i.env">set in the server's environment</small>
@@ -1152,7 +1152,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <div class="field"><span>Backup</span><span style="display:flex;gap:8px;flex-wrap:wrap">
           <a class="btn ghost" :href="'api/p/' + encodeURIComponent(S.proj) + '/export'" download style="text-decoration:none">Export JSON</a>
           <label class="btn ghost">Import JSON<input type="file" accept="application/json" hidden @change="importFile"></label></span></div>
-        <div class="danger-zone"><div><b>Delete all tasks</b><small>Columns, members, labels and settings are kept. Cannot be undone.</small></div>
+        <div class="danger-zone"><div><b>Delete all tasks</b><small>Stories, columns, members, labels and settings are kept. Cannot be undone.</small></div>
           <button class="btn red" @click="deleteAll">Delete tasks</button></div>
         <div class="danger-zone"><div><b>Delete project “{{ f.settings.board }}”</b><small>Removes the project with all its tasks, comments and history. Members stay. Cannot be undone.</small></div>
           <button class="btn red" :disabled="S.projects.length < 2" :title="S.projects.length < 2 ? 'Can\'t delete the last project' : null" @click="deleteProject(S.proj)">Delete project</button></div>
@@ -2310,7 +2310,7 @@ const Stories = {
       const q = S.q.trim().toLowerCase();
       return (S.B.stories || []).filter(x => !q || (x.id + ' ' + x.title + ' ' + x.status).toLowerCase().includes(q));
     });
-    const cur = Vue.computed(() => all.value.find(x => x.id === S.storyId) || all.value[0] || null);
+    const cur = Vue.computed(() => storyById(S.storyId) || all.value[0] || null);
     // A story's tasks: top-level ones in board order, each followed by its sub-tasks.
     const tasksOf = x => S.B.tasks.filter(t => t.story === x.id && isTop(t)).flatMap(t => [t, ...subsOf(t.id).filter(k => k.story === x.id)]);
     // Progress is counted by the server (StoryRollup), so the board and the agents' list_stories agree.

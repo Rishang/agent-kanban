@@ -683,8 +683,8 @@ func (d *DB) RemoveProject(id string) error {
 // logged, never returned: the write already succeeded. A plan's own edits are written to its file by SetPlan,
 // inside the transaction, where it can check the file didn't move on first.
 func (d *DB) reconcile(pid string) {
+	d.linkPlanFiles(pid) // first: ticket and story files name the plan files it links
 	d.exportTickets(pid)
-	d.linkPlanFiles(pid)
 	d.mirror(pid)
 }
 

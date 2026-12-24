@@ -498,3 +498,116 @@ func TestStoryRollupSuperseded(t *testing.T) {
 		t.Fatalf("rollup: %+v", r)
 	}
 }
+
+// Deleting all tasks leaves the stories, with their comments.
+func TestDeleteAllTasksKeepsStoryComments(t *testing.T) {
+	d := openTest(t, filepath.Join(t.TempDir(), "k.db"), nil)
+	p, _ := d.AddProject("Wipe", "")
+	s, _ := d.Project(p.ID)
+	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "A"})
+	st := inStory(t, s, a.ID)
+	for _, id := range []string{a.ID, st.ID} {
+		if _, err := s.AddComment("me", "ui", CommentInput{ID: id, Text: "hi"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.DeleteAllTasks("me"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Story(st.ID); err != nil || len(got.Comments) != 1 {
+		t.Fatalf("story after the delete: %+v %v", got, err)
+	}
+	var n int
+	if err := d.db.QueryRow(`SELECT COUNT(*) FROM comments WHERE project=?`, p.ID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("comments left: %d %v", n, err)
+	}
+}
+
+// A linked document's own story: line stays while its task has no story; a line the board wrote goes, also after
+// the project's id prefix changed.
+func TestLinkedDocOwnStory(t *testing.T) {
+	d := openTest(t, filepath.Join(t.TempDir(), "k.db"), nil)
+	repo := t.TempDir()
+	p, _ := d.AddProject("Own", repo)
+	s, _ := d.Project(p.ID)
+	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "A"})
+	doc := filepath.Join(repo, "spec.md")
+	if err := os.WriteFile(doc, []byte("---\nstory: JIRA-12\n---\n# Spec\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetPlan("me", "ui", PlanInput{ID: a.ID, Path: "spec.md"}); err != nil {
+		t.Fatal(err)
+	}
+	if f := readFile(t, doc); !strings.Contains(f, "story: JIRA-12") {
+		t.Fatalf("own story line lost on link:\n%s", f)
+	}
+	body := "# Spec v2"
+	if _, err := s.SetPlan("me", "ui", PlanInput{ID: a.ID, Body: &body}); err != nil {
+		t.Fatal(err)
+	}
+	if f := readFile(t, doc); !strings.Contains(f, "story: JIRA-12") || !strings.Contains(f, body) {
+		t.Fatalf("own story line lost on edit:\n%s", f)
+	}
+	st := inStory(t, s, a.ID)
+	if f := readFile(t, doc); !strings.Contains(f, "story: "+st.ID) {
+		t.Fatalf("board story not written:\n%s", f)
+	}
+	set, _ := getSettings(s.db, s.pid)
+	set.Prefix = "NEW"
+	if err := s.SaveSettings("me", set); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteStory("me", "ui", st.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f := readFile(t, doc); strings.Contains(f, "story:") {
+		t.Fatalf("deleted story still named:\n%s", f)
+	}
+
+	// an imported board keeps its prefix as it is, dash included
+	b, err := s.Board()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Settings.Prefix = "MY-APP"
+	if err := s.Import("me", b); err != nil {
+		t.Fatal(err)
+	}
+	st = inStory(t, s, a.ID)
+	if f := readFile(t, doc); !strings.HasPrefix(st.ID, "MY-APP-") || !strings.Contains(f, "story: "+st.ID) {
+		t.Fatalf("story %s not written:\n%s", st.ID, f)
+	}
+	if err := s.DeleteStory("me", "ui", st.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f := readFile(t, doc); strings.Contains(f, "story:") {
+		t.Fatalf("deleted story with a dashed prefix still named:\n%s", f)
+	}
+}
+
+// Plan files made when Project files is switched on are named in the story file straight away.
+func TestStoryFileNamesBackfilledPlan(t *testing.T) {
+	d := openTest(t, filepath.Join(t.TempDir(), "k.db"), nil)
+	repo := t.TempDir()
+	p, _ := d.AddProject("Late", repo)
+	s, _ := d.Project(p.ID)
+	set, _ := getSettings(s.db, s.pid)
+	set.Storage = ""
+	if err := s.SaveSettings("me", set); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "A"})
+	st := inStory(t, s, a.ID)
+	body := "# A"
+	if _, err := s.SetPlan("me", "ui", PlanInput{ID: a.ID, Body: &body}); err != nil {
+		t.Fatal(err)
+	}
+	set.Storage = StorageFiles
+	if err := s.SaveSettings("me", set); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Task(a.ID)
+	if f := readFile(t, filepath.Join(repo, StoryDir, st.ID+".yml")); got.PlanPath == "" || !strings.Contains(f, "plan_file: "+got.PlanPath) {
+		t.Fatalf("plan %q missing from the story file:\n%s", got.PlanPath, f)
+	}
+}

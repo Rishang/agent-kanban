@@ -1326,7 +1326,8 @@ func (s *Store) RenameLabel(who string, in RenameInput) error {
 
 func (s *Store) DeleteAllTasks(who string) error {
 	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
-		if _, err := tx.Exec(`DELETE FROM comments WHERE project=?`, s.pid); err != nil {
+		// task_id also holds story ids, and the stories stay with their comments
+		if _, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id IN (SELECT id FROM tasks WHERE project=?)`, s.pid, s.pid); err != nil {
 			return Event{}, err
 		}
 		_, err := tx.Exec(`DELETE FROM tasks WHERE project=?`, s.pid)

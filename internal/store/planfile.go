@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -222,7 +223,9 @@ func writePlanFile(dir, rel, body, status, story string, statusOnly bool) error 
 	if statusOnly && len(old) > 0 {
 		next = setFront(string(old), "status", status)
 	}
-	next = setFront(next, "story", story)
+	if story != "" { // without one, reconcile (setPlanFileStory) drops a line the board wrote
+		next = setFront(next, "story", story)
+	}
 	if next == string(old) {
 		return nil
 	}
@@ -233,8 +236,10 @@ func writePlanFile(dir, rel, body, status, story string, statusOnly bool) error 
 }
 
 // setPlanFileStory puts the board's story in a linked markdown plan file's front matter, touching nothing else:
-// the story is set on the board, so a hand edit of it is put back. A missing file is left missing.
-func setPlanFileStory(dir, rel, story string) error {
+// the story is set on the board, so a hand edit of it is put back. Without a story, only a line naming a board id
+// (one of the project's id prefixes) goes: a linked document may have a story: of its own, such as another
+// tracker's. A missing file is left missing.
+func setPlanFileStory(dir, rel, story string, prefixes map[string]bool) error {
 	abs, err := mdTarget(dir, rel)
 	if err != nil {
 		return err
@@ -246,10 +251,32 @@ func setPlanFileStory(dir, rel, story string) error {
 		}
 		return err
 	}
+	if story == "" {
+		m := frontRe.FindStringSubmatch(string(old))
+		if m == nil {
+			return nil
+		}
+		_, v, _ := strings.Cut(frontKeys["story"].FindString(m[1]), ":")
+		if !prefixes[idPrefix(strings.Trim(strings.TrimSpace(v), `"'`))] {
+			return nil
+		}
+	}
 	if next := setFront(string(old), "story", story); next != string(old) {
 		return writeFileAtomic(abs, []byte(next))
 	}
 	return nil
+}
+
+// idPrefix is the prefix of a board id: KB for KB-12, "" for anything else.
+func idPrefix(id string) string {
+	i := strings.LastIndex(id, "-") // an imported board's prefix can hold a dash
+	if i < 0 {
+		return ""
+	}
+	if _, err := strconv.ParseUint(id[i+1:], 10, 64); err != nil {
+		return ""
+	}
+	return id[:i]
 }
 
 // newPlanPath is where a plan created on the board goes in files mode: PlanDir/<id>-<title>.mdx.
