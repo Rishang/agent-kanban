@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -126,4 +127,98 @@ func TestMigrateCommentAnchor(t *testing.T) {
 	if err := db.db.QueryRow(`SELECT who,quote,reply_to,resolved FROM comments WHERE text='old one'`).Scan(&who, &quote, &reply, &resolved); err != nil || who != "me" || quote != "" || reply != 0 || resolved != 0 {
 		t.Fatalf("old comment after upgrade: %q %q %d %d %v", who, quote, reply, resolved, err)
 	}
+}
+
+// Stories take the same comments as tasks: plain ones, passages of the description, threads, resolve and delete,
+// on the board, in the story file and through an export; deleting the story takes them with it.
+func TestStoryComments(t *testing.T) {
+	d := openTest(t, filepath.Join(t.TempDir(), "k.db"), nil)
+	repo := t.TempDir()
+	p, _ := d.AddProject("SC", repo)
+	s, _ := d.Project(p.ID)
+	a, _ := s.CreateTask("me", "ui", TaskInput{Title: "A"})
+	st, _ := s.CreateStory("me", "ui", StoryInput{Title: "Search"})
+
+	plain, err := s.AddComment("claude", "mcp", CommentInput{ID: st.ID, Text: "scope?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev, _ := s.Events(1); ev[0].Action != "commented on" || ev[0].TaskID != st.ID {
+		t.Fatalf("event: %+v", ev[0])
+	}
+	if _, err := s.AddComment("me", "ui", CommentInput{ID: st.ID, Text: "x", Anchor: &Anchor{Quote: "goal"}}); err == nil || !strings.Contains(err.Error(), "no description") {
+		t.Fatalf("passage comment on an empty description: %v", err)
+	}
+	if _, err := s.UpdateStory("me", "ui", StoryPatch{ID: st.ID, Description: ptrS("## Goal\nfind things fast")}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.AddComment("me", "ui", CommentInput{ID: st.ID, Text: "how fast?", Anchor: &Anchor{Quote: " things  fast", Section: "Goal", PlanVersion: 7}})
+	if err != nil || c.Quote != "things fast" || c.PlanVersion != 0 || c.Section != "Goal" {
+		t.Fatalf("passage comment: %+v %v", c, err)
+	}
+	r, err := s.AddComment("claude", "mcp", CommentInput{ID: st.ID, Text: "under 100 ms", ReplyTo: c.ID})
+	if err != nil || r.ReplyTo != c.ID {
+		t.Fatalf("reply: %+v %v", r, err)
+	}
+	if _, err := s.AddComment("me", "ui", CommentInput{ID: a.ID, Text: "x", ReplyTo: c.ID}); err == nil {
+		t.Fatal("replied on a task to a story's comment")
+	}
+	if err := s.ResolveComment("claude", "mcp", st.ID, c.ID, true); err == nil {
+		t.Fatal("agent resolved a comment")
+	}
+	if err := s.ResolveComment("me", "ui", st.ID, c.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteComment("me", "ui", a.ID, plain.ID); err == nil {
+		t.Fatal("deleted a story's comment through a task")
+	}
+	if _, err := s.AddComment("me", "ui", CommentInput{ID: "KB-99", Text: "x"}); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("unknown item: %v", err)
+	}
+
+	got, _ := s.Story(st.ID)
+	if len(got.Comments) != 3 || !got.Comments[1].Resolved || got.Updated < c.T {
+		t.Fatalf("story: %+v", got)
+	}
+	if ta, _ := s.Task(a.ID); len(ta.Comments) != 0 {
+		t.Fatalf("task got the story's comments: %+v", ta.Comments)
+	}
+	b, _ := s.Board()
+	if len(b.Stories) != 1 || len(b.Stories[0].Comments) != 3 || len(b.Tasks[0].Comments) != 0 {
+		t.Fatalf("board: %+v", b.Stories)
+	}
+	f, err := ParseTicket([]byte(readFile(t, filepath.Join(repo, StoryDir, st.ID+".yml"))))
+	if err != nil || len(f.Comments) != 3 || f.Comments[1].Quote != "things fast" || f.Comments[2].ReplyTo != c.ID {
+		t.Fatalf("story file: %+v %v", f.Comments, err)
+	}
+
+	// an export keeps them, replies re-linked to the new ids
+	p2, _ := d.AddProject("SC2", "")
+	s2, _ := d.Project(p2.ID)
+	if err := s2.Import("me", b); err != nil {
+		t.Fatal(err)
+	}
+	st2, _ := s2.Story(st.ID)
+	if len(st2.Comments) != 3 || st2.Comments[2].ReplyTo != st2.Comments[1].ID || st2.Comments[1].Quote != "things fast" {
+		t.Fatalf("import: %+v", st2.Comments)
+	}
+
+	if err := s.DeleteStory("me", "ui", st.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := s.CommentCounts(); n[st.ID] != 0 {
+		t.Fatal("story comments survived its delete")
+	}
+	if ev, _ := s.Events(1); !strings.Contains(ev[0].Detail, "3 comment(s) deleted") {
+		t.Fatalf("delete event: %+v", ev[0])
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }

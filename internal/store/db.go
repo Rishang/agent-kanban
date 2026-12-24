@@ -83,6 +83,9 @@ var schema = []string{
 		labels TEXT NOT NULL DEFAULT '[]', checklist TEXT NOT NULL DEFAULT '[]', pos REAL NOT NULL, created INTEGER NOT NULL,
 		updated INTEGER NOT NULL, link TEXT NOT NULL DEFAULT '', human INTEGER NOT NULL DEFAULT 0, parent TEXT NOT NULL DEFAULT '',
 		plan TEXT NOT NULL DEFAULT '', plan_status TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, plan_path TEXT NOT NULL DEFAULT '', plan_approved INTEGER NOT NULL DEFAULT 0, plan_updated INTEGER NOT NULL DEFAULT 0,
+		story TEXT NOT NULL DEFAULT '', PRIMARY KEY (project, id))`,
+	`CREATE TABLE IF NOT EXISTS stories (project TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, descr TEXT NOT NULL DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'open', labels TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, updated INTEGER NOT NULL,
 		PRIMARY KEY (project, id))`,
 	`CREATE TABLE IF NOT EXISTS comments (id INTEGER PRIMARY KEY, project TEXT NOT NULL, task_id TEXT NOT NULL, who TEXT NOT NULL,
 		text TEXT NOT NULL, t INTEGER NOT NULL, quote TEXT NOT NULL DEFAULT '', prefix TEXT NOT NULL DEFAULT '', suffix TEXT NOT NULL DEFAULT '',
@@ -208,6 +211,8 @@ func (d *DB) migrate() error {
 		{`SELECT plan_approved FROM tasks LIMIT 0`, []string{add("plan_approved", `INTEGER NOT NULL DEFAULT 0`)}},
 		// when the plan last changed (the task's own `updated` also moves on comments and column moves); existing plans start from it.
 		{`SELECT plan_updated FROM tasks LIMIT 0`, []string{add("plan_updated", `INTEGER NOT NULL DEFAULT 0`), `UPDATE tasks SET plan_updated=updated WHERE plan<>''`}},
+		// the story a task is in (optional).
+		{`SELECT story FROM tasks LIMIT 0`, []string{add("story", `TEXT NOT NULL DEFAULT ''`)}},
 		// comments on a passage of a plan (quote anchor), replies and resolving; defaults leave old comments plain.
 		{`SELECT quote FROM comments LIMIT 0`, []string{cadd("quote", `TEXT NOT NULL DEFAULT ''`), cadd("prefix", `TEXT NOT NULL DEFAULT ''`),
 			cadd("suffix", `TEXT NOT NULL DEFAULT ''`), cadd("section", `TEXT NOT NULL DEFAULT ''`), cadd("plan_version", `INTEGER NOT NULL DEFAULT 0`),
@@ -464,9 +469,14 @@ func (d *DB) syncOnce(ctx context.Context) {
 	}
 	d.stMu.Unlock()
 	if pulled {
-		d.reconcileAll() // pulled rows changed the boards without a local write
-		d.publish("", Event{T: now, Who: "sync", Via: "sync", Action: "pulled remote changes"})
+		d.pulled()
 	}
+}
+
+// pulled follows a pull that brought changes: rows changed on every board without a local write.
+func (d *DB) pulled() {
+	d.reconcileAll()
+	d.publish("", Event{T: time.Now().UnixMilli(), Who: "sync", Via: "sync", Action: "pulled remote changes"})
 }
 
 // pullBeforeID narrows the window in which two synced machines pick the same task number.
@@ -480,8 +490,11 @@ func (d *DB) pullBeforeID() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	d.mu.Lock()
-	sdb.Pull(ctx) // offline: carry on with the local counter
+	changed, err := sdb.Pull(ctx) // offline: carry on with the local counter
 	d.mu.Unlock()
+	if err == nil && changed { // the next sync won't see these again
+		d.pulled()
+	}
 }
 
 func (d *DB) publish(project string, e Event) {
@@ -654,6 +667,7 @@ func (d *DB) RenameProject(id, name string) error {
 
 // RemoveProject deletes a project and everything in it.
 func (d *DB) RemoveProject(id string) error {
+	st, _ := getSettings(d.db, id) // gone after the delete
 	err := d.write(func(tx *sql.Tx) (string, Event, error) {
 		var n int
 		if err := tx.QueryRow(`SELECT count(*) FROM projects`).Scan(&n); err != nil {
@@ -667,6 +681,7 @@ func (d *DB) RemoveProject(id string) error {
 	})
 	if err == nil {
 		d.forgetDir(id)
+		d.unmirror(id, st.Storage)
 		d.publish("", Event{T: time.Now().UnixMilli(), Who: d.me, Via: "ui", Action: "projects changed"})
 	}
 	return err
@@ -678,8 +693,8 @@ func (d *DB) RemoveProject(id string) error {
 // logged, never returned: the write already succeeded. A plan's own edits are written to its file by SetPlan,
 // inside the transaction, where it can check the file didn't move on first.
 func (d *DB) reconcile(pid string) {
+	d.linkPlanFiles(pid) // first: ticket and story files name the plan files it links
 	d.exportTickets(pid)
-	d.linkPlanFiles(pid)
 	d.mirror(pid)
 }
 
@@ -766,7 +781,11 @@ func (d *DB) writeTx(fn func(tx *sql.Tx) (string, Event, error)) (string, Event,
 			return "", Event{}, err
 		}
 	}
-	if err := d.commit(tx, pid); err != nil {
+	scope := pid
+	if e.everywhere {
+		scope = ""
+	}
+	if err := d.commit(tx, scope); err != nil {
 		return "", Event{}, err
 	}
 	if r, ok := d.sync.(recorder); ok && e.ID != 0 {
@@ -791,6 +810,7 @@ type Hit struct {
 	Updated     int64    `json:"updated"`
 	Where       string   `json:"where,omitempty"`   // field the best text match was in
 	Snippet     string   `json:"snippet,omitempty"` // context around a description/comment match
+	Story       bool     `json:"story,omitempty"`   // a story, not a task: no column, priority or assignee
 	score       int
 }
 
@@ -853,7 +873,7 @@ func snippet(text, term string) string {
 	return s
 }
 
-// Search ranks tasks in every project. An empty query returns recently updated tasks.
+// Search ranks tasks and stories in every project (filters on task fields leave stories out). An empty query returns recently updated tasks.
 // ponytail: scans all tasks in memory; fine for thousands, add FTS if boards get huge.
 func (d *DB) Search(raw string, limit int) ([]Hit, error) {
 	q := parseQuery(raw)
@@ -879,6 +899,17 @@ func (d *DB) Search(raw string, limit int) ([]Hit, error) {
 		tasks, err := searchTasks(d.db, p.ID, len(q.terms) > 0)
 		if err != nil {
 			return nil, err
+		}
+		stories := map[string]bool{} // searched as tasks with only the fields a story has
+		if (len(q.terms) > 0 || len(q.label) > 0) && len(q.who)+len(q.col)+len(q.prio)+len(q.status) == 0 {
+			sts, err := getStories(d.db, p.ID, nil)
+			if err != nil {
+				return nil, err
+			}
+			for _, st := range sts {
+				stories[st.ID] = true
+				tasks = append(tasks, Task{ID: st.ID, Title: st.Title, Description: st.Description, Labels: st.Labels, Updated: st.Updated})
+			}
 		}
 		fin := Finished(cols)
 		done, _ := DoneColumn(cols)
@@ -918,7 +949,7 @@ func (d *DB) Search(raw string, limit int) ([]Hit, error) {
 				continue
 			}
 			h := Hit{Project: p.ID, ProjectName: p.Name, ID: t.ID, Title: t.Title, Column: t.Column, ColumnName: colName[t.Column],
-				Priority: t.Priority, Assignee: t.Assignee, Labels: t.Labels, Human: t.Human, Updated: t.Updated}
+				Priority: t.Priority, Assignee: t.Assignee, Labels: t.Labels, Human: t.Human, Updated: t.Updated, Story: stories[t.ID]}
 			matched := true
 			for _, term := range q.terms {
 				id, title, desc := strings.ToLower(t.ID), strings.ToLower(t.Title), strings.ToLower(t.Description)
@@ -983,7 +1014,6 @@ func searchTasks(q querier, pid string, text bool) ([]Task, error) {
 		return nil, err
 	}
 	var out []Task
-	idx := map[string]int{}
 	for rows.Next() {
 		var t Task
 		var labels string
@@ -995,29 +1025,20 @@ func searchTasks(q querier, pid string, text bool) ([]Task, error) {
 		if t.Labels == nil {
 			t.Labels = []string{}
 		}
-		idx[t.ID] = len(out)
 		out = append(out, t)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil || !text {
 		return out, err
 	}
-	crows, err := q.Query(`SELECT task_id,who,text FROM comments WHERE project=? ORDER BY id`, pid)
+	cm, err := commentsByItem(q, pid)
 	if err != nil {
 		return nil, err
 	}
-	defer crows.Close()
-	for crows.Next() {
-		var c Comment
-		var tid string
-		if err := crows.Scan(&tid, &c.Who, &c.Text); err != nil {
-			return nil, err
-		}
-		if i, ok := idx[tid]; ok {
-			out[i].Comments = append(out[i].Comments, c)
-		}
+	for i := range out {
+		out[i].Comments = cm[out[i].ID]
 	}
-	return out, crows.Err()
+	return out, nil
 }
 
 func putMeta(q querier, key string, v any) error {
