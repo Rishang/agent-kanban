@@ -7,9 +7,11 @@ icon: stack
 tag: New
 ---
 import Callout from '../components/Callout.astro';
+import Clip from '../components/Clip.astro';
+import { url as site } from '../docs';
 
 <Callout type="note" title="New">
-Stories are a recent addition. On an older release these tools and the **Stories** rail are not there yet.
+Stories come after release v0.4.0. In v0.4.0 and older, these tools and the **Stories** rail are not there yet.
 </Callout>
 
 A **story** is a larger piece of work. It groups tasks, and with them their plans. Stories are optional: a task, and
@@ -18,6 +20,9 @@ its plan, need not be in one. A story with three planned tasks has three plans; 
 ![The Stories view: a story with its description, progress, tasks and plans](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/stories.png)
 
 ## Use a story
+
+<Clip name="stories-create" label="Creating a story, writing its description in markdown and typing three tasks into it"
+  caption="Type a title, describe the goal, add the tasks." />
 
 1. **Create it.** Open **Stories** on the left rail, type a title and press Enter. Or ask your agent: "make a story for
    faster search and split it into tasks".
@@ -37,6 +42,9 @@ its plan, need not be in one. A story with three planned tasks has three plans; 
 
 ## Status and progress
 
+<Clip name="stories-progress" label="Claude attaches a plan to a task of the story, a person approves it, and the progress bar fills as tasks finish"
+  caption="Claude plans a task, you approve it, and the story's progress follows as tasks finish." />
+
 A story's **status** (`open`, `in-progress`, `done`, `closed`) is set by a person on the board. Its **progress** (tasks
 done, plans implemented, plans awaiting review) is derived from its tasks and never changes the status.
 
@@ -45,12 +53,18 @@ done, plans implemented, plans awaiting review) is derived from its tasks and ne
 - The **Stories** rail lists every story with its progress. Open one to edit its title and description, set its
   status and open its tasks' plans.
 - A task's drawer has a **Story** field; that is how a task joins a story. Cards show their story; click its name to open it.
+- `/` or `⌘K` finds stories by title, description and label, next to tasks.
 
 ![The Story field in a task's drawer](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/story-task.png)
 
 ![Board cards showing their story's name](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/story-board.png)
 
+<img src={site('media/stories-search.webp')} width="1920" height="1200" loading="lazy" alt="Search for the word search: it lists a task and a story" />
+
 ## Comments
+
+<Clip name="stories-comments" label="Selecting a passage of a story, asking @claude about it, reading the reply in the thread and resolving it"
+  caption="Select a passage, ask @claude, read the answer in place, resolve it." />
 
 A story takes comments the way a plan does: select text in its description to comment on that passage (threads,
 resolve, marked outdated when the text changes), or comment on the whole story. Agents read them with `get_story` and

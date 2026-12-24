@@ -147,7 +147,10 @@ kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--b
 .prose th, .prose td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .prose th { font-weight: 600; color: var(--muted); font-size: 12.5px; text-transform: uppercase; letter-spacing: .04em; }
 .prose blockquote { margin: 0 0 16px; padding: 4px 18px; border-left: 3px solid var(--accent); color: var(--muted); }
-.prose img { max-width: 100%; border-radius: 11px; border: 1px solid var(--border); }
+.prose img { max-width: 100%; height: auto; border-radius: 11px; border: 1px solid var(--border); }
+.clip { margin: 22px 0; min-width: 0; }
+.clip video { display: block; width: 100%; height: auto; border-radius: 11px; border: 1px solid var(--border); background: #111; }
+.clip figcaption { margin-top: 8px; color: var(--muted); font-size: 13.5px; }
 .prose hr { border: 0; border-top: 1px solid var(--border); margin: 32px 0; }
 .prose .mermaid { display: flex; justify-content: center; padding: 18px; margin: 0 0 18px; border: 1px solid var(--border); border-radius: 11px; background: var(--panel); }
 .prose details { border: 1px solid var(--border); border-radius: 11px; padding: 10px 16px; margin: 0 0 16px; background: var(--panel); }
@@ -197,6 +200,14 @@ kbd { font: 500 11px var(--mono); color: var(--muted); border: 1px solid var(--b
 .hero-links { display: flex; align-items: center; gap: 18px; margin-top: 24px; }
 .ghost { color: var(--muted); font-weight: 500; font-size: 14px; border-bottom: 1px dashed var(--border); }
 .ghost:hover { color: var(--text); border-color: var(--muted); }
+.ghost.new b { color: var(--hs); font-weight: 600; margin-right: 2px; }
+.spotlight { display: grid; grid-template-columns: minmax(260px, 2fr) minmax(0, 3fr); gap: 36px; align-items: center; padding: 24px 40px 48px; }
+.spotlight h2 { font: 500 34px/1.15 var(--serif); font-optical-sizing: none; font-variation-settings: 'opsz' 18; letter-spacing: -.015em; margin: 12px 0 10px; }
+.spotlight p, .spotlight li { color: var(--muted); line-height: 1.6; } .spotlight p { margin: 0; }
+.spotlight ul { margin: 14px 0 22px; padding-left: 18px; } .spotlight li { margin: 6px 0; }
+.spotlight .clip { margin: 0; }
+@media (max-width: 1100px) { .spotlight { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .spotlight { padding: 8px 20px 40px; } }
 .features { padding: 8px 40px 48px; }
 .features h2 { font: 400 34px/1.15 var(--serif); letter-spacing: -.015em; margin: 0 0 6px; }
 .features > p { color: var(--muted); margin: 0 0 18px; }

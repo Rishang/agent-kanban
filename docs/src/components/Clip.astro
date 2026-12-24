@@ -1,0 +1,21 @@
+---
+// A silent screen recording: public/media/<name>.mp4 with <name>.webp as its still. Plays while on screen,
+// unless the reader asked for less motion; the controls always work.
+import { url } from '../docs';
+interface Props { name: string; label: string; caption?: string }
+const { name, label, caption } = Astro.props;
+---
+<figure class="clip">
+  <video src={url(`media/${name}.mp4`)} poster={url(`media/${name}.webp`)} width="1600" height="1000" aria-label={label}
+    muted loop playsinline controls preload="none"></video>
+  {caption && <figcaption>{caption}</figcaption>}
+</figure>
+<script>
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const seen = new IntersectionObserver((es) => es.forEach(({ target, isIntersecting }) => {
+      const v = target as HTMLVideoElement;
+      if (isIntersecting) v.play().catch(() => {}); else v.pause();
+    }), { threshold: 0.4 });
+    document.querySelectorAll('.clip video').forEach((v) => seen.observe(v));
+  }
+</script>

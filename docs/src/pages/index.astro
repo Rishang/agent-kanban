@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import Clip from '../components/Clip.astro';
 import { columns, byColumn, url } from '../docs';
 import { features } from '../features';
 ---
@@ -13,6 +14,7 @@ import { features } from '../features';
       <div class="hero-links">
         <a class="btn" href={url('quick-start/')}>Quick start <Icon name="arrow" size={15} /></a>
         <a class="ghost" href="#features">Every feature at a glance</a>
+        <a class="ghost new" href="#stories"><b>New</b> Stories</a>
       </div>
     </div>
     <svg class="hero-art" viewBox="0 0 360 200" aria-hidden="true">
@@ -58,6 +60,22 @@ import { features } from '../features';
         </div>
       );
     })}
+  </section>
+
+  <section class="spotlight" id="stories" style="--c:var(--hs)">
+    <div>
+      <span class="pill">New</span>
+      <h2>Stories: the bigger picture</h2>
+      <p>Group tasks, and their plans, into one larger piece of work. You write the goal; agents plan and build the
+        tasks; the story shows how far along it is.</p>
+      <ul>
+        <li>Progress follows the tasks by itself: done, plans implemented, plans waiting for you.</li>
+        <li>Comment on any passage and <code>@claude</code> answers in the thread.</li>
+        <li>Agents get story tools and a skill of their own.</li>
+      </ul>
+      <a class="btn" href={url('stories/')}>Read about stories <Icon name="arrow" size={15} /></a>
+    </div>
+    <Clip name="stories-progress" label="Claude plans a task of a story, a person approves the plan, and the story's progress bar fills as tasks finish" />
   </section>
 
   <section class="features" id="features">
