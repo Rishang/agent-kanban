@@ -9,12 +9,24 @@ tag: New
 import Callout from '../components/Callout.astro';
 
 <Callout type="note" title="New">
-Stories arrive with [PR #28](https://github.com/Rishang/agent-kanban/pull/28). On an older release these tools and the
-**Stories** rail are not there yet.
+Stories are a recent addition. On an older release these tools and the **Stories** rail are not there yet.
 </Callout>
 
 A **story** is a larger piece of work. It groups tasks, and with them their plans. Stories are optional: a task, and
 its plan, need not be in one. A story with three planned tasks has three plans; a new story starts empty.
+
+![The Stories view: a story with its description, progress, tasks and plans](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/stories.png)
+
+## Use a story
+
+1. **Create it.** Open **Stories** on the left rail, type a title and press Enter. Or ask your agent: "make a story for
+   faster search and split it into tasks".
+2. **Describe it.** Write the goal and scope in markdown, and add labels.
+3. **Add tasks.** Pick the story in a task's **Story** field, or let the agent create tasks with `story=KB-1`.
+   Sub-tasks come along with their parent.
+4. **Follow it.** The story counts tasks done, plans implemented and plans waiting for your review. Click a task to
+   open it, or its plan badge to read the plan.
+5. **Close it.** Set the status yourself when the work is done; progress never changes it.
 
 ## Rules
 
@@ -31,13 +43,19 @@ done, plans implemented, plans awaiting review) is derived from its tasks and ne
 
 - The **Stories** rail lists every story with its progress. Open one to edit its title and description, set its
   status and open its tasks' plans.
-- A task's drawer has a **Story** field; that is how a task joins a story. Cards show their story.
+- A task's drawer has a **Story** field; that is how a task joins a story. Cards show their story; click its name to open it.
+
+![The Story field in a task's drawer](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/story-task.png)
+
+![Board cards showing their story's name](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/story-board.png)
 
 ## Comments
 
 A story takes comments the way a plan does: select text in its description to comment on that passage (threads,
 resolve, marked outdated when the text changes), or comment on the whole story. Agents read them with `get_story` and
 answer with `add_comment reply_to`; only a person resolves one. `@claude` on a story wakes the agent like on a task.
+
+![A comment on a passage of a story, answered by claude in the thread](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/story-comments.png)
 
 ## For agents
 
@@ -60,9 +78,14 @@ Deleting a story deletes its comments. Its tasks stay, with their plans, and lea
 ## Files and mirrors
 
 With [Project files](/project-files/) on, every story is also written to `.agent-kanban/stories/<id>.yml`, and plan
-files name their `story:`. The [Supabase mirror](/supabase-mirror/) adds a `story` column.
+files name their `story:`. The board owns that key: it puts back a hand edit, and replaces a `story:` of your own in a
+linked document once its task joins a story. If your other tracker uses the same id prefix as the board, the board takes
+your line for its own and removes it. The [Supabase mirror](/supabase-mirror/) adds a `story` column.
 
 <Callout type="warn" title="Upgrading">
 Board documents (`state export`, S3 / folder storage) move to version 2: older versions open such a board read-only
 and refuse to import it. Upgrade every machine together.
+
+On a shared Turso board an older server keeps working but doesn't know about stories: a sub-task it creates under a
+task in a story starts outside that story, until an upgraded server next updates the parent.
 </Callout>
