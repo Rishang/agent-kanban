@@ -126,15 +126,17 @@ func TestAgentSchema(t *testing.T) {
 
 func TestListPlans(t *testing.T) {
 	tasks := []store.Task{
-		{ID: "KB-1", Title: "Offline", Plan: "# Offline task list\n\nQueue edits in SQLite so they survive restarts.\n\n## Steps\nUse a sync worker.", PlanStatus: "awaiting", PlanVersion: 2, Updated: 2},
-		{ID: "KB-2", Title: "Push", Plan: "# Android 15 push\n\nCreate a notification channel.\n\n## Risks\nOEM battery savers.", PlanStatus: "approved", PlanVersion: 1, Updated: 3},
-		{ID: "KB-3", Title: "Page", PlanFormat: "html", PlanStatus: "draft", PlanVersion: 1, Updated: 1,
+		{ID: "KB-1", PlanID: "KBP-7", Title: "Offline", Plan: "# Offline task list\n\nQueue edits in SQLite so they survive restarts.\n\n## Steps\nUse a sync worker.", PlanStatus: "awaiting", PlanVersion: 2, Updated: 2},
+		{ID: "KB-2", PlanID: "KBP-8", Title: "Push", Plan: "# Android 15 push\n\nCreate a notification channel.\n\n## Risks\nOEM battery savers.", PlanStatus: "approved", PlanVersion: 1, Updated: 3},
+		{ID: "KB-3", PlanID: "KBP-9", Title: "Page", PlanFormat: "html", PlanStatus: "draft", PlanVersion: 1, Updated: 1,
 			Plan: `<!DOCTYPE html><html><head><style>.x{}</style></head><body><h1>Cache &amp; prompts</h1><p class="lede">Reuse the prompt cache.</p><p>offline mention</p></body></html>`},
 		{ID: "KB-4", Title: "No plan"},
+		{ID: "KB-5", PlanID: "KBP-7", Title: "Sync", Plan: "# Offline task list", PlanStatus: "awaiting", PlanVersion: 2, Created: 1},
+		{ID: "KB-6", PlanID: "KBP-7", Title: "Mine", Plan: "# Offline task list", PlanStatus: "awaiting", PlanVersion: 2, Human: true},
 	}
 	out, err := listPlans(tasks, PlansInput{}, "u/")
-	if err != nil || !strings.HasPrefix(out, "3 plan(s)") || !strings.Contains(out, `KB-3 {plan v1 draft} "Cache & prompts"`) ||
-		!strings.Contains(out, "Reuse the prompt cache.") || !strings.Contains(out, "Queue edits in SQLite so they survive restarts.") ||
+	if err != nil || !strings.HasPrefix(out, "3 plan(s)") || !strings.Contains(out, `KBP-9 {v1 draft} "Cache & prompts" of KB-3 "Page"`) ||
+		!strings.Contains(out, "Reuse the prompt cache.") || !strings.Contains(out, `KBP-7 {v2 awaiting} "Offline task list" of KB-1 "Offline", KB-5 "Sync"`) || strings.Contains(out, "KB-6") || !strings.Contains(out, "Queue edits in SQLite so they survive restarts.") ||
 		strings.Index(out, "KB-2") > strings.Index(out, "KB-1") {
 		t.Fatalf("list = %s %v", out, err)
 	}
@@ -181,7 +183,7 @@ func TestPlanCommentsText(t *testing.T) {
 		t.Fatal("no comments should add nothing")
 	}
 	// get_story lists the rest in full: the plain comment, not the passage threads (open or resolved)
-	if got := plainComments(task.Comments); len(got) != 1 || got[0].ID != 1 {
-		t.Fatalf("plainComments = %+v", got)
+	if got := store.PlainComments(task.Comments); len(got) != 1 || got[0].ID != 1 {
+		t.Fatalf("PlainComments = %+v", got)
 	}
 }

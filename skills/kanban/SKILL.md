@@ -26,7 +26,7 @@ Close, don't finish, a task that shouldn't be done (duplicate, obsolete, out of 
 
 **Sub-tasks** (if `create_task` accepts `parent`): break a larger task into sub-tasks one level deep with `parent: KB-20`; a sub-task can't have its own. `list_tasks` marks sub-tasks `↳KB-20` and parents `{sub-tasks 1/4}`, and `get_task` lists them. Work on the sub-tasks, not the parent: `next_task` skips a parent while any sub-task is open, and you can't finish it until they are all done or closed.
 
-**Plans:** an implementation plan is a document attached to a task and approved by a human; it is not the `start_task` note and not a list of tasks. Use the `kanban-plan` skill to write one; if that skill is not installed, ask the user to run `npx skills add Rishang/agent-kanban`. Build only once `get_plan` says `approved`: a human approves plans on the board, never you.
+**Plans:** an implementation plan (`KBP-7`) is a document attached to a task, or shared by several, and approved by a human; a sub-task without its own is under its parent's; it is not the `start_task` note and not a list of tasks. Use the `kanban-plan` skill to write one; if that skill is not installed, ask the user to run `npx skills add Rishang/agent-kanban`. Build only once `get_plan` says `approved`: a human approves plans on the board, never you.
 
 **Stories:** a story (optional) groups tasks and their plans; `get_task` shows a task's story as `⊂KBS-9`. When the user asks to create, show, edit or delete stories, use the `kanban-stories` skill.
 

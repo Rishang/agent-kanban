@@ -54,7 +54,7 @@ func TestStateRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	sb, _ := b.Project(p.ID)
-	if n, _ := sb.CreateTask("me", "ui", TaskInput{Title: "two"}); n.ID != "KB-2" {
+	if n, _ := sb.CreateTask("me", "ui", TaskInput{Title: "two"}); n.ID != "KB-3" { // 2 went to the plan
 		t.Fatalf("task counter not carried over: new task is %s", n.ID)
 	}
 }

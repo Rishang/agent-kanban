@@ -276,3 +276,46 @@ func TestBareStoryNumber(t *testing.T) {
 		t.Errorf("task's story = %q, want KBS-2", in.Story)
 	}
 }
+
+// Agents share one plan between tasks, read it from any of them, by its own id or from a sub-task, and are told
+// not to start building before it is approved.
+func TestSharedPlanTools(t *testing.T) {
+	ts, s := testBoard(t)
+	call := func(tool, body string, want ...string) string {
+		t.Helper()
+		_, out := do(t, "POST", ts.URL+"/utcp/"+tool+"?agent=bot", body, "Content-Type: application/json")
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s %s: no %q in\n%s", tool, body, w, out)
+			}
+		}
+		return out
+	}
+	for _, title := range []string{"One", "Two", "Three"} {
+		s.CreateTask("me", "ui", store.TaskInput{Title: title})
+	}
+	s.CreateTask("me", "ui", store.TaskInput{Title: "Part", Parent: "KB-1"})
+	call("set_plan", `{"id":"1","body":"# Search\n\nstep","tasks":["2"]}`, "Plan KBP-5 of KB-1, also covers KB-2 is v1 awaiting")
+	call("list_plans", `{}`, "1 plan(s)", `KBP-5 {v1 awaiting} "Search" of KB-1 "One", KB-2 "Two"`)
+	for _, id := range []string{"1", "5", "KBP-5"} {
+		call("get_plan", `{"id":"`+id+`"}`, "plan KBP-5 of KB-1", "also covers KB-2")
+	}
+	call("get_plan", `{"id":"4"}`, "KB-4 has no plan of its own; it is a sub-task of KB-1", "plan KBP-5 of KB-1", "step")
+	call("get_task", `{"id":"4"}`, "plan: KBP-5 v1 awaiting", "it is the parent's")
+	call("get_task", `{"id":"5"}`, "KBP-5 is a plan, not a task")
+	call("start_task", `{"id":"4"}`, "Its plan KBP-5 (of KB-1) is awaiting: don't build")
+	if out := call("start_task", `{"id":"3"}`); strings.Contains(out, "plan") {
+		t.Errorf("a task without a plan got a warning: %s", out)
+	}
+	if _, err := s.SetPlan("me", "ui", store.PlanInput{ID: "KBP-5", Status: "approved", Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if out := call("start_task", `{"id":"2"}`); strings.Contains(out, "don't build") {
+		t.Errorf("approved plan still warned about: %s", out)
+	}
+	call("add_comment", `{"id":"5","text":"done"}`, "Commented on KB-1")
+	call("set_plan", `{"id":"3","body":"# Mine","tasks":["1"]}`, "already has a plan, KBP-5")
+	call("set_plan", `{"id":"KBP-5","tasks":["3"]}`, "also covers KB-2, KB-3 is v1 approved")
+	call("set_plan", `{"id":"KBP-5","body":""}`, "Removed the plan")
+	call("list_plans", `{}`, "0 plan(s)")
+}

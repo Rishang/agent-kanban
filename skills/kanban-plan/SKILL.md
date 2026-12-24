@@ -1,6 +1,6 @@
 ---
 name: kanban-plan
-description: Write the implementation plan for a coding task as markdown/MDX, attach it to its task on the agent-kanban board with set_plan, and wait for a human to approve it on the board before writing code. Use when the user is about to start a feature, refactor, migration, larger bug fix, or a new service, project or system design, and wants a plan, spec, design or architecture first, or says "plan this out", "spec before we code", "plan first", "design this", "don't start coding yet". Works with the kanban skill; not for non-software plans.
+description: Write the implementation plan for a coding task as markdown/MDX, attach it to its task (or the several tasks it covers) on the agent-kanban board with set_plan, and wait for a human to approve it on the board before writing code. Use when the user is about to start a feature, refactor, migration, larger bug fix, or a new service, project or system design, and wants a plan, spec, design or architecture first, or says "plan this out", "spec before we code", "plan first", "design this", "don't start coding yet". Works with the kanban skill; not for non-software plans.
 ---
 
 # Kanban plans: approve before building
@@ -13,7 +13,7 @@ For a feature, refactor, migration or any change the user would want to see befo
 - `plans: on the board` → write the file anywhere (`.agent-kanban/plans/` is a good home) and send it with `set_plan id path=…` after every revision; the board keeps its own copy.
 
 1. **Investigate** the code and earlier plans: `list_plans q=<topic>` (BM25-ranked, with each plan's one-line description) or `list_plans regex=…` finds related or superseded plans. Note real paths, symbols and consumers of anything you change. For anything outside the repo (a library, a service, an API), read its current docs instead of recalling them, and note the version you checked and what you could not confirm. Ask the user at most two questions, only ones that change the plan's shape; everything else becomes a stated assumption.
-2. **Write** the plan for one task. If the work has no task yet, create it first (`list_tasks q=…` to check, then `create_task`); a plan always hangs off a task id. Write `.agent-kanban/plans/<task-id>-<kebab-title>.mdx` using the outline below, then `set_plan id path=.agent-kanban/plans/…` (`body=` only if you can't write files). It becomes a version with status `awaiting`.
+2. **Write** the plan. A task has at most one plan; a plan covers one task or several (see **One plan or several** below). If the work has no task yet, create it first (`list_tasks q=…` to check, then `create_task`); a plan always hangs off at least one task. Write `.agent-kanban/plans/<task-id>-<kebab-title>.mdx` using the outline below, then `set_plan id path=.agent-kanban/plans/…` (`body=` only if you can't write files); add `tasks=[13,14]` when it covers more tasks. The plan gets its own id, like `KBP-7`, and becomes a version with status `awaiting`.
 3. **Ask for review:** give the user the task url and a three-line summary (goal, approach, biggest risk). Don't paste the plan.
 
 ```
@@ -27,9 +27,19 @@ draft: not ready for review (you or the human set it). superseded: replaced by a
 4. **Wait.** Build nothing until `get_plan` says `approved`; only a human sets it, with Approve on the board (a human's edit there is a new version, awaiting again). When the user replies in chat, call `get_plan` again: they may have edited it, set it back to `draft`, or commented on the task (`get_task`) or on passages. Approved in chat but not on the board? Ask them to click Approve. While you wait, start the task's comment watch where your harness and release support it (kanban skill, **@mentions wake you**) if it isn't running, so a reviewer's `@<you>` comment wakes you to answer or revise.
 5. **Revise** by editing the file (board mode: `set_plan path=` again). Before your first revision read [revising.md](revising.md): from version 2 the plan needs a `## Changelog` line per version, and each passage comment `get_plan` lists needs a reply.
 6. **Build.** First turn the `Breakdown:` line into board items, only now that the steps are final, so no unwanted sub-tasks are made: one sub-task per listed step (`create_task parent=<task> title=<step title>`, its description the step's text), the other steps as checklist items (`update_progress add`). If a later approved version changes the steps, close, rename or add sub-tasks to match. On a departure, add a deviation log row and right away call `set_plan id path=… status=implemented-deviations`: a build status sent with the change keeps the approval.
-7. **Finish:** `set_plan id status=implemented` (or `implemented-deviations`), then `finish_task`. A never-approved plan can't be marked implemented. Mark a replaced plan `superseded`.
+7. **Finish:** `set_plan id status=implemented` (or `implemented-deviations`), then `finish_task`. When the plan covers several tasks, finish each task as its part is done and set the build status once, with the last one. A never-approved plan can't be marked implemented. Mark a replaced plan `superseded`.
 
 If `set_plan` says the file changed in the repo, re-read the file and redo your edit.
+
+## One plan or several
+
+A shared plan has one text, one version, one approval and one set of comments: a revision sends it back to `awaiting` for every task on it.
+
+- **One plan, several tasks:** the tasks carry out one design and make sense only together (API + UI + migration of one feature), so a reviewer wants to approve it once. Attach it once and name the rest: `set_plan id=12 path=… tasks=[13,14]`. Say in the steps which task does what.
+- **Separate plans:** the tasks could be approved, changed or dropped on their own, even when they are in the same story. One plan each.
+- **Sub-tasks** need nothing: a sub-task without its own plan is under its parent's, and `get_plan` on it shows that one. Don't attach the parent's plan to them.
+
+Never copy a plan to a second task or send the same file for it as a new plan: two copies are approved and revised apart. To add a task later, `set_plan id=KBP-7 tasks=[15]`; it is refused if that task has a plan already (`set_plan id=15 body=""` takes it off that one). `body=""` with a task's id takes only that task off a shared plan; with the plan's id it removes the plan from all of them. If `set_plan` has no `tasks` option, the server is older: put the plan on one task (the parent, if there is one) and link to it from the others' descriptions.
 
 Outline (drop sections that don't earn their place, except the TL;DR and, from version 2, the Changelog; keep the headings so reviewers can scan). The board's plan reader shows it like an html-plan-report page: plans rail, the plan, and an "On this page" rail built from the `##` headings.
 

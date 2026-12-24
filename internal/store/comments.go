@@ -1,17 +1,19 @@
 package store
 
 import (
+	"cmp"
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
-// Comments hang off an item: a task or a story. Both take their ids from the project's one counter, so the
-// comments table's task_id names either without ambiguity, and so does Event.TaskID. A passage comment quotes
-// the item's text: a task's plan, or a story's description.
+// Comments hang off an item: a task, a plan or a story. All take their ids from the project's one counter, so the
+// comments table's task_id names any of them without ambiguity. A passage comment quotes the item's text: a plan,
+// or a story's description. A plan's threads show on every task on it (Task.Comments), so callers name the task.
 
 type Comment struct {
 	ID   int64  `json:"id"`
@@ -49,9 +51,9 @@ func scanComment(r interface{ Scan(...any) error }, extra ...any) (c Comment, er
 	return
 }
 
-// itemComments is one item's comments, oldest first; never nil.
-func itemComments(q querier, pid, id string) ([]Comment, error) {
-	rows, err := q.Query(`SELECT `+commentCols+` FROM comments WHERE project=? AND task_id=? ORDER BY id`, pid, id)
+// itemComments is one item's comments, oldest first; never nil. A task's include those of its plan (plan, or "").
+func itemComments(q querier, pid, id, plan string) ([]Comment, error) {
+	rows, err := q.Query(`SELECT `+commentCols+` FROM comments WHERE project=? AND task_id IN (?,?) ORDER BY id`, pid, id, plan)
 	if err != nil {
 		return nil, err
 	}
@@ -86,18 +88,35 @@ func commentsByItem(q querier, pid string) (map[string][]Comment, error) {
 	return out, rows.Err()
 }
 
-// commentsOf is id's comments in cm (from commentsByItem); never nil, the UI maps over it.
-func commentsOf(cm map[string][]Comment, id string) []Comment {
-	if cs := cm[id]; cs != nil {
-		return cs
+// commentsOf is itemComments from cm (commentsByItem); never nil, the UI maps over it.
+func commentsOf(cm map[string][]Comment, id, plan string) []Comment {
+	out := append([]Comment{}, cm[id]...)
+	if ps := cm[plan]; plan != "" && len(ps) > 0 {
+		out = append(out, ps...)
+		slices.SortFunc(out, func(a, b Comment) int { return cmp.Compare(a.ID, b.ID) })
 	}
-	return []Comment{}
+	return out
+}
+
+// PlainComments leaves out the passage threads: each passage comment and its replies.
+func PlainComments(cs []Comment) []Comment {
+	passage := map[int64]bool{}
+	var out []Comment
+	for _, c := range cs {
+		if c.Quote != "" && c.ReplyTo == 0 {
+			passage[c.ID] = true
+		} else if !passage[c.ReplyTo] {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // subject is what a comment is on: a task or a story, as AddComment, ResolveComment and DeleteComment need it.
 type subject struct {
 	id      string
 	story   bool   // a story; else a task
+	plan    string // the plan the task is on, or "": its passage threads belong to the plan
 	text    string // what a passage comment quotes: the task's plan, the story's description
 	version int    // the plan's version; 0 on a story
 }
@@ -110,10 +129,15 @@ func (sj subject) what() string {
 	return "plan"
 }
 
-// findSubject looks up the task or story id names.
+// findSubject looks up the task or story id names; a plan's id names its lead task.
 func (s *Store) findSubject(q querier, id string) (subject, error) {
+	id, err := planTask(q, s.pid, id)
+	if err != nil {
+		return subject{}, err
+	}
 	sj := subject{id: id}
-	err := q.QueryRow(`SELECT plan,plan_version FROM tasks WHERE project=? AND id=?`, s.pid, id).Scan(&sj.text, &sj.version)
+	err = q.QueryRow(`SELECT coalesce(p.id,''),coalesce(p.body,''),coalesce(p.version,0) FROM tasks t LEFT JOIN plans p ON p.project=t.project AND p.id=t.plan_id
+		WHERE t.project=? AND t.id=?`, s.pid, id).Scan(&sj.plan, &sj.text, &sj.version)
 	if errors.Is(err, sql.ErrNoRows) {
 		sj = subject{id: id, story: true}
 		err = q.QueryRow(`SELECT descr FROM stories WHERE project=? AND id=?`, s.pid, id).Scan(&sj.text)
@@ -124,13 +148,13 @@ func (s *Store) findSubject(q querier, id string) (subject, error) {
 	return sj, err
 }
 
-// touch bumps the subject's updated time after a change to its comments.
+// touch bumps the subject's updated time after a change to its comments. A plan's comments show on every task on it.
 func (s *Store) touch(tx *sql.Tx, sj subject) error {
-	table := "tasks"
 	if sj.story {
-		table = "stories"
+		_, err := tx.Exec(`UPDATE stories SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, sj.id)
+		return err
 	}
-	_, err := tx.Exec(`UPDATE `+table+` SET updated=? WHERE project=? AND id=?`, time.Now().UnixMilli(), s.pid, sj.id)
+	_, err := tx.Exec(`UPDATE tasks SET updated=? WHERE project=? AND (id=? OR (plan_id<>'' AND plan_id=?))`, time.Now().UnixMilli(), s.pid, sj.id, sj.plan)
 	return err
 }
 
@@ -146,11 +170,12 @@ func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err err
 			return Event{}, err
 		}
 		c = Comment{Who: who, Text: in.Text, T: time.Now().UnixMilli()}
+		on := sj.id // the item the comment is stored on
 		if in.ReplyTo != 0 {
 			var thread int64
-			err := tx.QueryRow(`SELECT reply_to FROM comments WHERE project=? AND task_id=? AND id=?`, s.pid, in.ID, in.ReplyTo).Scan(&thread)
+			err := tx.QueryRow(`SELECT reply_to,task_id FROM comments WHERE project=? AND task_id IN (?,?) AND id=?`, s.pid, sj.id, sj.plan, in.ReplyTo).Scan(&thread, &on)
 			if errors.Is(err, sql.ErrNoRows) {
-				return Event{}, fmt.Errorf("comment %d not found on %s", in.ReplyTo, in.ID)
+				return Event{}, fmt.Errorf("comment %d not found on %s", in.ReplyTo, sj.id)
 			}
 			if err != nil {
 				return Event{}, err
@@ -160,17 +185,24 @@ func (s *Store) AddComment(who, via string, in CommentInput) (c Comment, err err
 			}
 		} else if in.Anchor != nil {
 			if sj.text == "" {
-				return Event{}, fmt.Errorf("%s has no %s to comment on", in.ID, sj.what())
+				return Event{}, fmt.Errorf("%s has no %s to comment on", sj.id, sj.what())
 			}
 			if c.Anchor, err = cleanAnchor(*in.Anchor); err != nil {
 				return Event{}, err
 			}
 			c.PlanVersion = sj.version // the version on screen when it was made
+			on = cmp.Or(sj.plan, sj.id)
 		}
-		if c.ID, err = s.insertComment(tx, in.ID, c); err != nil {
+		if c.ID, err = s.insertComment(tx, on, c); err != nil {
 			return Event{}, err
 		}
-		return Event{Action: "commented on", TaskID: in.ID, CommentID: c.ID, Text: in.Text, Quote: c.Quote}, s.touch(tx, sj)
+		e := Event{Action: "commented on", TaskID: sj.id, CommentID: c.ID, Text: in.Text, Quote: c.Quote}
+		if on != sj.id {
+			if e.AlsoOn, err = otherPlanTasks(tx, s.pid, sj.plan, sj.id); err != nil {
+				return Event{}, err
+			}
+		}
+		return e, s.touch(tx, sj)
 	})
 	return
 }
@@ -241,7 +273,7 @@ func (s *Store) ResolveComment(who, via, itemID string, id int64, resolved bool)
 		if err != nil {
 			return Event{}, err
 		}
-		res, err := tx.Exec(`UPDATE comments SET resolved=? WHERE project=? AND task_id=? AND id=? AND reply_to=0`, resolved, s.pid, itemID, id)
+		res, err := tx.Exec(`UPDATE comments SET resolved=? WHERE project=? AND task_id IN (?,?) AND id=? AND reply_to=0`, resolved, s.pid, sj.id, sj.plan, id)
 		if err != nil {
 			return Event{}, err
 		}
@@ -252,7 +284,7 @@ func (s *Store) ResolveComment(who, via, itemID string, id int64, resolved bool)
 		if !resolved {
 			action = "reopened a comment on"
 		}
-		return Event{Action: action, TaskID: itemID, Detail: fmt.Sprint("#", id)}, s.touch(tx, sj)
+		return Event{Action: action, TaskID: sj.id, Detail: fmt.Sprint("#", id)}, s.touch(tx, sj)
 	})
 }
 
@@ -267,7 +299,7 @@ func (s *Store) DeleteComment(who, via, itemID string, id int64) error {
 		if err != nil {
 			return Event{}, err
 		}
-		res, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id=? AND (id=? OR reply_to=?)`, s.pid, itemID, id, id)
+		res, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id IN (?,?) AND (id=? OR reply_to=?)`, s.pid, sj.id, sj.plan, id, id)
 		if err != nil {
 			return Event{}, err
 		}
@@ -281,6 +313,6 @@ func (s *Store) DeleteComment(who, via, itemID string, id int64) error {
 		} else if replies > 1 {
 			detail += fmt.Sprintf(" and %d replies", replies)
 		}
-		return Event{Action: "deleted a comment on", TaskID: itemID, Detail: detail}, s.touch(tx, sj)
+		return Event{Action: "deleted a comment on", TaskID: sj.id, Detail: detail}, s.touch(tx, sj)
 	})
 }

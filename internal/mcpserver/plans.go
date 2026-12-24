@@ -27,7 +27,8 @@ var (
 
 // planDoc is one plan as list_plans sees it: plain text plus the title and one-line description a reviewer would read first.
 type planDoc struct {
-	task        store.Task
+	task        store.Task   // the plan's lead task
+	tasks       []store.Task // all it covers that agents may work on
 	title, desc string
 	text        string
 }
@@ -36,8 +37,9 @@ func plainLine(s string) string {
 	return oneLine(planText(s))
 }
 
-func newPlanDoc(t store.Task) planDoc {
-	d := planDoc{task: t, title: t.Title}
+func newPlanDoc(tasks []store.Task) planDoc {
+	t := tasks[0]
+	d := planDoc{task: t, tasks: tasks, title: t.Title}
 	if t.PlanFormat == "html" {
 		d.text = planText(t.Plan)
 		if m := htmlH1Re.FindStringSubmatch(t.Plan); m != nil {
@@ -117,9 +119,10 @@ func listPlans(tasks []store.Task, in PlansInput, link string) (string, error) {
 		}
 	}
 	var docs []planDoc
-	for _, t := range tasks {
-		if t.Plan != "" && !t.Human && (in.Status == "" || strings.EqualFold(t.PlanStatus, in.Status)) {
-			docs = append(docs, newPlanDoc(t))
+	for _, ts := range store.PlanTasks(tasks) {
+		ts = slices.DeleteFunc(ts, func(t store.Task) bool { return t.Human })
+		if len(ts) > 0 && (in.Status == "" || strings.EqualFold(ts[0].PlanStatus, in.Status)) {
+			docs = append(docs, newPlanDoc(ts))
 		}
 	}
 	type hit struct {
@@ -176,9 +179,15 @@ func listPlans(tasks []store.Task, in PlansInput, link string) (string, error) {
 	o.WriteString("; get_plan id for the full plan; task url = " + link + "<id>")
 	for _, h := range hits {
 		t := h.d.task
-		fmt.Fprintf(&o, "\n%s {plan v%d %s} %q", t.ID, t.PlanVersion, t.PlanStatus, h.d.title)
-		if h.d.title != t.Title {
-			fmt.Fprintf(&o, " (task: %q)", t.Title)
+		fmt.Fprintf(&o, "\n%s {v%d %s} %q of", t.PlanID, t.PlanVersion, t.PlanStatus, h.d.title)
+		for i, on := range h.d.tasks {
+			if i > 0 {
+				o.WriteString(",")
+			}
+			o.WriteString(" " + on.ID)
+			if on.Title != h.d.title {
+				fmt.Fprintf(&o, " %q", on.Title)
+			}
 		}
 		if scores != nil {
 			fmt.Fprintf(&o, " score %.2f", h.score)

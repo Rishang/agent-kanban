@@ -246,7 +246,7 @@ flowchart LR
 
 Every factory stores the same tables:
 - `meta`: settings, counters, sync marks
-- `projects`, `columns`, `labels`, `stories`, `tasks` (plans included, `story` links a task to its story), `comments`, `events`, `members`
+- `projects`, `columns`, `labels`, `stories`, `plans`, `tasks` (`story` links a task to its story, `plan_id` to its plan), `comments`, `events`, `members`
 
 Each project's per-project storage setting (Settings → Data) adds copies on top of any factory:
 
@@ -274,9 +274,25 @@ Backups from any factory: `agent-kanban state export` writes canonical JSON.
   - RustFS / S3: `TestS3Live`, `TestObjectAdapterS3Live`;
   - Postgres: `TestPostgresLive`.
 
+## Plans (`plans.go`)
+
+A plan is a row in `plans`; `tasks.plan_id` puts a task on one plan at most, and a plan covers one or more tasks.
+
+```mermaid
+erDiagram
+    PLAN |o--|{ TASK : "covers (tasks.plan_id)"
+    STORY |o--o{ TASK : "groups (tasks.story)"
+```
+
+- **Reading:** `taskSelect` joins the plan, so `Task.Plan*` holds the same text, status and version on every task on it, and ticket files, the Supabase mirror (one row per task) and MCP need no second lookup. `PlanTasks` groups tasks by plan where a plan must count or show once.
+- **Lead task:** `leadOrder` (human-only tasks last, then oldest) picks the task a plan id stands for where a task is needed: `planTask` in `SetPlan` and `findSubject`, and the one `story:` line of a shared plan file.
+- **Invariants:** a plan has at least one task (`removePlan` and `dropUnusedPlans` delete the rest); passage threads belong to the plan, not to a task (`movePassages` moves them when a task joins, and back when the plan goes); one linked file is one plan (`joinFilePlan`). An agent can't put a human-only task on a plan or take one off.
+- **Sub-tasks** without a plan are under their parent's. That is only shown (`planOver` in MCP, the drawer), never stored.
+- **Older data:** a plan used to be columns of its task. `adoptPlans` moves those into `plans`: when the database is opened, when a document or board export is loaded, and at the start of each write, in case an older server shares the database. The columns stay, unused except `plan_version`, which keeps the numbering on a task whose plan was removed.
+
 ## Stories (`stories.go`)
 
-A story groups tasks; stories are optional, and a plan stays on its task (in its story, if any), so no plans table is needed.
+A story groups tasks; stories are optional. A story's plans are those of its tasks.
 
 ```mermaid
 erDiagram
@@ -288,5 +304,5 @@ erDiagram
 - **Invariants** the store enforces on every write path: stories are optional, and a sub-task is in its parent's story (`CreateTask`, `UpdateTask` moves sub-tasks with the parent, and refuses an agent when a human-only sub-task would move; import checks it too). Only `via=ui` sets a story's status; the rollup (`StoryRollup`) is derived and leaves superseded plans out.
 - **Delete** (`DeleteStory`): one write unlinks the tasks (their plans stay) and deletes the row and its comments; reconcile then drops the `story:` line from their plan files. The store refuses an agent's delete of a story holding a human-only task.
 - **Progress** is counted once, in `StoryRollup`: `Board` carries it per story (and `storyStatuses`), so the board and `list_stories` agree.
-- **Events** for a story carry its id in `Event.TaskID`: an event names one board item, and ids are unique across tasks and stories.
-- **Comments** (`comments.go`) work the same way: `comments.task_id` holds a task's or a story's id, so one table, one id sequence and one set of functions (`AddComment`, `ResolveComment`, `DeleteComment`) serve both; `findSubject` looks the id up to learn what a passage quotes (a task's plan, with its version, or a story's description) and whose `updated` moves. Loaders take the comments as a map (`commentsByItem`), so the board reads the table once for tasks and stories. Deleting a story deletes its comments. MCP shares the agent's view too: `get_plan` and `get_story` both end with `openPassages` (open passage threads, and to revise then reply). On the board, `<kb-passages>` (passage comments on any rendered text) and `<kb-thread>` (a comment list and box) are shared by the plan view, the story view and the task drawer.
+- **Events** for a story carry its id in `Event.TaskID`: an event names one board item, and ids are unique across tasks and stories. A plan's events carry the id of the task it was changed through (the lead task when it was named by its own id).
+- **Comments** (`comments.go`) work the same way: `comments.task_id` holds a task's, a plan's or a story's id, so one table, one id sequence and one set of functions (`AddComment`, `ResolveComment`, `DeleteComment`) serve all; `findSubject` looks the id up to learn what a passage quotes (a task's plan, with its version, or a story's description) and whose `updated` moves. Loaders take the comments as a map (`commentsByItem`), so the board reads the table once for tasks and stories. Deleting a story deletes its comments. MCP shares the agent's view too: `get_plan` and `get_story` both end with `openPassages` (open passage threads, and to revise then reply). On the board, `<kb-passages>` (passage comments on any rendered text) and `<kb-thread>` (a comment list and box) are shared by the plan view, the story view and the task drawer.

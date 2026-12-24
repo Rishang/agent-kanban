@@ -583,6 +583,13 @@ mark.pc.flash { animation: pcflash 1.4s; }
   box-shadow: 0 8px 24px light-dark(rgba(16,24,40,.14), rgba(0,0,0,.5)); }
 .plan-del-menu button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 7px; padding: 8px 10px; font-size: 13px; color: var(--text); cursor: pointer; }
 .plan-del-menu button:hover { background: var(--hover); }
+.plan-on-row { display: flex; align-items: center; }
+.plan-on-row button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-on-row .icon-btn { width: auto; flex: none; }
+.plan-del-menu select { width: 100%; margin-top: 4px; }
+.plan-acts select { width: auto; min-width: 0; max-width: 220px; }
+.plan-share { font-size: 12.5px; color: var(--muted); margin: -4px 0 12px; }
+.plan-share a, .d-sec .ph a { color: var(--accent); }
 .plan-del-menu button.danger { color: var(--p-urgent); }
 .plan-del-menu small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 2px; }
 .c-del { margin-left: auto; background: none; border: 0; padding: 2px; color: var(--muted); cursor: pointer; border-radius: 5px; opacity: 0; display: inline-flex; }
@@ -729,36 +736,43 @@ mark.pc.flash { animation: pcflash 1.4s; }
     <div class="col-head">Plans <span class="count">{{ all.length }}</span><span v-if="groups[0].items.length" class="wip">{{ groups[0].items.length }} awaiting</span></div>
     <div class="cards">
       <template v-for="g in groups" :key="g.name"><div v-if="g.items.length" class="plan-group">{{ g.name }}</div>
-        <article v-for="x in g.items" :key="x.id" class="card" :class="{ sel: x.id === cur?.id }" :data-plan="x.id" tabindex="0">
-          <div class="id"><span>{{ x.id }}</span><span>v{{ x.planVersion }} · {{ x.planFormat === 'html' ? 'html' : 'mdx' }}</span></div>
-          <div class="title">{{ x.title }}</div>
+        <article v-for="x in g.items" :key="x.planId" class="card" :class="{ sel: x.planId === cur?.planId }" :data-plan="x.planId" tabindex="0">
+          <div class="id"><span>{{ x.planId }} · {{ onPlan(x.planId).length > 1 ? onPlan(x.planId).length + ' tasks' : x.id }}</span><span>v{{ x.planVersion }} · {{ x.planFormat === 'html' ? 'html' : 'mdx' }}</span></div>
+          <div class="title">{{ titleOf(x) }}</div>
           <div class="meta"><span class="plan-badge" :style="{ '--plc': PLAN_COLOR[x.planStatus] }">{{ x.planStatus }}</span>
-            <span>{{ colName(x.column) }} · {{ ago(x.updated) }}</span><avatar v-if="x.assignee" :who="x.assignee" />
+            <span>{{ onPlan(x.planId).length > 1 ? onPlan(x.planId).filter(finished).length + '/' + onPlan(x.planId).length + ' done' : colName(x.column) }} · {{ ago(x.updated) }}</span><avatar v-if="x.assignee" :who="x.assignee" />
             <span v-if="x.story && storyById(x.story)" class="story-tag" :data-story="x.story" :title="'Story ' + x.story">{{ storyById(x.story).title }}</span>
-            <button v-if="hasWork(x)" class="plan-tasks" :class="{ open: openWork.has(x.id) }" :aria-expanded="openWork.has(x.id)"
-              :aria-label="(openWork.has(x.id) ? 'Hide' : 'Show') + ' tasks'" :title="(openWork.has(x.id) ? 'Hide' : 'Show') + ' the tasks under this plan'"
-              @click.stop="toggleWork(x.id)"><icon name="subtasks" :size="16" /><icon name="chevron" :size="14" class="caret" /></button></div>
-          <div v-if="openWork.has(x.id)" class="subs plan-work" @click.stop>
-            <div v-for="k in subsOf(x.id)" :key="k.id" class="sub" :class="{ fin: finished(k) }" :data-open="k.id" :title="k.id + ' · ' + colName(k.column)">
+            <button v-if="hasWork(x)" class="plan-tasks" :class="{ open: openWork.has(x.planId) }" :aria-expanded="openWork.has(x.planId)"
+              :aria-label="(openWork.has(x.planId) ? 'Hide' : 'Show') + ' tasks'" :title="(openWork.has(x.planId) ? 'Hide' : 'Show') + ' the tasks under this plan'"
+              @click.stop="toggleWork(x.planId)"><icon name="subtasks" :size="16" /><icon name="chevron" :size="14" class="caret" /></button></div>
+          <div v-if="openWork.has(x.planId)" class="subs plan-work" @click.stop>
+            <div v-for="k in workOf(x)" :key="k.id" class="sub" :class="{ fin: finished(k) }" :data-open="k.id" :title="k.id + ' · ' + colName(k.column)">
               <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span><avatar v-if="k.assignee" :who="k.assignee" /></div>
-            <div v-for="(c, i) in x.checklist" :key="'c' + i" class="sub" :class="{ fin: c.done }" :data-open="x.id" title="Checklist item">
+            <div v-for="(c, i) in onPlan(x.planId).length > 1 ? [] : x.checklist" :key="'c' + i" class="sub" :class="{ fin: c.done }" :data-open="x.id" title="Checklist item">
               <span class="ck">{{ c.done ? '☑' : '☐' }}</span><span class="st">{{ c.text }}</span></div>
           </div>
         </article></template>
       <p v-if="!all.length" class="ph" style="padding:0 4px">No plans{{ S.q ? ' match the filter' : ' yet. Agents attach one to a task with set_plan; you review and approve it here' }}.</p>
     </div></div>
   <div v-if="cur" class="column plan-doc">
-    <div class="col-head plan-head"><span class="pid">{{ cur.id }}</span><span class="pt">{{ cur.title }}</span>
+    <div class="col-head plan-head"><span class="pid">{{ cur.planId }}</span><span class="pt">{{ titleOf(cur) }}</span>
       <span class="count">v{{ cur.planVersion }}</span>
       <span v-if="cur.planPath" class="plan-file" :title="'Synced with ' + cur.planPath + ' in the project folder'">{{ cur.planPath }}</span>
       <select class="plan-st" :value="cur.planStatus" :style="{ color: PLAN_COLOR[cur.planStatus] }" @change="setPlan($event.target.value)">
         <option v-for="(c, st) in PLAN_COLOR" :key="st" :value="st">{{ st }}</option></select>
       <button v-if="cur.planStatus === 'awaiting'" class="btn" @click="setPlan('approved')">Approve</button>
-      <button class="btn ghost" @click="openTask(cur.id)">Open task</button>
+      <button v-if="curTasks.length === 1" class="btn ghost" @click="openTask(cur.id)">Open task</button>
+      <details class="plan-del plan-on"><summary class="btn ghost" title="The tasks this plan covers">{{ curTasks.length === 1 ? '+ Tasks' : curTasks.length + ' tasks' }}</summary>
+        <div class="plan-del-menu">
+          <div v-for="k in curTasks" :key="k.id" class="plan-on-row"><button :data-open="k.id">{{ k.id }} {{ k.title }}<small>{{ colName(k.column) }}</small></button>
+            <button v-if="curTasks.length > 1" class="icon-btn" :title="'Take ' + k.id + ' off this plan'" :aria-label="'Take ' + k.id + ' off this plan'" @click="takeOff(k)">✕</button></div>
+          <select class="inp" aria-label="Put another task on this plan" @change="addToPlan(cur.planId, $event.target.value); $event.target.value = ''">
+            <option value="">+ Put a task on this plan…</option><option v-for="k in unplanned" :key="k.id" :value="k.id">{{ k.id }} {{ k.title }}</option></select>
+        </div></details>
       <details class="plan-del" ref="delEl"><summary class="icon-btn" title="Delete…" aria-label="Delete plan or task"><icon name="trash" :size="15" /></summary>
         <div class="plan-del-menu">
-          <button @click="removePlan">Delete plan<small>Keeps {{ cur.id }}, its comments and history{{ cur.planPath ? '; ' + cur.planPath + ' stays in the repo' : '' }}</small></button>
-          <button class="danger" @click="deleteWithPlan">Delete task and plan<small>Removes {{ cur.id }}{{ subsOf(cur.id).length ? ' with its ' + subsOf(cur.id).length + ' sub-task(s)' : '' }} and all its comments{{ cur.planPath ? '; ' + cur.planPath + ' stays in the repo' : '' }}</small></button>
+          <button @click="removePlan">Delete plan<small>Keeps {{ curTasks.length > 1 ? 'its ' + curTasks.length + ' tasks' : cur.id }}, the comments and history{{ cur.planPath ? '; ' + cur.planPath + ' stays in the repo' : '' }}</small></button>
+          <button v-if="curTasks.length === 1" class="danger" @click="deleteWithPlan">Delete task and plan<small>Removes {{ cur.id }}{{ subsOf(cur.id).length ? ' with its ' + subsOf(cur.id).length + ' sub-task(s)' : '' }} and all its comments{{ cur.planPath ? '; ' + cur.planPath + ' stays in the repo' : '' }}</small></button>
         </div></details>
       <a v-if="cur.planFormat === 'html'" class="icon-btn" :href="pageURL" target="_blank" rel="noopener" title="Open the original HTML page in a new tab">↗</a></div>
     <div class="plan-body" ref="bodyEl" @scroll.passive="spy">
@@ -873,7 +887,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <div class="subs story-tasks">
           <div v-for="k in tasksOf(cur)" :key="k.id" class="sub" :class="{ fin: finished(k), kid: !!k.parent }" :data-open="k.id" :title="k.id + ' · ' + colName(k.column)">
             <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span>
-            <span v-if="k.planStatus" class="plan-badge" :data-plan="k.id" :style="{ '--plc': PLAN_COLOR[k.planStatus] }" :title="'Open the plan (v' + k.planVersion + ')'">plan v{{ k.planVersion }} · {{ k.planStatus }}</span>
+            <span v-if="k.planStatus" class="plan-badge" :data-plan="k.planId" :style="{ '--plc': PLAN_COLOR[k.planStatus] }" :title="'Open the plan (v' + k.planVersion + ')'">{{ k.planId }} v{{ k.planVersion }} · {{ k.planStatus }}</span>
             <avatar v-if="k.assignee" :who="k.assignee" /></div>
           <p v-if="!tasksOf(cur).length" class="ph">No tasks yet. Add one here, or pick this story in a task’s Story field.</p></div>
         <input class="add-line" v-model="taskText" placeholder="+ Add task" aria-label="Add a task to this story" @keydown.enter="addTask" @keydown.esc.stop="taskText = ''; $event.target.blur()"></div>
@@ -902,7 +916,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <span v-if="subsOf(t.id).length" class="subcount" title="Sub-tasks done"><icon name="subtasks" :size="12" />{{ subsOf(t.id).filter(finished).length }}/{{ subsOf(t.id).length }}</span>
           <span v-if="t.checklist.length">☑ {{ done(t) }}/{{ t.checklist.length }}</span>
           <span v-if="t.comments.length">💬 {{ t.comments.length }}</span>
-          <span v-if="t.planStatus" class="plan-badge" :style="{ '--plc': PLAN_COLOR[t.planStatus] }" :title="'Plan v' + t.planVersion">plan · {{ t.planStatus }}</span>
+          <span v-if="t.planStatus" class="plan-badge" :style="{ '--plc': PLAN_COLOR[t.planStatus] }" :title="'Plan ' + t.planId + ' v' + t.planVersion + (onPlan(t.planId).length > 1 ? ', shared by ' + onPlan(t.planId).length + ' tasks' : '')">plan · {{ t.planStatus }}</span>
           <span v-if="t.story && storyById(t.story)" class="story-tag" :data-story="t.story" :title="'Story ' + t.story">{{ storyById(t.story).title }}</span>
           <span v-if="t.link" title="Has a link">🔗</span>
           <avatar v-if="t.assignee" :who="t.assignee" />
@@ -982,22 +996,27 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <template v-if="editingPlan">
           <textarea class="d-desc" ref="planEl" :value="plan.draft ?? t.plan" placeholder="Implementation plan in markdown or MDX: decisions, approach, steps, risks… (```mermaid renders)"
             @input="plan.draft = $event.target.value; grow($event.target)" @blur="finishPlan" @keydown.esc.stop="$event.target.blur()"></textarea>
-          <div class="hint">Saved as a new version when you leave the box · <b>Esc</b> to finish · empty removes the plan</div>
+          <div class="hint">Saved as a new version when you leave the box · <b>Esc</b> to finish · empty {{ sharers.length ? 'takes only this task off the plan' : 'removes the plan' }}</div>
         </template>
         <template v-else-if="t.planStatus">
           <div class="plan-sum">
             <select class="plan-st" :value="t.planStatus" :style="{ color: PLAN_COLOR[t.planStatus] }" @change="setPlan({ status: $event.target.value })">
               <option v-for="(c, st) in PLAN_COLOR" :key="st" :value="st">{{ st }}</option></select>
-            <span>v{{ t.planVersion }} · {{ t.planFormat === 'html' ? 'HTML' : 'MDX' }} · updated {{ ago(t.updated) }}</span></div>
+            <span>{{ t.planId }} v{{ t.planVersion }} · {{ t.planFormat === 'html' ? 'HTML' : 'MDX' }} · updated {{ ago(t.planUpdated || t.updated) }}</span></div>
+          <div v-if="sharers.length" class="plan-share">Shared with <template v-for="(k, i) in sharers" :key="k.id">{{ i ? ', ' : '' }}<a href="#" :title="k.title" @click.prevent="openTask(k.id)">{{ k.id }}</a></template>:
+            one text, version and approval. <a href="#" @click.prevent="setPlan({ body: '' })">Take this task off</a></div>
           <div v-if="t.planPath" class="plan-file" style="margin:-6px 0 12px" :title="'Synced with this file in the project folder'">{{ t.planPath }}</div>
           <div class="plan-acts">
-            <button class="btn ghost" @click="openPlan(t.id)">Open plan</button>
+            <button class="btn ghost" @click="openPlan(t.planId)">Open plan</button>
             <button v-if="t.planStatus === 'awaiting'" class="btn" @click="setPlan({ status: 'approved' })">Approve</button>
             <button v-if="t.planFormat !== 'html'" class="icon-btn" @click="editPlan">✎ Edit</button></div>
         </template>
         <template v-else>
-          <p class="ph" style="margin:0 0 10px">No plan. Agents attach one with <code>set_plan</code>; you review and approve it here.</p>
-          <button class="btn ghost" @click="editPlan">+ Add plan</button>
+          <p v-if="parentTask?.planId" class="ph" style="margin:0 0 10px">Under its parent’s plan: <a href="#" @click.prevent="openPlan(parentTask.planId)">{{ parentTask.planId }}</a>, {{ parentTask.planStatus }}.</p>
+          <p v-else class="ph" style="margin:0 0 10px">No plan. Agents attach one with <code>set_plan</code>; you review and approve it here.</p>
+          <div class="plan-acts"><button class="btn ghost" @click="editPlan">+ Add {{ parentTask?.planId ? 'its own ' : '' }}plan</button>
+            <select v-if="planLeads.length" class="inp" aria-label="Use an existing plan" @change="addToPlan($event.target.value, t.id)">
+              <option value="">Use an existing plan…</option><option v-for="k in planLeads" :key="k.planId" :value="k.planId">{{ k.planId }} {{ k.title }}</option></select></div>
         </template>
       </div>
 
@@ -1205,6 +1224,14 @@ const kids = Vue.computed(() => {
   return m;
 });
 const subsOf = id => kids.value[id] || [];
+// Tasks by the plan they are on, its lead task first (the store's leadCompare). One plan can cover several tasks.
+const planned = Vue.computed(() => {
+  const m = {};
+  for (const t of S.B.tasks) if (t.planId) (m[t.planId] ||= []).push(t);
+  for (const k in m) m[k].sort((a, b) => !!a.human - !!b.human || a.created - b.created || (a.id < b.id ? -1 : 1));
+  return m;
+});
+const onPlan = id => planned.value[id] || [];
 const isTop = t => !t.parent || !byId(t.parent);
 const finished = t => t.column === doneCol()?.id || S.B.columns.some(c => c.role === 'closed' && c.id === t.column);
 const randColor = () => '#' + (Math.random() * 0xffffff | 0).toString(16).padStart(6, '0');
@@ -1392,7 +1419,7 @@ const CommentBubble = {
 const setMd = (el, b) => { if (el._md !== b.value) { el._md = b.value; renderMd(el, b.value); } };
 const vMd = { mounted: setMd, updated: setMd };
 const shared = { install(app) {
-  Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, storyById, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
+  Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, storyById, onPlan, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
   app.config.compilerOptions.isCustomElement = tag => tag === 'selectedcontent'; // native element of the customizable select
   app.component('avatar', Avatar).component('icon', Icon).component('comment', CommentBubble).component('kb-passages', Passages).component('kb-thread', Thread).directive('md', vMd);
 } };
@@ -1547,7 +1574,7 @@ const TOOLS = [
   ['list_labels()', 'Labels with task counts'], ['create_task(title, …)', 'One task'], ['create_tasks(tasks)', 'Up to 50 tasks'],
   ['update_task(id, fields…)', 'Edit fields'], ['move_task(id, column, before?)', 'Move a task'], ['check_item(id, item, done)', 'Tick one checklist item'],
   ['add_comment(id, text)', 'Markdown comment'], ['delete_task(id)', 'Off by default'],
-  ['set_plan(id, path | body, status?)', 'Attach a plan for you to approve'], ['get_plan(id)', 'A plan and its open comments'], ['list_plans(q?, status?)', 'Find plans'],
+  ['set_plan(id, path | body, tasks?, status?)', 'Attach a plan for you to approve, to one task or several'], ['get_plan(id)', 'A plan and its open comments'], ['list_plans(q?, status?)', 'Find plans'],
   ['list_stories()', 'Stories with their progress'], ['get_story(id)', 'A story, its tasks and comments'],
   ['create_story(title, …)', 'One story'], ['update_story(id, fields…)', 'Edit a story'], ['delete_story(id)', 'Off by default; its tasks stay'],
 ];
@@ -1797,7 +1824,7 @@ function htmlPlan(page) {
   return DOMPurify.sanitize((defs ? defs.outerHTML : '') + main.innerHTML, { USE_PROFILES: { html: true, svg: true, svgFilters: true } });
 }
 
-// The views besides the board, each with the item it has open: #project/plans/KB-12, #project/stories/KBS-9.
+// The views besides the board, each with the item it has open: #project/plans/KBP-7 (or a task on it), #project/stories/KBS-9.
 const VIEW_SEL = { plans: 'planId', stories: 'storyId' };
 // setView shows view with item id open; the board clears every view's open item.
 function setView(view, id) {
@@ -1808,6 +1835,7 @@ function setView(view, id) {
 }
 function viewHash() { const k = VIEW_SEL[S.view]; return k ? [S.view, ...(S[k] ? [S[k]] : [])] : []; }
 function showView(view, id) { closeTask(); closeSettings(); setView(view, id); setHash(S.proj, ...viewHash()); }
+const addToPlan = (plan, task) => plan && task && save('set_plan', { id: plan, tasks: [task] });
 function openPlan(id = S.planId) { showView('plans', id); }
 function openStory(id = S.storyId) { showView('stories', id); }
 function showBoard() { showView('board'); }
@@ -1840,10 +1868,11 @@ async function route() {
     await switchProject(pid, true);
   }
   if (id === 'stories' && sub && !storyById(sub)) toast(`Story ${sub} not found`);
+  if (id === 'plans' && sub && !onPlan(sub).length && !byId(sub)?.planId) toast(`Plan ${sub} not found`);
   if (VIEW_SEL[id]) { leaveTask(); S.openId = null; return setView(id, sub); }
   if (!id) { setView('board'); return closeTask(); }
   if (id === S.openId) return;
-  if (byId(id)) openTask(id); else if (storyById(id)) openStory(id); else toast(`Task ${id} not found`);
+  if (byId(id)) openTask(id); else if (storyById(id)) openStory(id); else if (onPlan(id).length) openPlan(id); else toast(`Task ${id} not found`);
 }
 window.addEventListener('hashchange', route);
 const grow = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
@@ -1959,6 +1988,8 @@ const Drawer = {
     const move = col => save('move_task', { id: t.value.id, column: col });
     const setHuman = v => save('set_human', { id: t.value.id, human: v });
     const setPlan = body => save('set_plan', { id: t.value.id, version: t.value.planVersion, ...body });
+    const sharers = Vue.computed(() => onPlan(t.value?.planId).filter(k => k.id !== t.value.id));
+    const planLeads = Vue.computed(() => Object.values(planned.value).map(ts => ts[0]));
     let planV = 0; // the version being edited: the server refuses the save if a newer one came in meanwhile
     async function editPlan() {
       plan.start(t.value.plan || ''); planV = t.value.planVersion; editingPlan.value = true; await Vue.nextTick();
@@ -1993,7 +2024,7 @@ const Drawer = {
     return { t, title, desc, plan, link, saveLink, editingDesc, ckText, labelText, copied, titleEl, descEl, done, freeLabels,
       closeTask, patch, onTitle, endTitle, cancelTitle, editDesc, onDesc, finishDesc, onDescClick, onKey,
       toggleCheck, removeCheck, addCheck, addLabel, move, setHuman, copyLink, toggleWide, wide, deleteTask,
-      subs, parentTask, parentOpts, subText, addSub, editingPlan, planEl, setPlan, editPlan, finishPlan, grow, openPlan };
+      subs, parentTask, parentOpts, subText, addSub, editingPlan, planEl, setPlan, sharers, planLeads, addToPlan, openTask, editPlan, finishPlan, grow, openPlan };
   },
 };
 
@@ -2037,7 +2068,7 @@ const Settings = {
     const go = id => { navOn.value = id; mainEl.value?.querySelector('#' + id)?.scrollIntoView({ behavior: 'smooth' }); };
     const counts = Vue.computed(() => { const n = {}; for (const t of S.B.tasks) n[t.column] = (n[t.column] || 0) + 1; return n; });
     const count = id => counts.value[id] || 0;
-    const nextId = Vue.computed(() => `${(f.settings.prefix || 'KB').toUpperCase()}-${Math.max(0, ...[...S.B.tasks, ...S.B.stories].map(t => +t.id.split('-').pop() || 0)) + 1}`);
+    const nextId = Vue.computed(() => `${(f.settings.prefix || 'KB').toUpperCase()}-${Math.max(0, ...[...S.B.tasks, ...S.B.stories].flatMap(t => [t.id, t.planId || '']).map(id => +id.split('-').pop() || 0)) + 1}`);
     // with AGENT_KANBAN_TOKEN set, agents must send it; the snippets read it from the env, the board never sees it
     const snippets = Vue.computed(() => [
       ['Claude Code (run inside the repo)', `claude mcp add --transport http kanban "${location.origin}/mcp?agent=claude&project=${S.proj}"` + (S.auth ? ' --header "Authorization: Bearer $AGENT_KANBAN_TOKEN"' : '')],
@@ -2469,25 +2500,25 @@ const Stories = {
 const Plans = {
   template: '#tpl-plans',
   setup() {
-    // Plans on this board, narrowed by the header's filter box; awaiting approval first.
+    // Plans on this board, each as its lead task, narrowed by the header's filter box; awaiting approval first.
     const all = Vue.computed(() => {
       const q = S.q.trim().toLowerCase();
-      return S.B.tasks.filter(x => x.planStatus && (!q || (x.id + ' ' + x.title + ' ' + x.planStatus).toLowerCase().includes(q)))
+      return Object.values(planned.value).filter(ts => !q || [ts[0].planId, ts[0].planStatus, ...ts.map(x => x.id + ' ' + x.title)].join(' ').toLowerCase().includes(q)).map(ts => ts[0])
         .sort((a, b) => b.updated - a.updated);
     });
     const groups = Vue.computed(() => [{ name: 'Waiting for you', items: all.value.filter(x => x.planStatus === 'awaiting') },
       { name: 'Plans', items: all.value.filter(x => x.planStatus !== 'awaiting') }]);
-    const cur = Vue.computed(() => S.B.tasks.find(x => x.id === S.planId && x.planStatus) || groups.value[0].items[0] || groups.value[1].items[0] || null);
-    const pageURL = Vue.computed(() => cur.value && `/api/p/${encodeURIComponent(S.proj)}/plan/${encodeURIComponent(cur.value.id)}?v=${cur.value.planVersion}`);
+    const cur = Vue.computed(() => (onPlan(S.planId)[0] || onPlan(byId(S.planId)?.planId)[0]) || groups.value[0].items[0] || groups.value[1].items[0] || null);
+    const pageURL = Vue.computed(() => cur.value && `/api/p/${encodeURIComponent(S.proj)}/plan/${encodeURIComponent(cur.value.planId)}?v=${cur.value.planVersion}`);
     const planAt = Vue.computed(() => new Date(cur.value?.planUpdated || cur.value?.updated));
     const artEl = Vue.ref(null), bodyEl = Vue.ref(null), toc = Vue.ref([]), active = Vue.ref(0);
     // Render on open and when a new version lands, then build "On this page" from the h1/h2s.
-    Vue.watch([() => cur.value?.id, () => cur.value?.plan, () => cur.value?.planVersion, artEl], async () => {
+    Vue.watch([() => cur.value?.planId, () => cur.value?.plan, () => cur.value?.planVersion, artEl], async () => {
       await Vue.nextTick();
       const el = artEl.value, x = cur.value;
       if (!el || !x) return (toc.value = []);
       // _key: what is shown. _md stays the markdown source only: a theme change re-renders every .md from _md.
-      const key = x.id + '@' + x.planVersion + ':' + (x.planFormat === 'html' ? '' : x.plan);
+      const key = x.planId + '@' + x.planVersion + ':' + (x.planFormat === 'html' ? '' : x.plan);
       if (el._key === key) return;
       el._key = key;
       if (x.planFormat === 'html') {
@@ -2496,7 +2527,7 @@ const Plans = {
         if (el._key !== key) return; // another plan opened meanwhile
         renderHtml(el, htmlPlan(page));
       } else { el._md = planMdx(x.plan); renderMd(el, el._md); }
-      restoreTo = readHash().split('/')[3] || null; // #project/plans/KB-1/<heading>: scroll back there once rendered
+      restoreTo = readHash().split('/')[3] || null; // #project/plans/KBP-7/<heading>: scroll back there once rendered
       bodyEl.value && (bodyEl.value.scrollTop = 0);
       toc.value = heads().map(h => h.textContent); active.value = 0;
     }, { immediate: true });
@@ -2521,16 +2552,16 @@ const Plans = {
       // keep the section in the URL, so a reload lands back on it
       if (restoreTo || !cur.value) return;
       const sec = bodyEl.value.scrollTop < 10 ? '' : at < toc.value.length ? slug(toc.value[at]) : 'comments';
-      const parts = [S.proj, 'plans', cur.value.id, ...(sec ? [sec] : [])];
+      const parts = [S.proj, 'plans', cur.value.planId, ...(sec ? [sec] : [])];
       if (readHash() !== parts.join('/')) history.replaceState(null, '', hashOf(...parts));
     }
     const setPlan = status => save('set_plan', { id: cur.value.id, version: cur.value.planVersion, status });
     // Delete menu: the plan only (the task stays), or the whole task.
     const delEl = Vue.ref(null);
     async function removePlan() {
-      const x = cur.value; delEl.value && (delEl.value.open = false);
-      if (!confirm(`Delete the plan of ${x.id} (v${x.planVersion})? The task, its comments and history stay.` + (x.planPath ? `\n\n${x.planPath} is left in the repo, unlinked.` : '') + '\n\nThis cannot be undone.')) return;
-      await save('set_plan', { id: x.id, version: x.planVersion, body: '' });
+      const x = cur.value, n = curTasks.value.length; delEl.value && (delEl.value.open = false);
+      if (!confirm(`Delete plan ${x.planId} (v${x.planVersion}) of ${n > 1 ? `these ${n} tasks: ${curTasks.value.map(k => k.id).join(', ')}` : x.id}? The task${n > 1 ? 's' : ''}, the comments and history stay.` + (x.planPath ? `\n\n${x.planPath} is left in the repo, unlinked.` : '') + '\n\nThis cannot be undone.')) return;
+      await save('set_plan', { id: x.planId, version: x.planVersion, body: '' });
       S.planId = null; setHash(S.proj, 'plans');
     }
     async function deleteWithPlan() {
@@ -2542,15 +2573,22 @@ const Plans = {
 
     // Passage comments live in <kb-passages>; the view asks it for its section (TOC, scroll spy) and open count.
     const pc = Vue.ref(null), secEl = () => pc.value?.$el;
-    const outside = e => { if (delEl.value?.open && !e.target.closest('.plan-del')) delEl.value.open = false; };
+    const closeMenus = keep => document.querySelectorAll('#plansView .plan-del[open]').forEach(d => { if (!keep || !d.contains(keep)) d.open = false; });
+    const outside = e => closeMenus(e.target);
+    Vue.watch(() => [S.openId, S.planId, S.view], () => closeMenus()); // an open menu would lie over the task's drawer
     Vue.onMounted(() => document.addEventListener('mousedown', outside));
     Vue.onUnmounted(() => document.removeEventListener('mousedown', outside));
-    // Per-card dropdown: the plan task's sub-tasks and checklist.
+    const curTasks = Vue.computed(() => onPlan(cur.value?.planId));
+    const unplanned = Vue.computed(() => S.B.tasks.filter(k => !k.planId && !finished(k)));
+    const titleOf = x => { const n = onPlan(x.planId).length; return x.title + (n > 1 ? ` +${n - 1} more` : ''); };
+    const takeOff = k => save('set_plan', { id: k.id, version: k.planVersion, body: '' });
+    // Per-card dropdown: the plan's tasks when it has several, their sub-tasks, and an only task's checklist.
     const openWork = Vue.reactive(new Set());
     const toggleWork = id => openWork.has(id) ? openWork.delete(id) : openWork.add(id);
-    const hasWork = x => subsOf(x.id).length + x.checklist.length > 0;
+    const workOf = x => { const ts = onPlan(x.planId); return ts.flatMap(k => [...(ts.length > 1 ? [k] : []), ...subsOf(k.id).filter(c => c.planId !== x.planId)]); };
+    const hasWork = x => workOf(x).length + x.checklist.length > 0;
     const jumpComments = () => secEl()?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    return { delEl, removePlan, deleteWithPlan, openWork, toggleWork, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy, setPlan, openTask,
+    return { delEl, removePlan, deleteWithPlan, curTasks, unplanned, titleOf, takeOff, addToPlan, openWork, toggleWork, workOf, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy, setPlan, openTask,
       pc, jumpComments, restore, planAt };
   },
 };

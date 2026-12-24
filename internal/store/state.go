@@ -20,7 +20,7 @@ import (
 )
 
 // StateVersion is bumped when the document shape changes; ImportState refuses newer versions.
-// 2: stories (a stories table and tasks.story); an older agent-kanban refuses these documents.
+// 2: stories and plans as items of their own (their tables, tasks.story and tasks.plan_id); an older agent-kanban refuses these documents.
 const StateVersion = 2
 
 // State is one canonical document: a project's rows (Project set) or the members table (Project "").
@@ -34,7 +34,7 @@ type State struct {
 // order is a stable sort by key, so the same board always exports the same bytes (no rowid in Postgres).
 var projectTables = []struct{ name, col, order string }{
 	{"projects", "id", "id"}, {"columns", "project", "pos,id"}, {"labels", "project", "pos,name"},
-	{"stories", "project", "id"}, {"tasks", "project", "id"}, {"comments", "project", "id"}, {"events", "project", "id"},
+	{"stories", "project", "id"}, {"plans", "project", "id"}, {"tasks", "project", "id"}, {"comments", "project", "id"}, {"events", "project", "id"},
 }
 
 // projectMeta is the meta keys that belong to project pid: its settings and task-number counter.
@@ -88,6 +88,9 @@ func exportProject(q querier, pid string) (State, error) {
 	s := State{Version: StateVersion, Project: pid, Rows: map[string][]map[string]any{}}
 	for _, t := range projectTables {
 		rows, err := dumpRows(q, `SELECT * FROM `+t.name+` WHERE `+t.col+`=? ORDER BY `+t.order, pid)
+		if missingTable(err) { // OpenSource changes nothing, so an older board hasn't got the newer tables
+			rows, err = []map[string]any{}, nil
+		}
 		if err != nil {
 			return s, err
 		}
@@ -99,6 +102,10 @@ func exportProject(q querier, pid string) (State, error) {
 		err = fmt.Errorf("unknown project %q", pid)
 	}
 	return s, err
+}
+
+func missingTable(err error) bool {
+	return err != nil && (strings.Contains(err.Error(), "no such table") || strings.Contains(err.Error(), "SQLSTATE 42P01"))
 }
 
 // dumpRows reads every column of every row, keyed by column name.
@@ -307,7 +314,10 @@ func importDoc(tx *sql.Tx, s State, mergeMembers bool) error {
 			return fmt.Errorf("import %s.%s: %w", s.Project, t.name, err)
 		}
 	}
-	return loadRows(tx, "meta", s.Rows["meta"])
+	if err := loadRows(tx, "meta", s.Rows["meta"]); err != nil {
+		return err
+	}
+	return adoptPlans(tx, s.Project) // a document from before plans had their own table
 }
 
 // deleteProject removes every row of project pid (RemoveProject's statements, shared with import).

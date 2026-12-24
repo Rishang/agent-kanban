@@ -182,6 +182,7 @@ type Task struct {
 	Human        bool      `json:"human,omitempty"`
 	Parent       string    `json:"parent,omitempty"`     // parent task id; sub-tasks are one level deep
 	Story        string    `json:"story,omitempty"`      // optional story id; a sub-task has its parent's
+	PlanID       string    `json:"planId,omitempty"`     // the plan the task is on, e.g. KBP-7; the Plan fields are that plan's, the same on every task on it
 	Plan         string    `json:"plan,omitempty"`       // implementation plan, markdown (see SetPlan)
 	PlanStatus   string    `json:"planStatus,omitempty"` // one of PlanStatuses
 	PlanVersion  int       `json:"planVersion,omitempty"`
@@ -209,6 +210,8 @@ type Event struct {
 	CommentID int64  `json:"commentId,omitempty"`
 	Text      string `json:"text,omitempty"`
 	Quote     string `json:"quote,omitempty"` // the plan passage a comment is anchored to
+	// AlsoOn is the other tasks that show the comment: those sharing the plan it is on (live-only too).
+	AlsoOn []string `json:"alsoOn,omitempty"`
 	// everywhere: the write changed more projects than the event's own, so all of them are committed.
 	everywhere bool
 }
@@ -364,12 +367,16 @@ func getLabels(q querier, pid string, tasks []Task) ([]Label, error) {
 	return out, rows.Err()
 }
 
-const taskCols = `id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,story`
+// taskSelect reads tasks for scanTask, each with the plan it is on.
+const taskSelect = `SELECT t.id,t.title,t.descr,t.col,t.priority,t.assignee,t.due,t.labels,t.checklist,t.pos,t.created,t.updated,t.link,t.human,t.parent,t.story,
+	coalesce(p.id,''),coalesce(p.body,''),coalesce(p.status,''),coalesce(p.version,t.plan_version),coalesce(p.path,''),coalesce(p.approved,0),coalesce(p.updated,0)
+	FROM tasks t LEFT JOIN plans p ON p.project=t.project AND p.id=t.plan_id `
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var labels, checklist string
-	err := sc.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &checklist, &t.Pos, &t.Created, &t.Updated, &t.Link, &t.Human, &t.Parent, &t.Plan, &t.PlanStatus, &t.PlanVersion, &t.PlanPath, &t.PlanApproved, &t.PlanUpdated, &t.Story)
+	err := sc.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &checklist, &t.Pos, &t.Created, &t.Updated, &t.Link, &t.Human, &t.Parent, &t.Story,
+		&t.PlanID, &t.Plan, &t.PlanStatus, &t.PlanVersion, &t.PlanPath, &t.PlanApproved, &t.PlanUpdated)
 	if err != nil {
 		return t, err
 	}
@@ -391,7 +398,7 @@ func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 // getTasks loads the project's tasks in position order, each with its comments from cm (from commentsByItem;
 // nil leaves Comments empty).
 func getTasks(q querier, pid string, cm map[string][]Comment) ([]Task, error) {
-	rows, err := q.Query(`SELECT `+taskCols+` FROM tasks WHERE project=? ORDER BY pos`, pid)
+	rows, err := q.Query(taskSelect+`WHERE t.project=? ORDER BY t.pos`, pid)
 	if err != nil {
 		return nil, err
 	}
@@ -402,21 +409,24 @@ func getTasks(q querier, pid string, cm map[string][]Comment) ([]Task, error) {
 		if err != nil {
 			return nil, err
 		}
-		t.Comments = commentsOf(cm, t.ID)
+		t.Comments = commentsOf(cm, t.ID, t.PlanID)
 		out = append(out, t)
 	}
 	return out, rows.Err()
 }
 
 func getTask(q querier, pid, id string) (Task, error) {
-	t, err := scanTask(q.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE project=? AND id=?`, pid, id))
+	t, err := scanTask(q.QueryRow(taskSelect+`WHERE t.project=? AND t.id=?`, pid, id))
 	if errors.Is(err, sql.ErrNoRows) {
+		if lead, err := planTask(q, pid, id); err == nil && lead != id {
+			return t, fmt.Errorf("%s is a plan, not a task; it covers %s (get_plan shows it)", id, lead)
+		}
 		return t, fmt.Errorf("task %q not found", id)
 	}
 	if err != nil {
 		return t, err
 	}
-	t.Comments, err = itemComments(q, pid, id)
+	t.Comments, err = itemComments(q, pid, id, t.PlanID)
 	return t, err
 }
 
@@ -505,7 +515,7 @@ func (s *Store) board(full bool) (Board, error) {
 // Tasks returns the tasks in board order without comments (Comments is empty); see CommentCounts.
 func (s *Store) Tasks() ([]Task, error) { return getTasks(s.db, s.pid, nil) }
 
-// CommentCounts maps task id to its number of comments.
+// CommentCounts maps task id to its number of comments, those on its plan included.
 func (s *Store) CommentCounts() (map[string]int, error) {
 	rows, err := s.db.Query(`SELECT task_id,count(*) FROM comments WHERE project=? GROUP BY task_id`, s.pid)
 	if err != nil {
@@ -521,7 +531,24 @@ func (s *Store) CommentCounts() (map[string]int, error) {
 		}
 		out[id] = n
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	on, err := s.db.Query(`SELECT id,plan_id FROM tasks WHERE project=? AND plan_id<>''`, s.pid)
+	if err != nil {
+		return nil, err
+	}
+	defer on.Close()
+	for on.Next() {
+		var id, plan string
+		if err := on.Scan(&id, &plan); err != nil {
+			return nil, err
+		}
+		if n := out[plan]; n > 0 {
+			out[id] += n
+		}
+	}
+	return out, on.Err()
 }
 
 // Counts returns how many tasks are open (not done or closed) and in total.
@@ -579,6 +606,9 @@ func Archived(t Task, st Settings, finished map[string]bool) bool {
 // write runs fn in a transaction for this project, records its event and broadcasts it.
 func (s *Store) write(who, via string, fn func(tx *sql.Tx) (Event, error)) error {
 	return s.DB.write(func(tx *sql.Tx) (string, Event, error) {
+		if err := adoptPlans(tx, s.pid); err != nil { // an older agent-kanban on a shared board may have written some
+			return "", Event{}, err
+		}
 		e, err := fn(tx)
 		e.Who, e.Via = who, via
 		return s.pid, e, err
@@ -725,9 +755,15 @@ func (s *Store) newPos(q querier, col, before, self string) (float64, error) {
 
 func jsonStr(v any) string { b, _ := json.Marshal(v); return string(b) }
 
+// insertTask adds t, linked to the plan t.PlanID. A plan without an id (an export from before plans had one) goes
+// in the task's old columns, for adoptPlans.
 func (s *Store) insertTask(tx *sql.Tx, t Task) error {
-	_, err := tx.Exec(`INSERT INTO tasks(project,`+taskCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.pid, t.ID, t.Title, t.Description, t.Column,
-		t.Priority, t.Assignee, t.Due, jsonStr(t.Labels), jsonStr(t.Checklist), t.Pos, t.Created, t.Updated, t.Link, t.Human, t.Parent, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Story)
+	if t.PlanID != "" {
+		t.Plan, t.PlanStatus, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", "", 0, 0
+	}
+	_, err := tx.Exec(`INSERT INTO tasks(project,id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,
+		plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,story,plan_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.pid, t.ID, t.Title, t.Description, t.Column,
+		t.Priority, t.Assignee, t.Due, jsonStr(t.Labels), jsonStr(t.Checklist), t.Pos, t.Created, t.Updated, t.Link, t.Human, t.Parent, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Story, t.PlanID)
 	return err
 }
 
@@ -760,19 +796,19 @@ func (s *Store) checkParent(q querier, self, parent string) error {
 }
 
 // lastSeq is the highest number the project has handed out (0: none yet).
-func (s *Store) lastSeq(q querier) (seq int) {
+func lastSeq(q querier, pid string) (seq int) {
 	var raw string
-	if q.QueryRow(`SELECT value FROM meta WHERE key=?`, "seq:"+s.pid).Scan(&raw) == nil {
+	if q.QueryRow(`SELECT value FROM meta WHERE key=?`, "seq:"+pid).Scan(&raw) == nil {
 		json.Unmarshal([]byte(raw), &seq)
 	}
 	return seq
 }
 
-// nextID takes the project's next number (seq:<project>, shared by tasks and stories) and returns it as an id with prefix.
+// nextID takes the project's next number (seq:<project>, shared by tasks, stories and plans) and returns it as an id with prefix.
 // Writes are serialised (and queued on Postgres), so two writers never get the same number.
-func (s *Store) nextID(tx *sql.Tx, prefix string) (string, error) {
-	seq := s.lastSeq(tx) + 1
-	return fmt.Sprintf("%s-%d", prefix, seq), putMeta(tx, "seq:"+s.pid, seq)
+func nextID(tx *sql.Tx, pid, prefix string) (string, error) {
+	seq := lastSeq(tx, pid) + 1
+	return fmt.Sprintf("%s-%d", prefix, seq), putMeta(tx, "seq:"+pid, seq)
 }
 
 func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
@@ -826,7 +862,7 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 		} else if err := checkStory(tx, s.pid, in.Story); err != nil {
 			return Event{}, err
 		}
-		id, err := s.nextID(tx, d.st.Prefix)
+		id, err := nextID(tx, s.pid, d.st.Prefix)
 		if err != nil {
 			return Event{}, err
 		}
@@ -1053,6 +1089,9 @@ func (s *Store) DeleteTask(who, via, id string) error {
 		if _, err = tx.Exec(`DELETE FROM tasks WHERE project=? AND (id=? OR parent=?)`, s.pid, id, id); err != nil {
 			return Event{}, err
 		}
+		if err := dropUnusedPlans(tx, s.pid); err != nil {
+			return Event{}, err
+		}
 		detail := t.Title
 		if n > 0 {
 			detail += fmt.Sprintf(" and %d sub-task(s)", n)
@@ -1154,6 +1193,9 @@ func checkImportTasks(b Board) error {
 		if !importIDRe.MatchString(t.ID) {
 			return fmt.Errorf("task id %q: only letters, digits, - and _ are allowed", t.ID)
 		}
+		if t.PlanID != "" && !importIDRe.MatchString(t.PlanID) {
+			return fmt.Errorf("plan id %q: only letters, digits, - and _ are allowed", t.PlanID)
+		}
 		if !cols[t.Column] {
 			return fmt.Errorf("task %s: column %q is not in the import", t.ID, t.Column)
 		}
@@ -1189,8 +1231,8 @@ func checkImportParents(ts []Task) error {
 	return nil
 }
 
-// checkImportStories checks an import file's stories: unique ids, every task's story among them, and every
-// sub-task in its parent's story.
+// checkImportStories checks an import file's stories: unique ids (plans' included), every task's story among them,
+// and every sub-task in its parent's story.
 func checkImportStories(b Board) error {
 	ids := map[string]bool{}
 	for _, st := range b.Stories {
@@ -1206,6 +1248,9 @@ func checkImportStories(b Board) error {
 	for _, t := range b.Tasks {
 		if ids[t.ID] {
 			return fmt.Errorf("%s is both a task and a story", t.ID)
+		}
+		if _, task := storyOf[t.PlanID]; t.PlanID != "" && (task || ids[t.PlanID]) {
+			return fmt.Errorf("%s is both a plan and a task or story", t.PlanID)
 		}
 		if t.Story != "" && !ids[t.Story] {
 			return fmt.Errorf("task %s: story %s is not in the import", t.ID, t.Story)
@@ -1395,8 +1440,10 @@ func (s *Store) DeleteAllTasks(who string) error {
 		if _, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id IN (SELECT id FROM tasks WHERE project=?)`, s.pid, s.pid); err != nil {
 			return Event{}, err
 		}
-		_, err := tx.Exec(`DELETE FROM tasks WHERE project=?`, s.pid)
-		return Event{Action: "deleted all tasks"}, err
+		if _, err := tx.Exec(`DELETE FROM tasks WHERE project=?`, s.pid); err != nil {
+			return Event{}, err
+		}
+		return Event{Action: "deleted all tasks"}, dropUnusedPlans(tx, s.pid)
 	})
 }
 
@@ -1418,7 +1465,7 @@ func (s *Store) Import(who string, b Board) error {
 		return err
 	}
 	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
-		for _, t := range []string{"comments", "tasks", "columns", "labels", "stories"} {
+		for _, t := range []string{"comments", "tasks", "plans", "columns", "labels", "stories"} {
 			if _, err := tx.Exec(`DELETE FROM `+t+` WHERE project=?`, s.pid); err != nil {
 				return Event{}, err
 			}
@@ -1439,7 +1486,7 @@ func (s *Store) Import(who string, b Board) error {
 				return Event{}, err
 			}
 		}
-		maxSeq := s.lastSeq(tx) // never back: a number used before the import is not handed out again
+		maxSeq := lastSeq(tx, s.pid) // never back: a number used before the import is not handed out again
 		seqOf := func(id string) int {
 			var n int
 			if i := strings.LastIndex(id, "-"); i >= 0 {
@@ -1462,7 +1509,11 @@ func (s *Store) Import(who string, b Board) error {
 			}
 			maxSeq = max(maxSeq, seqOf(st.ID))
 		}
+		plans := map[string]bool{} // already in: the first task on a shared plan brings it
 		for _, t := range b.Tasks {
+			if t.Plan == "" {
+				t.PlanID = ""
+			}
 			if t.Labels == nil {
 				t.Labels = []string{}
 			}
@@ -1475,10 +1526,22 @@ func (s *Store) Import(who string, b Board) error {
 			if err := s.insertTask(tx, t); err != nil {
 				return Event{}, fmt.Errorf("task %s: %w", t.ID, err)
 			}
+			if plans[t.PlanID] {
+				t.Comments = PlainComments(t.Comments) // the plan's came with its first task
+			}
 			if err := s.importComments(tx, t.ID, t.Comments); err != nil {
 				return Event{}, err
 			}
-			maxSeq = max(maxSeq, seqOf(t.ID))
+			if t.PlanID != "" && !plans[t.PlanID] {
+				plans[t.PlanID] = true
+				if err := savePlan(tx, s.pid, t); err != nil {
+					return Event{}, fmt.Errorf("plan %s: %w", t.PlanID, err)
+				}
+				if err := movePassages(tx, s.pid, t.ID, t.PlanID); err != nil {
+					return Event{}, err
+				}
+			}
+			maxSeq = max(maxSeq, seqOf(t.ID), seqOf(t.PlanID))
 		}
 		if err := putMeta(tx, "seq:"+s.pid, maxSeq); err != nil {
 			return Event{}, err
@@ -1487,6 +1550,9 @@ func (s *Store) Import(who string, b Board) error {
 		if b.Settings.Prefix == "" {
 			b.Settings.Prefix = "KB"
 		}
-		return Event{Action: "imported", Detail: fmt.Sprintf("%d tasks", len(b.Tasks))}, putMeta(tx, "settings:"+s.pid, b.Settings)
+		if err := putMeta(tx, "settings:"+s.pid, b.Settings); err != nil {
+			return Event{}, err
+		}
+		return Event{Action: "imported", Detail: fmt.Sprintf("%d tasks", len(b.Tasks))}, adoptPlans(tx, s.pid)
 	})
 }

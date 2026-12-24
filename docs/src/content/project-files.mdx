@@ -72,7 +72,7 @@ checklist:
     done: true
 ```
 
-A file also carries sub-tasks, the link, the plan's status, version and approved version, and comments (with their id,
+A file also carries sub-tasks, the link, the plan's id, status, version and approved version, and comments (with their id,
 the comment they reply to, and for a passage comment the quoted text, section, plan version and whether it is
 resolved). `status` is `open`, `done` or `closed`, from the column's role.
 
@@ -83,7 +83,7 @@ resolved). `status` is `open`, `done` or `closed`, from the column's role.
 ## Stories as YAML
 
 Every [story](/stories/) is written to `.agent-kanban/stories/<id>.yml`: title, status, labels, progress, and its tasks
-with each plan's status, version and file.
+with each plan's id, status, version and file.
 
 <Callout type="warn" title="Commit or ignore?">
 Task text can hold internal details. Commit `.agent-kanban/` if you want task history in git, or add

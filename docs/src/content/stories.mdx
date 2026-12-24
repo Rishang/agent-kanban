@@ -13,7 +13,7 @@ Stories are a recent addition. On an older release these tools and the **Stories
 </Callout>
 
 A **story** is a larger piece of work. It groups tasks, and with them their plans. Stories are optional: a task, and
-its plan, need not be in one. A story with three planned tasks has three plans; a new story starts empty.
+its plan, need not be in one. A plan shared by several of its tasks counts once; a new story starts empty.
 
 ![The Stories view: a story with its description, progress, tasks and plans](https://raw.githubusercontent.com/Rishang/agent-kanban/main/.github/images/stories.png)
 
@@ -33,7 +33,7 @@ its plan, need not be in one. A story with three planned tasks has three plans; 
 
 - A task is in at most one story.
 - A sub-task is always in its parent's story; moving the parent moves its sub-tasks.
-- Story ids are the project's prefix plus `S`: `KBS-9` is a story, `KB-12` a task. Both take their number from one
+- Story ids are the project's prefix plus `S`: `KBS-9` is a story, `KB-12` a task, `KBP-7` a plan. All take their number from one
   counter, so a number is never used twice. Stories made before this keep their `KB-9` id.
 
 ## Status and progress

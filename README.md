@@ -203,10 +203,10 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 | `list_tasks` | Filter by column, assignee (`me`, `none`), label or text; hides human-only tasks |
 | `get_task` | Full description, checklist and comments |
 | `list_labels` | Labels with task counts |
-| `list_plans` | Every plan with its title and one-line description; search with `q` (BM25-ranked), `regex` or `status` |
+| `list_plans` | Every plan with its id, title, the tasks it covers and one-line description; search with `q` (BM25-ranked), `regex` or `status` |
 | `list_stories` / `get_story` | Stories with their status and progress (tasks done, plans implemented); one story with its tasks and their plans |
 | `create_story` / `update_story` / `delete_story` | Group tasks into a story; `delete_story` unlinks its tasks; the tasks and their plans stay (needs the *delete* permission; refused over a human-only task). A story's status is set by a human |
-| `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task, from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to`. An agent's plan is refused, with the list of fixes, when a mermaid diagram won't render (type, quoting, balanced quotes/braces, ER relations); style advice (direction, size, themes) comes back with the saved version |
+| `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task, or to several with `tasks`, from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to`. An agent's plan is refused, with the list of fixes, when a mermaid diagram won't render (type, quoting, balanced quotes/braces, ER relations); style advice (direction, size, themes) comes back with the saved version |
 | `create_task` / `create_tasks` | Create one task, or up to 50 with per-item errors; `parent` makes a sub-task, `story` puts it in a story |
 | `update_task` / `move_task` / `check_item` / `add_comment` | Lower-level edits |
 | `delete_task` | Off by default; enable in Settings → MCP & skill |
@@ -224,6 +224,11 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
 
 - **Formats:** markdown or MDX (front matter and leading `import`/`export` lines are stripped; mermaid, code and
   SVG render), or a whole html-plan-report page, shown as a page with its `_assets` inlined. Up to 1 MB.
+- **One plan, several tasks:** a task has at most one plan, and a plan can cover several tasks. They share its text,
+  version, approval and comments, so you review it once. Put tasks on a plan from the plan's **Tasks** menu or a task's
+  drawer; agents use `set_plan tasks=[13,14]`. Linking the same plan file to a second task shares the plan too. A
+  sub-task without its own plan is under its parent's.
+- **Ids** are the project's prefix plus `P`: `KBP-7`, from the same counter as tasks and stories.
 - **Versions:** every content change is a new numbered version and goes back to **awaiting**. Removing a plan keeps
   the numbering, so comments still say which version they were about.
 - **Lifecycle:** `draft` → `awaiting` → `approved` → `implemented` (or `implemented-deviations`), and `superseded`
@@ -234,7 +239,7 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
   select any passage to comment on it. `get_plan` shows the agent the open comments, it answers with
   `add_comment reply_to`, and you resolve the thread. An edit based on an older version is refused instead of
   overwriting a newer one.
-- **Stories:** a plan is in its task's story, when the task has one. See [Stories](#stories).
+- **Stories:** a plan is in its tasks' story, when they have one. See [Stories](#stories).
 - **Find:** the **Plans** rail on the board, and `list_plans` for agents (BM25 over title, description and body,
   `regex`, `status`).
 - **Diagrams:** `set_plan` lints an agent's mermaid: it refuses a diagram that won't render and returns style advice; [diagrams.md](skills/kanban-plan/diagrams.md)
@@ -243,7 +248,7 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
 ## Stories
 
 A **story** is a larger piece of work: it groups tasks, and with them their plans. Stories are optional: a task,
-and its plan, need not be in one. A story with three planned tasks has three plans; a new story starts empty.
+and its plan, need not be in one. A plan shared by several of its tasks counts once; a new story starts empty.
 
 1. **Create it.** Open **Stories** on the left rail, type a title and press Enter. Or ask your agent: "make a story for
    faster search and split it into tasks".
@@ -277,10 +282,12 @@ Select text in the description to ask about it, and the agent answers in the thr
   passage (threads, resolve, outdated when the text changes), or add a comment on the whole story. Agents read them
   with `get_story` and answer with `add_comment reply_to`; only a person resolves one. Deleting a story deletes its comments.
 - **Delete:** the tasks stay, with their plans, and leave the story; plan files lose their `story:` line.
-- **Ids** are the project's prefix plus `S`: `KBS-9` is a story, `KB-12` a task. Both take their number from one counter,
-  so a number is never used twice. Stories made before this keep their `KB-9` id.
-- **Upgrading:** existing tasks and plans start outside any story. Board documents (`state export`, S3/folder) move to
-  version 2: older versions open such a board read-only and refuse to import it, so upgrade every machine together.
+- **Ids** are the project's prefix plus `S`: `KBS-9` is a story, `KB-12` a task, `KBP-7` a plan. All take their number from
+  one counter, so a number is never used twice. Stories made before this keep their `KB-9` id.
+- **Upgrading:** existing tasks and plans start outside any story, and every existing plan gets its `KBP-` id, keeping its
+  text, version, approval and comments. Upgrade every machine on a shared board together: board documents
+  (`state export`, S3/folder) move to version 2, which older versions open read-only and refuse to import, and on Turso
+  or Postgres an older version no longer sees the plans.
 
 **Where plans and tickets live** (Settings → Data → Storage, one choice per project for both):
 
@@ -456,7 +463,7 @@ so older builds on synced machines keep the same mode.
 
 With Settings → **Storage → Project files** the board writes every open ticket of the project to
 `.agent-kanban/tasks/<id>.yml`: its fields, status (`open`, `done` or `closed`, from the column's role), column,
-sub-tasks, story, link, plan status, version and approved version, description, checklist and comments (with their id, the comment they reply to, and for a
+sub-tasks, story, link, plan id, status, version and approved version, description, checklist and comments (with their id, the comment they reply to, and for a
 comment on a plan passage the quoted text, section, plan version and whether it is resolved), so agents can read and grep tickets without the MCP
 server and git shows how a ticket changed. The files are rewritten after every change, existing tickets are written
 when you switch it on, and done, closed or deleted tickets lose their file.
@@ -487,7 +494,7 @@ ticket's next change. Switching it off stops the export and removes the generate
 commit the folder if you want ticket history in git, or add `.agent-kanban/tasks/` to `.gitignore`.
 
 Stories are exported the same way, every story to `.agent-kanban/stories/<id>.yml`: title, status, labels, its
-progress, and its tasks with each plan's status, version and file.
+progress, and its tasks with each plan's id, status, version and file.
 
 ## Keyboard
 
