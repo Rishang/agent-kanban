@@ -124,6 +124,10 @@ func syncDir(dir, sub string, want map[string][]byte) error {
 	}
 	var errs []error
 	for name, b := range want {
+		if filepath.Base(name) != name { // ids come from imports and synced boards: never write outside this folder
+			errs = append(errs, fmt.Errorf("%q is not a file name; not written", name))
+			continue
+		}
 		errs = append(errs, writeFileAtomic(filepath.Join(tdir, name), b))
 	}
 	entries, err := os.ReadDir(tdir)

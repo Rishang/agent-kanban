@@ -209,6 +209,8 @@ type Event struct {
 	CommentID int64  `json:"commentId,omitempty"`
 	Text      string `json:"text,omitempty"`
 	Quote     string `json:"quote,omitempty"` // the plan passage a comment is anchored to
+	// everywhere: the write changed more projects than the event's own, so all of them are committed.
+	everywhere bool
 }
 
 type Board struct {
@@ -257,6 +259,10 @@ type TaskPatch struct {
 	Checklist   *[]Check  `json:"checklist,omitempty" jsonschema:"full checklist (replaces the old one)"`
 	Parent      *string   `json:"parent,omitempty" jsonschema:"parent task id to make this a sub-task, or empty string to make it top-level"`
 	Story       *string   `json:"story,omitempty" jsonschema:"story id to move the task (and its sub-tasks) to, or empty string to take it out of its story"`
+	// For callers that decide from the task's current state: both run inside the write, so two agents can't both act
+	// on the same old state.
+	EditChecklist func([]Check) ([]Check, error) `json:"-"` // changes the checklist as it is now
+	Claim         bool                           `json:"-"` // refuse when the task is assigned to someone other than Assignee
 }
 
 type MoveInput struct {
@@ -753,15 +759,19 @@ func (s *Store) checkParent(q querier, self, parent string) error {
 	return nil
 }
 
+// lastSeq is the highest number the project has handed out (0: none yet).
+func (s *Store) lastSeq(q querier) (seq int) {
+	var raw string
+	if q.QueryRow(`SELECT value FROM meta WHERE key=?`, "seq:"+s.pid).Scan(&raw) == nil {
+		json.Unmarshal([]byte(raw), &seq)
+	}
+	return seq
+}
+
 // nextID takes the project's next number (seq:<project>, shared by tasks and stories) and returns it as an id.
 // Writes are serialised (and queued on Postgres), so two writers never get the same number.
 func (s *Store) nextID(tx *sql.Tx, prefix string) (string, error) {
-	var seq int
-	var raw string
-	if tx.QueryRow(`SELECT value FROM meta WHERE key=?`, "seq:"+s.pid).Scan(&raw) == nil {
-		json.Unmarshal([]byte(raw), &seq)
-	}
-	seq++
+	seq := s.lastSeq(tx) + 1
 	return fmt.Sprintf("%s-%d", prefix, seq), putMeta(tx, "seq:"+s.pid, seq)
 }
 
@@ -864,6 +874,9 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 			}
 			t.Priority, changed = *p.Priority, append(changed, "priority")
 		}
+		if p.Claim && p.Assignee != nil && t.Assignee != "" && t.Assignee != *p.Assignee {
+			return Event{}, fmt.Errorf("%s is assigned to %s; ask the user before taking it over", t.ID, t.Assignee)
+		}
 		if p.Assignee != nil {
 			if err := d.checkAssignee(*p.Assignee); err != nil {
 				return Event{}, err
@@ -901,6 +914,12 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 		if p.Checklist != nil {
 			t.Checklist, changed = *p.Checklist, append(changed, "checklist")
 		}
+		if p.EditChecklist != nil {
+			if t.Checklist, err = p.EditChecklist(t.Checklist); err != nil {
+				return Event{}, err
+			}
+			changed = append(changed, "checklist")
+		}
 		story := t.Story
 		if p.Parent != nil {
 			np := strings.TrimSpace(*p.Parent)
@@ -930,21 +949,8 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 			story = ns
 		}
 		if story != t.Story && t.Parent == "" && via != "ui" { // its sub-tasks follow: human-only ones are not an agent's call
-			var human []string
-			rows, err := tx.Query(`SELECT id FROM tasks WHERE project=? AND parent=? AND human<>0`, s.pid, t.ID)
+			human, err := humanTasks(tx, s.pid, `parent=?`, t.ID)
 			if err != nil {
-				return Event{}, err
-			}
-			for rows.Next() {
-				var id string
-				if err := rows.Scan(&id); err != nil {
-					rows.Close()
-					return Event{}, err
-				}
-				human = append(human, id)
-			}
-			rows.Close()
-			if err := rows.Err(); err != nil {
 				return Event{}, err
 			}
 			if len(human) > 0 {
@@ -1003,11 +1009,38 @@ func (s *Store) MoveTask(who, via string, in MoveInput) (t Task, err error) {
 	return
 }
 
+// humanTasks lists the project's human-only tasks matching cond: agents may not change them, also not through
+// their parent or story.
+func humanTasks(q querier, pid, cond string, args ...any) (ids []string, err error) {
+	rows, err := q.Query(`SELECT id FROM tasks WHERE project=? AND human<>0 AND (`+cond+`) ORDER BY id`, append([]any{pid}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 func (s *Store) DeleteTask(who, via, id string) error {
 	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		t, err := getTask(tx, s.pid, id)
 		if err != nil {
 			return Event{}, err
+		}
+		if via != "ui" {
+			human, err := humanTasks(tx, s.pid, `id=? OR parent=?`, id, id)
+			if err != nil {
+				return Event{}, err
+			}
+			if len(human) > 0 {
+				return Event{}, fmt.Errorf("deleting %s would delete human-only task(s) %s; ask the user to delete it on the board", id, strings.Join(human, ", "))
+			}
 		}
 		var n int
 		if err := tx.QueryRow(`SELECT count(*) FROM tasks WHERE project=? AND parent=?`, s.pid, id).Scan(&n); err != nil {
@@ -1108,6 +1141,31 @@ func (s *Store) SaveColumns(who string, cols []Column) error {
 	})
 }
 
+// importIDRe is what an imported task or story id may be: ids become file names in Project files mode.
+var importIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+
+// checkImportTasks checks an import file's ids and that every task is in one of its columns (the board shows no other).
+func checkImportTasks(b Board) error {
+	cols := map[string]bool{}
+	for _, c := range b.Columns {
+		cols[c.ID] = true
+	}
+	for _, t := range b.Tasks {
+		if !importIDRe.MatchString(t.ID) {
+			return fmt.Errorf("task id %q: only letters, digits, - and _ are allowed", t.ID)
+		}
+		if !cols[t.Column] {
+			return fmt.Errorf("task %s: column %q is not in the import", t.ID, t.Column)
+		}
+	}
+	for _, st := range b.Stories {
+		if !importIDRe.MatchString(st.ID) {
+			return fmt.Errorf("story id %q: only letters, digits, - and _ are allowed", st.ID)
+		}
+	}
+	return nil
+}
+
 // checkImportParents applies the sub-task rules to an import file: parents exist in it, are top-level and aren't self.
 func checkImportParents(ts []Task) error {
 	parent := map[string]string{}
@@ -1185,7 +1243,8 @@ func insertColumn(tx *sql.Tx, pid string, c Column, pos int) error {
 
 // SaveMembers replaces the member list (shared by every project); removed members' tasks become unassigned.
 func (s *Store) SaveMembers(who string, ms []Member) error {
-	return s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
+	unassigned := false
+	err := s.write(who, "ui", func(tx *sql.Tx) (Event, error) {
 		keep := map[string]bool{}
 		for _, m := range ms {
 			if !NameRe.MatchString(m.Name) || keep[m.Name] {
@@ -1208,6 +1267,7 @@ func (s *Store) SaveMembers(who string, ms []Member) error {
 				if _, err := tx.Exec(`UPDATE tasks SET assignee='' WHERE assignee=?`, m.Name); err != nil {
 					return Event{}, err
 				}
+				unassigned = true
 			}
 		}
 		if _, err := tx.Exec(`DELETE FROM members`); err != nil {
@@ -1218,8 +1278,13 @@ func (s *Store) SaveMembers(who string, ms []Member) error {
 				return Event{}, err
 			}
 		}
-		return Event{Action: "updated members"}, nil
+		return Event{Action: "updated members", everywhere: true}, nil
 	})
+	if err == nil && unassigned { // other projects' tasks changed too: their files, mirror and open boards
+		s.reconcileAll()
+		s.publish("", Event{T: time.Now().UnixMilli(), Who: who, Via: "sync", Action: "updated members"})
+	}
+	return err
 }
 
 // JoinAgent adds an unknown MCP client as an agent member (no-op if it exists).
@@ -1343,6 +1408,9 @@ func (s *Store) Import(who string, b Board) error {
 	if err := checkRoles(b.Columns); err != nil {
 		return err
 	}
+	if err := checkImportTasks(b); err != nil {
+		return err
+	}
 	if err := checkImportParents(b.Tasks); err != nil {
 		return err
 	}
@@ -1371,7 +1439,7 @@ func (s *Store) Import(who string, b Board) error {
 				return Event{}, err
 			}
 		}
-		maxSeq := 0
+		maxSeq := s.lastSeq(tx) // never back: a number used before the import is not handed out again
 		seqOf := func(id string) int {
 			var n int
 			if i := strings.LastIndex(id, "-"); i >= 0 {

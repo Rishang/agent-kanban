@@ -273,10 +273,6 @@ Backups from any factory: `agent-kanban state export` writes canonical JSON.
 - Live tests (opt-in by env):
   - RustFS / S3: `TestS3Live`, `TestObjectAdapterS3Live`;
   - Postgres: `TestPostgresLive`.
-- Stress tests:
-  - `internal/store/stress_*_test.go`, for pg, s3, fs, sqlite and plan files;
-  - `internal/objstore/stress_fs_test.go`;
-  - `internal/api/stress_test.go`.
 
 ## Stories (`stories.go`)
 

@@ -218,15 +218,9 @@ func (s *Store) DeleteStory(who, via, id string) error {
 		if err != nil {
 			return Event{}, err
 		}
-		tasks, err := getTasks(tx, s.pid, nil)
+		human, err := humanTasks(tx, s.pid, `story=?`, id)
 		if err != nil {
 			return Event{}, err
-		}
-		var human []string
-		for _, t := range tasks {
-			if t.Story == id && t.Human {
-				human = append(human, t.ID)
-			}
 		}
 		if via != "ui" && len(human) > 0 { // deleting the story changes them: not an agent's call
 			return Event{}, fmt.Errorf("story %s holds human-only task(s) %s, which agents don't change; ask the user to delete it on the board", id, strings.Join(human, ", "))

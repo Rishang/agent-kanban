@@ -611,3 +611,19 @@ func TestStoryFileNamesBackfilledPlan(t *testing.T) {
 		t.Fatalf("plan %q missing from the story file:\n%s", got.PlanPath, f)
 	}
 }
+
+// Search finds stories by their text and labels; filters on fields only tasks have leave them out.
+func TestSearchStories(t *testing.T) {
+	d := openTest(t, filepath.Join(t.TempDir(), "k.db"), nil)
+	p, _ := d.AddProject("S", "")
+	s, _ := d.Project(p.ID)
+	st, err := s.CreateStory("me", "ui", StoryInput{Title: "Checkout flow", Description: "pay by card", Labels: []string{"feature"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for q, want := range map[string]int{"checkout": 1, "card": 1, st.ID: 1, "label:feature": 1, "": 0, "is:open checkout": 0, "@me checkout": 0} {
+		if hits, err := d.Search(q, 10); err != nil || len(hits) != want || want == 1 && (hits[0].ID != st.ID || !hits[0].Story) {
+			t.Errorf("Search(%q) = %+v %v, want %d", q, hits, err, want)
+		}
+	}
+}

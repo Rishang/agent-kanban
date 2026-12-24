@@ -69,7 +69,10 @@ func ParsePlan(src string) (body, status string) {
 // asks for review again (awaiting). Only the UI may approve: an agent can't sign off its own plan.
 // With storage = files the plan is also a file in the repo (see planfile.go), written in the same transaction.
 func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
+	undo := func() {} // puts the plan file back when the write is not saved, or is retried
 	err = s.write(who, via, func(tx *sql.Tx) (Event, error) {
+		undo()
+		undo = func() {}
 		in := in // a retried write (Postgres) must start from the caller's input, not the last attempt's
 		if t, err = getTask(tx, s.pid, in.ID); err != nil {
 			return Event{}, err
@@ -212,7 +215,10 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 			return Event{}, err
 		}
 		if files && t.PlanPath != "" && dir != "" { // no checkout here: the machine with one writes it in reconcile
-			if err := writePlanFile(dir, t.PlanPath, t.Plan, t.PlanStatus, t.Story, !changed || via == "file" || in.Path != ""); err != nil {
+			undo = planFileUndo(dir, t.PlanPath, func() {
+				err = writePlanFile(dir, t.PlanPath, t.Plan, t.PlanStatus, t.Story, !changed || via == "file" || in.Path != "")
+			})
+			if err != nil {
 				return Event{}, fmt.Errorf("write %s: %w", t.PlanPath, err)
 			}
 		}
@@ -225,6 +231,9 @@ func (s *Store) SetPlan(who, via string, in PlanInput) (t Task, err error) {
 		}
 		return Event{Action: "marked the plan of", TaskID: t.ID, Detail: detail}, nil
 	})
+	if err != nil {
+		undo()
+	}
 	return
 }
 
@@ -269,12 +278,15 @@ func (s *Store) RefreshPlans() {
 		if err != nil {
 			continue
 		}
+		if body, _ := ParsePlan(content); body != l.plan && body != "" {
+			if _, err := s.SetPlan(s.me, "file", PlanInput{ID: l.id, Body: &content}); err != nil {
+				log.Printf("plan file %s: %v", l.path, err)
+				continue // not marked as read: the next refresh tries again
+			}
+		}
 		s.stMu.Lock()
 		s.planMod[key] = stamp
 		s.stMu.Unlock()
-		if body, _ := ParsePlan(content); body != l.plan && body != "" {
-			s.SetPlan(s.me, "file", PlanInput{ID: l.id, Body: &content})
-		}
 	}
 }
 

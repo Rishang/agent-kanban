@@ -149,6 +149,17 @@ func TestSupabaseMirror(t *testing.T) {
 	if r = next(); r.method != "POST" || json.Unmarshal([]byte(r.body), &rows) != nil || len(rows) != 1 || rows[0].TaskID != other.ID || rows[0].Story != "" {
 		t.Fatalf("deleting a story re-sends its plans' rows: %+v", r)
 	}
+
+	// deleting the project removes its rows
+	if _, err := db.AddProject("Second", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.RemoveProject(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r = next(); r.method != "DELETE" || r.path != "/rest/v1/kanban_plans?project=eq."+p.ID {
+		t.Fatalf("deleting the project: %+v", r)
+	}
 }
 
 // Settings saved before plans and tickets shared one Storage choice (or by such a build on a synced machine) keep

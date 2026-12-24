@@ -1,10 +1,12 @@
 package store
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -233,6 +235,32 @@ func writePlanFile(dir, rel, body, status, story string, statusOnly bool) error 
 		return err
 	}
 	return writeFileAtomic(abs, []byte(next))
+}
+
+// planFileUndo runs write, which writes the plan file rel, and returns how to put the file back as it was. The undo
+// does nothing if the file changed again since.
+func planFileUndo(dir, rel string, write func()) (undo func()) {
+	abs, err := mdTarget(dir, rel)
+	if err != nil { // an HTML page (never rewritten), or a path write refuses
+		write()
+		return func() {}
+	}
+	old, oldErr := os.ReadFile(abs)
+	write()
+	wrote, err := os.ReadFile(abs)
+	if err != nil {
+		return func() {}
+	}
+	return func() {
+		if cur, err := os.ReadFile(abs); err != nil || !bytes.Equal(cur, wrote) {
+			return
+		}
+		if oldErr != nil {
+			os.Remove(abs)
+		} else if err := writeFileAtomic(abs, old); err != nil {
+			log.Printf("plan file %s: not put back after a failed save: %v", rel, err)
+		}
+	}
 }
 
 // setPlanFileStory puts the board's story in a linked markdown plan file's front matter, touching nothing else:

@@ -186,6 +186,25 @@ func (d *DB) mirror(pid string) {
 	}()
 }
 
+// unmirror removes a deleted project's rows from the mirror, in the background.
+// ponytail: tried once; if it fails, the log says which project's rows are left to delete by hand.
+func (d *DB) unmirror(pid, storage string) {
+	sink := mirrorSink(storage)
+	if sink == nil {
+		return
+	}
+	go func() {
+		d.mirrorMu.Lock() // after a mirror run still sending this project
+		defer d.mirrorMu.Unlock()
+		for _, table := range []string{sink.plans, sink.tickets} {
+			delete(d.mirrored, pid+"/"+table)
+			if err := sink.Delete(table, pid, nil); err != nil {
+				log.Printf("mirror %s: rows of deleted project %s not removed: %v", table, pid, err)
+			}
+		}
+	}()
+}
+
 // sync upserts the rows of now that differ from sent, then deletes the project's rows that now lacks: the ones
 // sent before or, when sent isn't known, every row the table holds.
 func (c *supabaseSink) sync(table, project string, sent map[string]string, known bool, now map[string]string) error {

@@ -859,19 +859,18 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if err := guard(b, in.ID, "edit"); err != nil {
 				return nil, nil, err
 			}
-			t, err := s.Task(in.ID)
-			if err != nil {
-				return nil, nil, err
-			}
 			if in.Item == "" && in.Index != nil {
 				in.Item = strconv.Itoa(*in.Index)
 			}
-			i, err := findItem(t.Checklist, in.Item)
+			t, err := s.UpdateTask(agent, "mcp", store.TaskPatch{ID: in.ID, EditChecklist: func(cl []store.Check) ([]store.Check, error) {
+				i, err := findItem(cl, in.Item)
+				if err != nil {
+					return nil, err
+				}
+				cl[i].Done = in.Done == nil || *in.Done
+				return cl, nil
+			}})
 			if err != nil {
-				return nil, nil, err
-			}
-			t.Checklist[i].Done = in.Done == nil || *in.Done
-			if t, err = s.UpdateTask(agent, "mcp", store.TaskPatch{ID: in.ID, Checklist: &t.Checklist}); err != nil {
 				return nil, nil, err
 			}
 			return text(taskStatus("Checked", t, b)), nil, nil
@@ -936,7 +935,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return nil, nil, errors.New("this board has no in-progress column; use move_task")
 			}
 			if t.Assignee != agent {
-				if t, err = s.UpdateTask(agent, "mcp", store.TaskPatch{ID: t.ID, Assignee: &agent}); err != nil {
+				if t, err = s.UpdateTask(agent, "mcp", store.TaskPatch{ID: t.ID, Assignee: &agent, Claim: true}); err != nil {
 					return nil, nil, err
 				}
 			}
@@ -982,20 +981,22 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return nil, nil, err
 			}
 			if len(in.Done)+len(in.Add) > 0 {
-				cl := t.Checklist
-				for _, it := range in.Done {
-					i, err := findItem(cl, it)
-					if err != nil {
-						return nil, nil, err
+				edit := func(cl []store.Check) ([]store.Check, error) {
+					for _, it := range in.Done {
+						i, err := findItem(cl, it)
+						if err != nil {
+							return nil, err
+						}
+						cl[i].Done = true
 					}
-					cl[i].Done = true
-				}
-				for _, a := range in.Add {
-					if a = strings.TrimSpace(a); a != "" {
-						cl = append(cl, store.Check{Text: a})
+					for _, a := range in.Add {
+						if a = strings.TrimSpace(a); a != "" {
+							cl = append(cl, store.Check{Text: a})
+						}
 					}
+					return cl, nil
 				}
-				if t, err = s.UpdateTask(agent, "mcp", store.TaskPatch{ID: t.ID, Checklist: &cl}); err != nil {
+				if t, err = s.UpdateTask(agent, "mcp", store.TaskPatch{ID: t.ID, EditChecklist: edit}); err != nil {
 					return nil, nil, err
 				}
 			}
