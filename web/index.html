@@ -140,6 +140,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .swatch { width: 9px; height: 9px; border-radius: 3px; }
 .cards { flex: 1; padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; border-radius: 10px; transition: background .15s; }
 .cards.over { background: var(--drop); outline: 2px dashed var(--accent); outline-offset: -4px; }
+.empty button { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
 .empty { color: var(--muted); font-size: 12px; text-align: center; padding: 18px 0; border: 1px dashed var(--border); border-radius: 10px; }
 
 /* Card */
@@ -150,7 +151,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .card.flash { animation: flash 1.4s; }
 @keyframes flash { 0% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: var(--shadow); } }
 .card .id { font: 11px var(--mono); color: var(--muted); display: flex; justify-content: space-between; }
-.card .title { font-weight: 500; margin: 4px 0 8px; }
+.card .title { font-weight: 500; margin: 4px 0 8px; overflow-wrap: anywhere; }
 .meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
 .meta .avatar { margin-left: auto; }
 .tag { background: color-mix(in srgb, var(--lc, var(--accent)) 18%, transparent); color: var(--lc, var(--accent)); padding: 1px 7px; border-radius: 999px; font-weight: 500; }
@@ -528,7 +529,7 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .rail button.dot::after { content: ''; position: absolute; top: 7px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--p-high); }
 @container (max-width: 1200px) { .plan-body { grid-template-columns: minmax(0, 900px) 200px; gap: 40px; padding: 28px 32px 60px; } }
 @container (max-width: 900px) { .plan-body { grid-template-columns: minmax(0, 1fr); } .plan-toc { display: none; } }
-@media (max-width: 760px) { #plansView { flex-direction: column; } .plan-list { flex: none; max-height: 40vh; } .plan-body { padding: 20px 16px 48px; } }
+@media (max-width: 760px) { #plansView, #storiesView { flex-direction: column; } .plan-list { flex: none; max-height: 40vh; } .plan-body { padding: 20px 16px 48px; } }
 /* passage comments on plans */
 mark.pc { background: color-mix(in srgb, var(--p-med) 26%, transparent); color: inherit; border-bottom: 2px solid color-mix(in srgb, var(--p-med) 80%, transparent); border-radius: 2px; padding: 0; cursor: pointer; }
 mark.pc:hover, mark.pc.on { background: color-mix(in srgb, var(--p-med) 45%, transparent); }
@@ -626,7 +627,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
   .row-i { flex-wrap: wrap; }
 }
 
-@media (max-width: 1100px) { .side { display: none; } }
+@media (max-width: 1100px) { .side, #rPanel { display: none; } }
+@media (hover: none) { .pitem .pact { display: block; } .c-del { opacity: .8; } } /* touch: nothing to hover */
 @media (max-width: 700px) { .search { width: 100%; order: 10; } .board { padding: 12px; } }
 </style>
 </head>
@@ -690,8 +692,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <template v-else>
             <span class="pid" v-html="hl(it.hit.id, words)"></span>
             <span class="pt">{{ it.hit.human ? '👤 ' : '' }}<span v-html="hl(it.hit.title, words)"></span></span>
-            <span class="pm"><span class="tag" :style="{ '--lc': projColor(it.hit.project) }">{{ it.hit.projectName }}</span><span>{{ it.hit.columnName }}</span>
-              <span class="prio"><i :style="{ background: PRIO_COLOR[it.hit.priority] }"></i></span><avatar v-if="it.hit.assignee" :who="it.hit.assignee" /></span>
+            <span class="pm"><span class="tag" :style="{ '--lc': projColor(it.hit.project) }">{{ it.hit.projectName }}</span><span>{{ it.hit.story ? 'Story' : it.hit.columnName }}</span>
+              <span v-if="!it.hit.story" class="prio"><i :style="{ background: PRIO_COLOR[it.hit.priority] }"></i></span><avatar v-if="it.hit.assignee" :who="it.hit.assignee" /></span>
             <span v-if="it.hit.snippet" class="ps"><i>{{ it.hit.where }}:</i> <span v-html="hl(it.hit.snippet, words)"></span></span>
           </template>
         </div>
@@ -711,13 +713,13 @@ mark.pc.flash { animation: pcflash 1.4s; }
   <div class="spacer"></div>
   <input class="search" id="q" v-model="S.q" placeholder="Filter this board…  (f)" aria-label="Filter this board"
     @keydown.enter.prevent="$event.target.blur()" @keydown.esc.stop="S.q = ''; $event.target.blur()">
-  <select class="ctl" id="sort" v-model="S.sort" aria-label="Sort">
+  <select v-if="S.view === 'board'" class="ctl" id="sort" v-model="S.sort" aria-label="Sort">
     <option value="order">Sort: manual</option>
     <option value="priority">Sort: priority</option>
     <option value="due">Sort: due date</option>
     <option value="updated">Sort: recently updated</option>
   </select>
-  <select class="ctl" id="who" v-model="S.who" aria-label="Filter by assignee">
+  <select v-if="S.view === 'board'" class="ctl" id="who" v-model="S.who" aria-label="Filter by assignee">
     <option value="">All assignees</option><option v-for="m in S.B.members" :key="m.name">{{ m.name }}</option></select>
   <button class="btn" id="new" @click="newTask">+ New task</button>
 </script>
@@ -857,7 +859,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <input class="story-title" :value="title.draft ?? cur.title" aria-label="Story title" @focus="title.start(cur.title)" @input="title.draft = $event.target.value"
         @keydown.enter="$event.target.blur()" @keydown.esc.stop="title.end(); $event.target.blur()" @blur="saveTitle">
       <textarea v-if="editingDesc" ref="descBox" :value="desc.draft ?? cur.description" placeholder="What is this story for? (markdown)" @input="desc.draft = $event.target.value; grow($event.target)"
-        @keydown.esc.stop="desc.end(); editingDesc = false" @blur="saveDesc"></textarea>
+        @keydown.esc.stop="$event.target.blur()" @keydown.enter.ctrl.prevent="$event.target.blur()" @keydown.enter.meta.prevent="$event.target.blur()" @blur="saveDesc"></textarea>
       <div v-else class="story-desc"><article ref="descEl" class="md" v-md="cur.description || ''" data-ph="What is this story for? (markdown)" @click="!cur.description && editDesc()"></article>
         <button class="icon-btn" title="Edit the description" @click="editDesc">✎ Edit</button></div>
       <div class="chips story-labels">
@@ -866,14 +868,15 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <option value="">+ label</option><option v-for="l in freeLabels" :key="l" :value="l">{{ l }}</option></select></div>
       <div class="rollup"><span><b>{{ roll(cur).tasksDone }}/{{ roll(cur).tasks }}</b> tasks done</span><span><b>{{ roll(cur).plansImplemented }}/{{ roll(cur).plans }}</b> plans implemented</span>
         <span v-if="roll(cur).plansAwaiting"><b>{{ roll(cur).plansAwaiting }}</b> awaiting review</span>
-        <div class="rbar" :title="roll(cur).plansImplemented + ' of ' + roll(cur).plans + ' plans implemented'"><span :style="{ width: (roll(cur).plans ? roll(cur).plansImplemented / roll(cur).plans * 100 : 0) + '%' }"></span></div></div>
+        <div class="rbar" :title="roll(cur).tasksDone + ' of ' + roll(cur).tasks + ' tasks done'"><span :style="{ width: (roll(cur).tasks ? roll(cur).tasksDone / roll(cur).tasks * 100 : 0) + '%' }"></span></div></div>
       <div class="d-sec"><h4>Tasks and plans</h4>
         <div class="subs story-tasks">
           <div v-for="k in tasksOf(cur)" :key="k.id" class="sub" :class="{ fin: finished(k), kid: !!k.parent }" :data-open="k.id" :title="k.id + ' · ' + colName(k.column)">
             <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span>
             <span v-if="k.planStatus" class="plan-badge" :data-plan="k.id" :style="{ '--plc': PLAN_COLOR[k.planStatus] }" :title="'Open the plan (v' + k.planVersion + ')'">plan v{{ k.planVersion }} · {{ k.planStatus }}</span>
             <avatar v-if="k.assignee" :who="k.assignee" /></div>
-          <p v-if="!tasksOf(cur).length" class="ph">No tasks yet: pick this story in a task’s Story field.</p></div></div>
+          <p v-if="!tasksOf(cur).length" class="ph">No tasks yet. Add one here, or pick this story in a task’s Story field.</p></div>
+        <input class="add-line" v-model="taskText" placeholder="+ Add task" aria-label="Add a task to this story" @keydown.enter="addTask" @keydown.esc.stop="taskText = ''; $event.target.blur()"></div>
       <kb-passages ref="pc" :item="cur" :art="descEl" what="description"><kb-thread :item="cur" plain /></kb-passages>
     </div></div>
 </script>
@@ -906,7 +909,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
         </div>
         <div v-if="t.checklist.length" class="progress"><span :style="{ width: done(t) / t.checklist.length * 100 + '%' }"></span></div>
       </article>
-      <div v-if="!lists[c.id].length" class="empty">Drop tasks here</div>
+      <div v-if="!lists[c.id].length" class="empty"><template v-if="(S.q || S.who) && total(c.id)">No matches · <button @click="S.q = S.who = ''">clear filter</button></template><template v-else>Drop tasks here</template></div>
     </div>
     <div class="quick" :data-col="c.id">
       <input v-if="quickCol === c.id" :ref="el => quickEl = el" v-model="quickText" placeholder="Task title, Enter to add · Esc to cancel"
@@ -930,7 +933,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <template v-else>
         <li v-for="g in groups" :key="g.key" class="tgroup" :class="{ closed: collapsed.has(g.key) }">
           <div class="tg-head"><button class="caret" aria-label="Collapse" @click.stop="toggle(g.key)">▾</button>
-            <code v-if="g.id">{{ g.id }}</code><span class="tt" :data-open="g.task ? g.id : null" :title="g.title">{{ g.title }}</span>
+            <code v-if="g.id">{{ g.id }}</code><span class="tt" :data-open="g.task ? g.id : null" :data-story="g.story ? g.id : null" :title="g.title">{{ g.title }}</span>
             <small>{{ g.count }} · {{ since(g.t) }}</small></div>
           <div class="tg-kids"><div v-for="(r, i) in g.rows" :key="i" class="row"><avatar :who="r.who" />
             <div><b>{{ r.who }}</b> {{ r.action }} {{ r.detail }}<span v-if="r.n > 1" class="x">×{{ r.n }}</span><small>{{ since(r.t) }} · via {{ r.via }}</small></div></div></div></li>
@@ -977,8 +980,8 @@ mark.pc.flash { animation: pcflash 1.4s; }
 
       <div class="d-sec"><h4>Plan</h4>
         <template v-if="editingPlan">
-          <textarea class="d-desc" ref="planEl" :value="t.plan || ''" placeholder="Implementation plan in markdown or MDX: decisions, approach, steps, risks… (```mermaid renders)"
-            @input="grow($event.target)" @blur="finishPlan" @keydown.esc.stop="$event.target.blur()"></textarea>
+          <textarea class="d-desc" ref="planEl" :value="plan.draft ?? t.plan" placeholder="Implementation plan in markdown or MDX: decisions, approach, steps, risks… (```mermaid renders)"
+            @input="plan.draft = $event.target.value; grow($event.target)" @blur="finishPlan" @keydown.esc.stop="$event.target.blur()"></textarea>
           <div class="hint">Saved as a new version when you leave the box · <b>Esc</b> to finish · empty removes the plan</div>
         </template>
         <template v-else-if="t.planStatus">
@@ -1027,10 +1030,10 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <option v-for="x in parentOpts" :key="x.id" :value="x.id"><span class="sid">{{ x.id }}</span>{{ x.title }}</option></select></label>
       <label class="prop" :title="t.parent ? 'A sub-task is in its parent’s story' : ''"><span>Story</span><select :value="t.story || ''" :disabled="!!t.parent" @change="patch({ story: $event.target.value })"><button><selectedcontent></selectedcontent></button>
         <option value="">None</option>
-        <option v-for="x in S.B.stories" :key="x.id" :value="x.id"><span class="sid">{{ x.id }}</span>{{ x.title }}</option></select></label>
+        <option v-for="x in S.B.stories" :key="x.id" :value="x.id"><span class="sid">{{ x.id }}</span>{{ x.title }}<small v-if="x.status === 'done' || x.status === 'closed'" class="opt-note"> {{ x.status }}</small></option></select></label>
       <label class="prop"><span>Due date</span><input type="date" :value="t.due || ''" @change="patch({ due: $event.target.value })"></label>
-      <div class="prop"><span>Link</span><div class="linkrow"><input type="url" :value="t.link || ''" placeholder="https://… PR, issue, doc"
-          @change="patch({ link: $event.target.value.trim() })" @keydown.esc.stop="$event.target.value = t.link || ''; $event.target.blur()">
+      <div class="prop"><span>Link</span><div class="linkrow"><input type="url" :value="link.draft ?? t.link" placeholder="https://… PR, issue, doc" @focus="link.start(t.link || '')" @input="link.draft = $event.target.value"
+          @keydown.enter="$event.target.blur()" @keydown.esc.stop="link.end(); $event.target.blur()" @blur="saveLink">
         <a v-if="/^https?:\/\//i.test(t.link || '')" :href="t.link" target="_blank" rel="noopener noreferrer" title="Open link">↗</a></div></div>
       <label class="prop"><span>Human</span><div class="hrow"><input type="checkbox" class="toggle" :checked="t.human" @change="setHuman($event.target.checked)"><small>Agents skip it</small></div></label>
       <div class="prop"><span>Labels</span><div class="chips">
@@ -1082,11 +1085,12 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <button v-for="[n, c] in ACCENTS" :key="c" :class="{ on: accent === c }" :style="{ background: c }" :title="n" :aria-label="n + ' accent'" @click="setAccent(c); accent = c"></button></div></div>
       </section>
 
-      <section class="s-sec" id="s-labels"><h3>Labels</h3><p>Agents can only use these. Rename or recolor everywhere at once; deleting removes the label from every task.</p>
+      <section class="s-sec" id="s-labels"><h3>Labels</h3><p>Agents can only use these. Rename or recolor everywhere at once; deleting removes the label from every task and story.</p>
         <div class="list"><div v-for="(l, i) in f.labels" :key="l.name" class="row-i">
           <input type="color" v-model="l.color" aria-label="Label color" @input="saveLabels">
-          <input class="inp grow" :value="l.name" aria-label="Label name" @change="renameLabel(l.name, $event.target.value)">
-          <span class="tag" :style="{ '--lc': l.color }">{{ l.name }}</span><span class="muted">{{ l.tasks }} task{{ l.tasks === 1 ? '' : 's' }}</span>
+          <input class="inp grow" :value="ren.of === l.name && ren.draft != null ? ren.draft : l.name" aria-label="Label name" @focus="ren.start(l.name); ren.of = l.name" @input="ren.draft = $event.target.value"
+            @change="renameLabel(l.name, $event.target.value)" @blur="ren.end()">
+          <span class="tag" :style="{ '--lc': l.color }">{{ l.name }}</span><span class="muted">{{ labelUse(l) }}</span>
           <button class="icon-btn danger" aria-label="Delete label" @click="delLabel(i)">✕</button></div>
           <div v-if="!f.labels.length" class="row-i muted">No labels yet.</div></div>
         <input class="inp" v-model="newLabel" placeholder="+ New label (Enter)" style="margin-top:10px" @keydown.enter="addLabel">
@@ -1178,13 +1182,12 @@ const member = name => members.value[name], labelColor = name => labels.value[na
 const PRIO = { urgent: 0, high: 1, medium: 2, low: 3 };
 // Plan lifecycle, as the store's PlanStatuses; agents can't set approved.
 const PLAN_COLOR = { draft: 'var(--muted)', awaiting: 'var(--p-high)', approved: 'var(--ok)', implemented: 'var(--ok)', 'implemented-deviations': 'var(--plan-dev)', superseded: 'var(--muted)' };
-// A story's status is set by people (the store's StoryStatuses); its progress is derived from its tasks and plans.
 const storyById = id => S.B.stories?.find(x => x.id === id);
 const PRIO_COLOR = { urgent: 'var(--p-urgent)', high: 'var(--p-high)', medium: 'var(--p-med)', low: 'var(--p-low)' };
 // One family (Tailwind 500s): equal weight, readable as text on dark and as button fill with white text.
 const ACCENTS = [['Blue', '#3b82f6'], ['Indigo', '#6366f1'], ['Violet', '#8b5cf6'], ['Pink', '#ec4899'], ['Rose', '#f43f5e'],
   ['Orange', '#f97316'], ['Amber', '#f59e0b'], ['Emerald', '#10b981'], ['Teal', '#14b8a6'], ['Sky', '#0ea5e9'], ['Grey', '#71717a']];
-const PERMS = { create: 'Create tasks', edit: 'Edit fields & checklists', move: 'Move between columns', finish: 'Move to the Done column', close: 'Close tasks (won’t do)', comment: 'Comment', delete: 'Delete tasks' };
+const PERMS = { create: 'Create tasks & stories', edit: 'Edit tasks & stories', move: 'Move between columns', finish: 'Move to the Done column', close: 'Close tasks (won’t do)', comment: 'Comment', delete: 'Delete tasks & stories' };
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1243,7 +1246,11 @@ function toast(msg) {
 
 // ---------- Server ----------
 async function post(url, body) {
-  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }).catch(() => null);
+  if (!r) {
+    S.saved = 'Not saved: the server is unreachable'; toast(S.saved);
+    throw Object.assign(new Error(S.saved), { offline: true });
+  }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { toast(j.error || r.statusText); throw new Error(j.error || r.statusText); }
   return j;
@@ -1253,17 +1260,39 @@ async function api(op, body) {
   S.saved = 'Saved · ' + new Date().toLocaleTimeString();
   return j;
 }
+// Save a written text (title, description). While the server is unreachable the newest version waits here and is
+// sent when it is back; the page keeps showing it meanwhile.
+const unsent = new Map();
+async function saveText(op, body) {
+  const url = '/api/p/' + encodeURIComponent(S.proj) + '/' + op, key = [url, body.id, ...Object.keys(body)].join();
+  unsent.delete(key);
+  try { await api(op, body); } catch (e) {
+    if (!e.offline) return;
+    unsent.set(key, [url, body]); toast('The server is unreachable. Your text is sent when it is back; keep this tab open.');
+  }
+}
+async function sendUnsent() {
+  for (const [key, [url, body]] of [...unsent]) { unsent.delete(key); await post(url, body).then(() => S.saved = 'Saved · ' + new Date().toLocaleTimeString(), e => e.offline && unsent.set(key, [url, body])); }
+}
 // Run an op, then reload the board whether it worked or not (a failure already showed a toast).
 const save = (op, body) => api(op, body).catch(() => {}).then(load);
 
-let reqSeq = 0, applied = 0, flashEv = null, routed = false;
-async function load() {
-  const my = ++reqSeq;
-  const r = await fetch('/api/p/' + encodeURIComponent(S.proj) + '/board');
+let flashEv = null, routed = false, loading = null, queued = null;
+// One board request at a time: calls made while one runs share a single follow-up, so a burst of events costs two
+// requests, and every caller gets a board read after its call.
+function load() {
+  if (!loading) return loading = loadNow().finally(() => loading = null);
+  return queued ??= loading.catch(() => {}).then(() => { queued = null; return load(); });
+}
+let ldT; const loadSoon = () => ldT ??= setTimeout(() => { ldT = null; load(); }, 100); // for live events: they come in bursts
+async function loadNow() {
+  const pid = S.proj;
+  const r = await fetch('/api/p/' + encodeURIComponent(pid) + '/board').catch(() => null);
+  if (!r) return; // unreachable: keep showing what we have; reconnecting loads again
   const b = await r.json();
-  if (my < applied) return; // a newer response already landed
-  if (!r.ok) { toast(b.error || 'Project not found'); const other = S.projects.find(p => p.id !== S.proj); return other && switchProject(other.id); }
-  applied = my; S.B = b;
+  if (pid !== S.proj) return; // switched meanwhile: that project's own load follows
+  if (!r.ok) { toast(b.error || 'Project not found'); switchProject(S.projects.find(p => p.id !== pid)?.id); return; }
+  S.B = b;
   afterLoad();
 }
 
@@ -1285,11 +1314,12 @@ async function boot() {
 }
 async function switchProject(pid, fromRoute) {
   if (!pid || !S.projects.some(p => p.id === pid)) return;
-  if (S.openId) closeTask();
+  leaveTask(); doneTyping(); closeSettings(); // these save to the project being left
+  S.openId = S.planId = S.storyId = null;
   S.proj = pid; store.set('kanban:project', pid);
-  S.q = '';
+  S.q = S.who = '';
   await load();
-  if (!fromRoute) setHash(pid);
+  if (!fromRoute) setHash(pid, ...viewHash());
 }
 function toggleProjects(on = !S.projOpen) { S.projOpen = on; store.set('kanban:projects', on ? '1' : null); }
 toggleProjects(store.get('kanban:projects') === '1');
@@ -1306,7 +1336,8 @@ async function renameProject(p, name) {
 async function deleteProject(pid) {
   const p = S.projects.find(x => x.id === pid); if (!p) return;
   if (S.projects.length <= 1) return toast("Can't delete the last project");
-  if (prompt(`Type “${p.name}” to delete this project and all ${p.total} of its tasks`) !== p.name) return;
+  const typed = prompt(`Type “${p.name}” to delete this project and all ${p.total} of its tasks`);
+  if (typed !== p.name) return typed && toast('The name doesn’t match: nothing was deleted');
   if (!await post('/api/projects/remove', { id: pid }).then(() => true, () => false)) return;
   await loadProjects();
   if (pid === S.proj) switchProject(S.projects[0]?.id);
@@ -1411,7 +1442,10 @@ const Palette = {
   setup() {
     const q = Vue.ref(''), items = Vue.ref([]), sel = Vue.ref(0), words = Vue.ref([]), inEl = Vue.ref(null), resEl = Vue.ref(null);
     let timer, seq = 0, groupOf = [];
-    async function search() {
+    let last = null; // the newest search: Enter waits for it, so it never picks from an older list
+    const search = () => last = runSearch();
+    async function runSearch() {
+      timer = clearTimeout(timer);
       const text = q.value.trim(), my = ++seq;
       const hits = await fetch('/api/search?q=' + encodeURIComponent(text)).then(r => r.json()).catch(() => []);
       if (my !== seq) return;
@@ -1419,7 +1453,7 @@ const Palette = {
       const projs = words.value.length && words.value.length === text.split(/\s+/).length
         ? S.projects.filter(p => words.value.every(w => (p.name + ' ' + p.id).toLowerCase().includes(w))) : [];
       items.value = [...projs.map(p => ({ project: p })), ...(Array.isArray(hits) ? hits : []).map(h => ({ hit: h }))];
-      groupOf = items.value.map(it => it.project ? 'Projects' : text ? 'Tasks' : 'Recent');
+      groupOf = items.value.map(it => it.project ? 'Projects' : text ? 'Tasks and stories' : 'Recent');
       sel.value = 0;
     }
     const group = i => groupOf[i] !== groupOf[i - 1] ? groupOf[i] : '';
@@ -1431,12 +1465,12 @@ const Palette = {
       closePalette();
       if (it.project) return switchProject(it.project.id);
       if (it.hit.project !== S.proj) await switchProject(it.hit.project);
-      openTask(it.hit.id);
+      if (it.hit.story) openStory(it.hit.id); else openTask(it.hit.id);
     }
     function onKey(e) {
       const n = items.value.length;
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (n) sel.value = (sel.value + (e.key === 'ArrowDown' ? 1 : -1) + n) % n; }
-      if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); choose(sel.value); }
+      if (e.key === 'Enter') { e.preventDefault(); if (timer) search(); last.then(() => S.palOpen && choose(sel.value)); }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePalette(); }
     }
     function insert(f) {
@@ -1447,16 +1481,21 @@ const Palette = {
   },
 };
 
+// A hidden tab lets go of its event stream: a browser allows six connections to one server, so more open tabs than
+// that would never load. Showing the tab again reconnects, which reloads the board.
+let es = null;
 function connect() {
-  const es = new EventSource('/api/events');
-  es.onopen = () => { S.online = true; boot(); };
+  es = new EventSource('/api/events');
+  es.onopen = async () => { S.online = true; await sendUnsent(); await boot(); if (document.hidden) disconnect(); };
   es.onmessage = e => {
     const m = JSON.parse(e.data);
-    if (m.project === S.proj || m.via === 'sync') { flashEv = m; load(); }
+    if (m.project === S.proj || m.via === 'sync') { flashEv = m; loadSoon(); }
     loadProjectsSoon(); // counts / list
   };
   es.onerror = () => S.online = false; // EventSource reconnects by itself
 }
+function disconnect() { es?.close(); es = null; }
+document.addEventListener('visibilitychange', () => { if (document.hidden) disconnect(); else if (!es) connect(); });
 
 // debounced saves keyed by field; flush() forces a pending save now
 const pending = {};
@@ -1476,6 +1515,9 @@ function afterLoad() {
   }
 }
 
+S.sort = store.get('kanban:sort') || S.sort;
+Vue.watch(() => S.sort, v => store.set('kanban:sort', v));
+
 // ---------- Board ----------
 function sorted(list) {
   const k = S.sort;
@@ -1494,6 +1536,9 @@ const TOOLS = [
   ['list_labels()', 'Labels with task counts'], ['create_task(title, …)', 'One task'], ['create_tasks(tasks)', 'Up to 50 tasks'],
   ['update_task(id, fields…)', 'Edit fields'], ['move_task(id, column, before?)', 'Move a task'], ['check_item(id, item, done)', 'Tick one checklist item'],
   ['add_comment(id, text)', 'Markdown comment'], ['delete_task(id)', 'Off by default'],
+  ['set_plan(id, path | body, status?)', 'Attach a plan for you to approve'], ['get_plan(id)', 'A plan and its open comments'], ['list_plans(q?, status?)', 'Find plans'],
+  ['list_stories()', 'Stories with their progress'], ['get_story(id)', 'A story, its tasks and comments'],
+  ['create_story(title, …)', 'One story'], ['update_story(id, fields…)', 'Edit a story'], ['delete_story(id)', 'Off by default; its tasks stay'],
 ];
 const Side = {
   template: '#tpl-side',
@@ -1510,15 +1555,15 @@ const Side = {
       const by = new Map(); // task id → events, newest first; insertion order = most recently active first
       for (const e of S.B.events) { const k = e.taskId || ''; if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
       return [...by].map(([k, evs]) => {
-        const task = k && byId(k);
+        const task = k && byId(k), story = k && storyById(k);
         const rows = [];
         for (const e of evs) { // fold runs like "codex updated checklist" ×3
           const last = rows.at(-1);
           if (last && last.who === e.who && last.action === e.action && last.detail === e.detail) last.n++;
           else rows.push({ ...e, n: 1 });
         }
-        return { key: k || '__board', id: k, task, rows, count: evs.length, t: evs[0].t,
-          title: k ? (task ? task.title : (evs.find(e => e.detail && /created|deleted/.test(e.action))?.detail || 'deleted task')) : 'Board' };
+        return { key: k || '__board', id: k, task, story, rows, count: evs.length, t: evs[0].t,
+          title: k ? (task || story ? (task || story).title : (evs.find(e => e.detail && /created|deleted/.test(e.action))?.detail || 'deleted task')) : 'Board' };
       });
     });
     return { TOOLS, tab, mode, collapsed, live, groups, since, setMode, toggle, openable };
@@ -1539,7 +1584,7 @@ const Board = {
     const lists = Vue.computed(() => Object.fromEntries(S.B.columns.map(c => [c.id, sorted(visible.value.filter(t => t.column === c.id))])));
     const totals = Vue.computed(() => { const n = {}; for (const t of S.B.tasks) if (isTop(t) && !archived(t)) n[t.column] = (n[t.column] || 0) + 1; return n; });
     const total = col => totals.value[col] || 0;
-    const overdue = t => t.due && !finished(t) && t.due < new Date().toISOString().slice(0, 10);
+    const overdue = t => t.due && !finished(t) && t.due < new Date().toLocaleDateString('sv');
     function onOver(e, col) { if (!dragId.value) return; e.preventDefault(); overCol.value = col; }
     async function onDrop(e, col) {
       if (!dragId.value) return;
@@ -1547,7 +1592,7 @@ const Board = {
       const id = dragId.value; dragId.value = overCol.value = null;
       const after = [...e.currentTarget.querySelectorAll('.card')].filter(c => c.dataset.id !== id)
         .find(c => e.clientY < c.getBoundingClientRect().top + c.offsetHeight / 2);
-      S.sort = 'order';
+      if (S.sort !== 'order') { S.sort = 'order'; toast('Sort is now manual, so the card stays where you drop it'); }
       await api('move_task', { id, column: col, before: after?.dataset.id || '' }).catch(() => {});
       load();
     }
@@ -1555,8 +1600,8 @@ const Board = {
     async function addQuick(col) {
       const v = quickText.value.trim(); if (!v) return;
       quickText.value = '';
-      await api('create_task', { title: v, column: col }).catch(() => {});
-      await load(); quickEl.value?.focus(); // stay open for the next one
+      const t = await api('create_task', { title: v, column: col }).catch(() => { quickText.value = v; });
+      await load(); if (t && !lists.value[col]?.some(x => x.id === t.id)) toast(`${t.id} added; the current filter hides it`); quickEl.value?.focus(); // stay open for the next one
     }
     return { dragId, overCol, quickCol, quickText, quickEl,
       lists, total, done: doneCount, overdue, onOver, onDrop, openQuick, addQuick };
@@ -1745,6 +1790,7 @@ function htmlPlan(page) {
 const VIEW_SEL = { plans: 'planId', stories: 'storyId' };
 // setView shows view with item id open; the board clears every view's open item.
 function setView(view, id) {
+  doneTyping();
   S.view = view;
   if (VIEW_SEL[view]) S[VIEW_SEL[view]] = id || null;
   else for (const k of Object.values(VIEW_SEL)) S[k] = null;
@@ -1756,32 +1802,45 @@ function openStory(id = S.storyId) { showView('stories', id); }
 function showBoard() { showView('board'); }
 
 // ---------- Drawer (task details, autosave) ----------
+// Leaving a text box saves it: do so before the item it belongs to is switched away.
+function doneTyping() {
+  const el = document.activeElement; if (el?.closest('#drawer, #storiesView .story-body')) el.blur();
+}
+// Finish what is being typed in the open task, while it is still the open one.
+function leaveTask() {
+  if (!S.openId) return;
+  doneTyping(); flush('title'); flush('desc');
+}
 function openTask(id) {
-  closeSettings(); S.openId = id;
+  leaveTask(); closeSettings(); S.openId = id;
   setHash(S.proj, id);
 }
 function closeTask() {
   if (!S.openId) return;
-  flush('title'); flush('desc'); S.openId = null;
+  leaveTask(); S.openId = null;
   setHash(S.proj, ...viewHash());
 }
-// URLs: http://host/#project opens a board, #project/KB-12 a task, #project/KB-12/plan its plan; back/forward work.
+// URLs: http://host/#project opens a board, #project/KB-12 a task; back/forward work.
 async function route() {
   const [pid, id, sub] = readHash().split('/');
   if (pid && pid !== S.proj) {
     if (!S.projects.some(p => p.id === pid)) return toast(`Project ${pid} not found`);
     await switchProject(pid, true);
   }
-  if (VIEW_SEL[id]) { S.openId = null; return setView(id, sub); }
+  if (id === 'stories' && sub && !storyById(sub)) toast(`Story ${sub} not found`);
+  if (VIEW_SEL[id]) { leaveTask(); S.openId = null; return setView(id, sub); }
   if (!id) { setView('board'); return closeTask(); }
   if (id === S.openId) return;
-  if (byId(id)) openTask(id); else toast(`Task ${id} not found`);
+  if (byId(id)) openTask(id); else if (storyById(id)) openStory(id); else toast(`Task ${id} not found`);
 }
 window.addEventListener('hashchange', route);
 const grow = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
 
 // Typed-text draft: while a field is focused it shows the draft, so a live reload can't overwrite it.
-const draft = () => Vue.reactive({ draft: null, orig: '', start(v) { this.draft = v; this.orig = v; }, end() { this.draft = null; } });
+// known: the texts this edit started from or saved; anything else on the board is someone else's newer text.
+const draft = () => Vue.reactive({ draft: null, orig: '', known: [], start(v) { this.draft = v; this.orig = v; this.known = [v]; }, end() { this.draft = null; },
+  clash(live) { return !this.known.includes(live); } });
+const keepMine = what => confirm(`${what} was changed by someone else while you were editing.\n\nOK: save yours, replacing theirs.\nCancel: keep theirs and drop yours.`);
 
 // A "rendered" event fires once the text is final (code highlighting replaces code text), for passage highlights.
 function renderHtml(el, html) {
@@ -1805,10 +1864,10 @@ const Drawer = {
   template: '#tpl-drawer',
   setup() {
     const t = Vue.computed(() => byId(S.openId));
-    const title = draft(), desc = draft();
+    const title = draft(), desc = draft(), plan = draft(), link = draft();
     const editingDesc = Vue.ref(false), editingPlan = Vue.ref(false), planEl = Vue.ref(null), ckText = Vue.ref(''), labelText = Vue.ref(''), copied = Vue.ref(false);
     const titleEl = Vue.ref(null), descEl = Vue.ref(null);
-    Vue.watch(() => S.openId, () => { editingDesc.value = editingPlan.value = false; title.end(); desc.end(); ckText.value = labelText.value = subText.value = ''; });
+    Vue.watch(() => S.openId, () => { editingDesc.value = editingPlan.value = false; title.end(); desc.end(); plan.end(); link.end(); ckText.value = labelText.value = subText.value = ''; });
     const done = Vue.computed(() => doneCount(t.value));
     const subs = Vue.computed(() => t.value ? subsOf(t.value.id) : []);
     const parentTask = Vue.computed(() => t.value?.parent ? byId(t.value.parent) : null);
@@ -1817,7 +1876,7 @@ const Drawer = {
     async function addSub(e) {
       const v = subText.value.trim(); if (!v) return;
       subText.value = '';
-      await api('create_task', { title: v, parent: t.value.id }).catch(() => {});
+      await api('create_task', { title: v, parent: t.value.id }).catch(() => { subText.value = v; });
       await load(); e?.target?.focus(); // stay in the box for the next one
     }
     const freeLabels = Vue.computed(() => S.B.labels.map(l => l.name).filter(l => !t.value?.labels.includes(l)));
@@ -1827,13 +1886,14 @@ const Drawer = {
       grow(e.target); title.draft = e.target.value; const id = t.value.id, v = title.draft;
       if (!v.trim()) return;
       t.value.title = v; // shown after blur and on refocus, before the save lands
-      later('title', () => save('update_task', { id, title: v })); // this task, even if another opens first
+      later('title', () => saveText('update_task', { id, title: v }).then(load)); // this task, even if another opens first
     }
     const endTitle = () => { title.end(); flush('title'); };
     function cancelTitle(e) {
       clearTimeout(pending.title?.t); delete pending.title;
-      const v = title.orig; title.end(); t.value.title = e.target.value = v; grow(e.target);
-      api('update_task', { id: t.value.id, title: v }).catch(() => {}); e.target.blur();
+      const v = title.orig, changed = t.value.title !== v; title.end(); t.value.title = e.target.value = v; grow(e.target);
+      if (changed) api('update_task', { id: t.value.id, title: v }).catch(() => {});
+      e.target.blur();
     }
     async function editDesc() {
       desc.start(t.value.description); editingDesc.value = true; await Vue.nextTick();
@@ -1841,11 +1901,22 @@ const Drawer = {
     }
     function onDesc(e) {
       grow(e.target); desc.draft = e.target.value; const id = t.value.id, v = desc.draft;
-      later('desc', () => api('update_task', { id, description: v }).then(load).catch(() => {}), 700);
+      later('desc', () => saveDesc(id, v), 700);
+    }
+    function saveDesc(id, v, finished) {
+      const x = byId(id); if (!x) return;
+      if (desc.clash(x.description)) {
+        if (!finished) return toast('Someone else changed this description: finish editing to choose which to keep');
+        if (!keepMine('This description')) return;
+      }
+      desc.known.push(v); x.description = v; // shown until the reload lands
+      saveText('update_task', { id, description: v }).then(load);
     }
     function finishDesc() {
-      if (t.value && desc.draft != null) t.value.description = desc.draft; // show it until the reload lands
-      flush('desc'); desc.end(); editingDesc.value = false;
+      const v = desc.draft; if (v == null) return; // already finished
+      clearTimeout(pending.desc?.t); delete pending.desc;
+      if (t.value && v !== desc.known.at(-1)) saveDesc(t.value.id, v, true);
+      desc.end(); editingDesc.value = false;
     }
     const onDescClick = e => { if (!e.target.closest('a, input, .mermaid, .svgview, svg')) editDesc(); };
     // Ctrl/⌘+Enter anywhere in the drawer (except the comment box): save and close
@@ -1856,9 +1927,14 @@ const Drawer = {
       if (!(e.ctrlKey || e.metaKey) || e.key !== 'Enter') return;
       e.preventDefault(); e.stopPropagation(); flush('title'); flush('desc'); e.target.blur?.(); closeTask();
     }
+    function saveLink() {
+      const v = link.draft?.trim(); link.end();
+      if (v != null && v !== (t.value.link || '')) { t.value.link = v; patch({ link: v }); }
+    }
     const toggleCheck = (i, v) => { const ck = clone(t.value.checklist); ck[i].done = v; patch({ checklist: ck }); };
     const removeCheck = i => patch({ checklist: without(t.value.checklist, i) });
-    async function addCheck() { const v = ckText.value.trim(); if (!v) return; ckText.value = ''; await patch({ checklist: [...t.value.checklist, { text: v, done: false }] }); }
+    async function addCheck() { const v = ckText.value.trim(); if (!v) return; ckText.value = '';
+      await api('update_task', { id: t.value.id, checklist: [...t.value.checklist, { text: v, done: false }] }).catch(() => { ckText.value = v; }); await load(); }
     async function addLabel() {
       const v = labelText.value.trim(); if (!v) return;
       if (!labelColor(v)) { // new label: add it to the board first
@@ -1871,14 +1947,19 @@ const Drawer = {
     const move = col => save('move_task', { id: t.value.id, column: col });
     const setHuman = v => save('set_human', { id: t.value.id, human: v });
     const setPlan = body => save('set_plan', { id: t.value.id, version: t.value.planVersion, ...body });
+    let planV = 0; // the version being edited: the server refuses the save if a newer one came in meanwhile
     async function editPlan() {
-      editingPlan.value = true; await Vue.nextTick();
+      plan.start(t.value.plan || ''); planV = t.value.planVersion; editingPlan.value = true; await Vue.nextTick();
       const d = planEl.value; if (d) { grow(d); d.focus(); }
     }
-    function finishPlan(e) { // one save per edit: every changed body is a new version
+    async function finishPlan() { // one save per edit: every changed body is a new version
+      const v = plan.draft, x = t.value;
+      if (!editingPlan.value || v == null) return;
       editingPlan.value = false;
-      const v = e.target.value;
-      if (v.trim() !== (t.value.plan || '')) setPlan({ body: v, status: v.trim() ? t.value.planStatus || 'awaiting' : '' });
+      if (!x || v.trim() === plan.orig.trim()) return plan.end();
+      const ok = await api('set_plan', { id: x.id, version: planV, body: v, status: v.trim() ? x.planStatus || 'awaiting' : '' }).then(() => true, () => false);
+      if (ok) plan.end(); else if (S.openId === x.id) editingPlan.value = true; // refused (the toast says why): keep the text
+      load();
     }
     async function copyLink() {
       await navigator.clipboard?.writeText(location.origin + location.pathname + hashOf(S.proj, t.value.id)).catch(() => {});
@@ -1897,7 +1978,7 @@ const Drawer = {
       const id = t.value.id; closeTask();
       await api('delete_task', { id }).catch(() => {}); load();
     }
-    return { t, title, desc, editingDesc, ckText, labelText, copied, titleEl, descEl, done, freeLabels,
+    return { t, title, desc, plan, link, saveLink, editingDesc, ckText, labelText, copied, titleEl, descEl, done, freeLabels,
       closeTask, patch, onTitle, endTitle, cancelTitle, editDesc, onDesc, finishDesc, onDescClick, onKey,
       toggleCheck, removeCheck, addCheck, addLabel, move, setHuman, copyLink, toggleWide, wide, deleteTask,
       subs, parentTask, parentOpts, subText, addSub, editingPlan, planEl, setPlan, editPlan, finishPlan, grow, openPlan };
@@ -1923,7 +2004,11 @@ setAccent(store.get('kanban:accent'));
 
 // ---------- Settings ----------
 function openSettings() { if (S.openId) closeTask(); S.settingsOpen = true; }
-function closeSettings() { if (!S.settingsOpen) return; Object.keys(pending).forEach(flush); S.settingsOpen = false; }
+function closeSettings() {
+  if (!S.settingsOpen) return;
+  const el = document.activeElement; if (el?.closest('#settings')) el.blur(); // the hidden form must not take more keys
+  Object.keys(pending).forEach(flush); S.settingsOpen = false;
+}
 
 const Settings = {
   template: '#tpl-settings',
@@ -1940,7 +2025,7 @@ const Settings = {
     const go = id => { navOn.value = id; mainEl.value?.querySelector('#' + id)?.scrollIntoView({ behavior: 'smooth' }); };
     const counts = Vue.computed(() => { const n = {}; for (const t of S.B.tasks) n[t.column] = (n[t.column] || 0) + 1; return n; });
     const count = id => counts.value[id] || 0;
-    const nextId = Vue.computed(() => `${(f.settings.prefix || 'KB').toUpperCase()}-${Math.max(0, ...S.B.tasks.map(t => +t.id.split('-').pop() || 0)) + 1}`);
+    const nextId = Vue.computed(() => `${(f.settings.prefix || 'KB').toUpperCase()}-${Math.max(0, ...[...S.B.tasks, ...S.B.stories].map(t => +t.id.split('-').pop() || 0)) + 1}`);
     // with AGENT_KANBAN_TOKEN set, agents must send it; the snippets read it from the env, the board never sees it
     const snippets = Vue.computed(() => [
       ['Claude Code (run inside the repo)', `claude mcp add --transport http kanban "${location.origin}/mcp?agent=claude&project=${S.proj}"` + (S.auth ? ' --header "Authorization: Bearer $AGENT_KANBAN_TOKEN"' : '')],
@@ -2059,7 +2144,8 @@ const Settings = {
       if (confirm(`Remove ${i.label} from ${setup.path}?`)) post('/api/config', { [i.key]: '' }).then(showSetup).then(load).catch(() => {});
     }
     const saveCols = () => later('cols', () => save('save_columns', clone(f.columns)));
-    const saveMembers = () => later('members', () => save('save_members', clone(f.members)));
+    // From the live list, with this form's edits on top: an agent that joined meanwhile isn't in the form yet.
+    const saveMembers = () => later('members', () => save('save_members', S.B.members.map(m => clone(f.members.find(x => x.name === m.name) || m))));
     const saveLabels = () => later('labels', () => save('save_labels', clone(f.labels)));
     const setHeader = () => S.B.settings.board = f.settings.board;
     const act = async fn => { try { await fn(); } catch { /* toast already shown */ } await load(); sync(); };
@@ -2070,10 +2156,13 @@ const Settings = {
       await act(() => api('save_columns', [...clone(f.columns), { id: 'c' + Date.now().toString(36), name: 'New column', color: '#7f848e', role: '' }]));
       await Vue.nextTick(); mainEl.value?.querySelector('#s-columns .row-i:last-child .grow')?.select();
     }
+    const ren = draft(); ren.of = ''; // the label being renamed
+    const storiesWith = l => S.B.stories.filter(x => x.labels.includes(l.name)).length;
+    const labelUse = l => { const n = storiesWith(l); return `${l.tasks} task${l.tasks === 1 ? '' : 's'}` + (n ? `, ${n} stor${n === 1 ? 'y' : 'ies'}` : ''); };
     const renameLabel = (from, to) => { to = to.trim(); return to && to !== from ? act(() => api('rename_label', { from, to })) : null; };
     function delLabel(i) {
       const l = f.labels[i];
-      if (l.tasks && !confirm(`Remove “${l.name}” from ${l.tasks} task(s)?`)) return;
+      if ((l.tasks || storiesWith(l)) && !confirm(`Remove “${l.name}” from ${labelUse(l)}?`)) return;
       act(() => api('save_labels', without(clone(f.labels), i)));
     }
     async function addLabel() {
@@ -2083,28 +2172,28 @@ const Settings = {
     }
     function delMember(i) {
       if (!confirm(`Remove ${f.members[i].name}? Their tasks become unassigned.`)) return;
-      act(() => api('save_members', without(clone(f.members), i)));
+      act(() => api('save_members', S.B.members.filter(m => m.name !== f.members[i].name)));
     }
     async function addMember() {
       const name = newMember.value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 32);
       if (!name || member(name)) return toast(name ? `${name} already exists` : 'Invalid name');
-      newMember.value = ''; await act(() => api('save_members', [...clone(f.members), { name, color: randColor(), agent: false }]));
+      newMember.value = ''; await act(() => api('save_members', [...S.B.members, { name, color: randColor(), agent: false }]));
     }
     async function copy(code, i) { await navigator.clipboard?.writeText(code).catch(() => {}); copied.value = i; setTimeout(() => copied.value = -1, 1500); }
     async function importFile(e) {
       const file = e.target.files[0]; e.target.value = ''; if (!file) return;
       try {
         const data = JSON.parse(await file.text());
-        if (!confirm(`Replace the whole board with ${data.tasks?.length ?? 0} imported tasks?`)) return;
+        if (!confirm(`Replace this whole board?\n\nNow: ${S.B.tasks.length} tasks, ${S.B.stories.length} stories.\nIn the file: ${data.tasks?.length ?? 0} tasks, ${data.stories?.length ?? 0} stories.\n\nThis cannot be undone. Use Export JSON first to keep a copy.`)) return;
         await act(() => api('import', data));
       } catch (err) { toast('Import failed: ' + err.message); }
     }
     function deleteAll() { if (confirm(`Delete all ${S.B.tasks.length} tasks? This cannot be undone.`)) act(() => api('delete_all_tasks')); }
     return { f, NAV, navOn, mainEl, copied, newLabel, newMember, theme, accent, nextId, snippets, setup, saveSync, testSync, saveStore, clearSetup, syncDirty, storeDirty,
-      KINDS, KIND_KEYS, SUPABASE_KEYS, URL_LABEL, syncEnv, setupItems, hold, backendEnv, backendDirty, showSupabase,
+      KINDS, KIND_KEYS, SUPABASE_KEYS, URL_LABEL, syncEnv, setupItems, hold, backendEnv, showSupabase,
       ARCHIVE: [[0, 'Never'], [7, 'After 7 days'], [14, 'After 14 days'], [30, 'After 30 days']],
       THEMES: [['system', '◐ System'], ['light', '☀ Light'], ['dark', '☾ Dark']], ACCENTS, PERMS, GLYPH,
-      iconOf, count, go, closeSettings, setTheme, setAccent, deleteProject, setHeader,
+      iconOf, ren, labelUse, count, go, closeSettings, setTheme, setAccent, deleteProject, setHeader,
       saveSettings, saveCols, saveMembers, saveLabels, moveCol, delCol, setRole, addCol, renameLabel, delLabel, addLabel,
       delMember, addMember, copy, importFile, deleteAll };
   },
@@ -2264,8 +2353,8 @@ const Passages = {
       try { await api('resolve_comment', { task: props.item.id, id: c.id, resolved: !c.resolved }); } catch { return; }
       pop.value = null; load();
     }
-    // Clicking elsewhere closes the popover; scrolling the text (the view calls hideSel) hides the Comment button.
-    const outside = e => { if (pop.value && !e.target.closest('.pc-pop, mark.pc, .pc-add')) pop.value = null; };
+    // Clicking elsewhere closes the popover, unless a comment is being written; scrolling the text (the view calls hideSel) hides the Comment button.
+    const outside = e => { if (pop.value && !popDraft.value.trim() && !e.target.closest('.pc-pop, mark.pc, .pc-add')) pop.value = null; };
     const hideSel = () => { sel.value = null; };
     Vue.watch(() => props.item?.id, () => { pop.value = null; sel.value = null; });
     // The text is the view's element: listen on it while it is the one shown (a re-render or an edit swaps it).
@@ -2282,12 +2371,13 @@ const Passages = {
 
 // <kb-thread :item plain>: an item's comments and a box to add one. plain leaves out passage threads (their
 // comment and replies), which a <kb-passages> beside it shows.
+const unsentComments = Vue.reactive({}); // project/item → the comment being written, kept while other items are open
 const Thread = {
   template: '#tpl-thread',
   props: { item: Object, plain: Boolean },
   setup(props) {
-    const text = Vue.ref('');
-    Vue.watch(() => props.item?.id, () => { text.value = ''; });
+    const key = () => S.proj + '/' + props.item?.id;
+    const text = Vue.computed({ get: () => unsentComments[key()] || '', set: v => { unsentComments[key()] = v; } });
     const list = Vue.computed(() => {
       const cs = props.item.comments;
       if (!props.plain) return cs;
@@ -2296,7 +2386,8 @@ const Thread = {
     });
     async function send() {
       const v = text.value.trim(); if (!v) return;
-      await api('add_comment', { id: props.item.id, text: v }).then(() => { text.value = ''; }).catch(() => {});
+      const k = key();
+      await api('add_comment', { id: props.item.id, text: v }).then(() => { delete unsentComments[k]; }).catch(() => {});
       load();
     }
     return { text, list, send };
@@ -2319,7 +2410,7 @@ const Stories = {
     const newTitle = Vue.ref(''), title = draft(), desc = draft();
     // The description shows rendered (descEl: passage comments select in it) until Edit swaps in a box (descBox).
     const editingDesc = Vue.ref(false), descEl = Vue.ref(null), descBox = Vue.ref(null), pc = Vue.ref(null);
-    Vue.watch(() => cur.value?.id, () => { title.end(); desc.end(); editingDesc.value = false; });
+    Vue.watch(() => cur.value?.id, () => { title.end(); desc.end(); taskText.value = ''; editingDesc.value = false; });
     async function editDesc() {
       desc.start(cur.value.description); editingDesc.value = true; await Vue.nextTick();
       const d = descBox.value; if (d) { grow(d); d.focus(); }
@@ -2328,18 +2419,28 @@ const Stories = {
       const v = newTitle.value.trim();
       if (!v) return;
       newTitle.value = '';
-      const st = await api('create_story', { title: v }).catch(() => null);
+      const st = await api('create_story', { title: v }).catch(() => { newTitle.value = v; });
       await load();
       if (st) openStory(st.id);
     }
     const update = fields => save('update_story', { id: cur.value.id, ...fields });
     function saveTitle() {
-      const v = title.draft?.trim(); title.end();
-      if (v && v !== cur.value.title) update({ title: v });
+      const v = title.draft?.trim(), x = cur.value; title.end();
+      if (v && x && v !== x.title) { x.title = v; saveText('update_story', { id: x.id, title: v }).then(load); }
     }
     function saveDesc() {
-      const v = desc.draft; desc.end(); editingDesc.value = false;
-      if (v != null && v !== cur.value.description) update({ description: v });
+      const v = desc.draft, x = cur.value; if (v == null) return; // already saved
+      if (x && v !== desc.orig && (!desc.clash(x.description) || keepMine('This description'))) {
+        x.description = v; saveText('update_story', { id: x.id, description: v }).then(load);
+      }
+      desc.end(); editingDesc.value = false;
+    }
+    const taskText = Vue.ref('');
+    async function addTask(e) {
+      const v = taskText.value.trim(); if (!v) return;
+      taskText.value = '';
+      await api('create_task', { title: v, story: cur.value.id }).catch(() => { taskText.value = v; });
+      await load(); e.target.focus(); // stay in the box for the next one
     }
     async function remove() {
       const x = cur.value, n = tasksOf(x).length;
@@ -2349,7 +2450,7 @@ const Stories = {
       if (ok) { S.storyId = null; setHash(S.proj, 'stories'); } // refused (the toast says why): stay on it, now up to date
     }
     return { all, cur, tasksOf, roll, freeLabels, newTitle, title, desc, add, update, saveTitle, saveDesc, remove, grow,
-      editingDesc, descEl, descBox, pc, editDesc };
+      editingDesc, descEl, descBox, pc, editDesc, taskText, addTask };
   },
 };
 
@@ -2470,7 +2571,7 @@ document.addEventListener('keydown', e => {
   if (e.key === '/') { e.preventDefault(); openPalette(); }
   if (e.key === 'f') { e.preventDefault(); $('#q').focus(); $('#q').select(); }
   if (e.key === 'p') { e.preventDefault(); toggleProjects(); }
-  if (e.key === 'n') { e.preventDefault(); newTask(); }
+  if (e.key === 'n' && !S.settingsOpen) { e.preventDefault(); newTask(); }
   if (e.key === ',') { e.preventDefault(); openSettings(); }
 });
 
