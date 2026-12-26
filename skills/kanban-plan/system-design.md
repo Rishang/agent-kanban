@@ -7,7 +7,7 @@ Read this when the plan is for a new service or project, or a change across seve
 - `## Architecture` is required, with its stateless/stateful table.
 - Give each module that has its own logic a `##` section with its own diagram. Use `##`, not `###`: the "On this page" rail lists only `##` headings.
 - Replace the File change map with `## File structure`, a tree in a code block with a one-line purpose per file.
-- Replace Implementation steps with `## Phases`, each with a "Done when" a reviewer can check by running something; the first phase after approval becomes its own task and plan.
+- Replace Implementation steps with `## Phases`, each with a "Done when" a reviewer can check by running something; list the phases as checklist items on the design's task when you attach the plan, so the reviewer sees them. Don't make a task of a phase before its turn: after approval the first phase becomes its own task and plan, and the next one when that is done.
 - End Assumptions and open questions with what you could not verify and which phase will settle it.
 
 Run the coverage check in [diagrams.md](diagrams.md) as usual: a system design normally touches most of its rows, so expect an architecture diagram, one flow per trigger or one shared flow with a trigger table, a data model, and one diagram per module.

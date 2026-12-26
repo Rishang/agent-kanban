@@ -20,7 +20,7 @@ import (
 )
 
 // StateVersion is bumped when the document shape changes; ImportState refuses newer versions.
-// 2: stories and plans as items of their own (their tables, tasks.story and tasks.plan_id); an older agent-kanban refuses these documents.
+// 2: stories and plans as items of their own (their tables, tasks.story, tasks.plan_id and tasks.step_of); an older agent-kanban refuses these documents.
 const StateVersion = 2
 
 // State is one canonical document: a project's rows (Project set) or the members table (Project "").

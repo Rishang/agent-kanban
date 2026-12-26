@@ -83,7 +83,7 @@ var schema = []string{
 		labels TEXT NOT NULL DEFAULT '[]', checklist TEXT NOT NULL DEFAULT '[]', pos REAL NOT NULL, created INTEGER NOT NULL,
 		updated INTEGER NOT NULL, link TEXT NOT NULL DEFAULT '', human INTEGER NOT NULL DEFAULT 0, parent TEXT NOT NULL DEFAULT '',
 		plan TEXT NOT NULL DEFAULT '', plan_status TEXT NOT NULL DEFAULT '', plan_version INTEGER NOT NULL DEFAULT 0, plan_path TEXT NOT NULL DEFAULT '', plan_approved INTEGER NOT NULL DEFAULT 0, plan_updated INTEGER NOT NULL DEFAULT 0,
-		story TEXT NOT NULL DEFAULT '', plan_id TEXT NOT NULL DEFAULT '', PRIMARY KEY (project, id))`,
+		story TEXT NOT NULL DEFAULT '', plan_id TEXT NOT NULL DEFAULT '', step_of TEXT NOT NULL DEFAULT '', PRIMARY KEY (project, id))`,
 	// A plan of one or more tasks (tasks.plan_id). The tasks' own plan columns are from when a plan was part of its
 	// task: adoptPlans moves them here; only plan_version is still used, on a task whose plan was removed.
 	`CREATE TABLE IF NOT EXISTS plans (project TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL,
@@ -220,6 +220,8 @@ func (d *DB) migrate() error {
 		{`SELECT story FROM tasks LIMIT 0`, []string{add("story", `TEXT NOT NULL DEFAULT ''`)}},
 		// the plan a task is on; adoptAllPlans fills it for plans kept on their task.
 		{`SELECT plan_id FROM tasks LIMIT 0`, []string{add("plan_id", `TEXT NOT NULL DEFAULT ''`)}},
+		// the plan a sub-task was added for (Task.StepOf); adoptPlans marks those of plans kept on their task.
+		{`SELECT step_of FROM tasks LIMIT 0`, []string{add("step_of", `TEXT NOT NULL DEFAULT ''`), markSteps}},
 		// comments on a passage of a plan (quote anchor), replies and resolving; defaults leave old comments plain.
 		{`SELECT quote FROM comments LIMIT 0`, []string{cadd("quote", `TEXT NOT NULL DEFAULT ''`), cadd("prefix", `TEXT NOT NULL DEFAULT ''`),
 			cadd("suffix", `TEXT NOT NULL DEFAULT ''`), cadd("section", `TEXT NOT NULL DEFAULT ''`), cadd("plan_version", `INTEGER NOT NULL DEFAULT 0`),

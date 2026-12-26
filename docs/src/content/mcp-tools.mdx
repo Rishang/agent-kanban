@@ -22,7 +22,7 @@ MCP.
 | Tool | What it does |
 |---|---|
 | `get_board` | Columns in order (task counts, WIP limits, role), labels, members, priorities and the agent's own permissions. Call it first. |
-| `next_task` | What to work on: the agent's in-progress task if it has one, otherwise the most urgent unassigned todo, with the reason |
+| `next_task` | What to work on: the agent's in-progress task if it has one, otherwise the most urgent unassigned todo whose plan, if any, is approved, with the reason |
 | `my_tasks` | The agent's open tasks, for resuming work |
 | `list_tasks` | One line per task in board order. Filters: `column`, `assignee` (`me`, `none`, a name), `label`, `q`. Human-only tasks are left out (the count is reported) |
 | `get_task` | Full task: description, checklist, sub-tasks and comments with ids for `reply_to` |

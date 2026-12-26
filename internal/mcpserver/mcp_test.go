@@ -20,7 +20,7 @@ func TestResolvers(t *testing.T) {
 		t.Errorf("unknown column error should list valid ones: %v", err)
 	}
 	for role, want := range map[string]string{"todo": "todo", "in_progress": "doing", "review": "review", "done": "done"} {
-		if c, ok := colByRole(cols, role); !ok || c.ID != want {
+		if c, ok := store.ColByRole(cols, role); !ok || c.ID != want {
 			t.Errorf("colByRole(%s) = %v %v", role, c.ID, ok)
 		}
 	}
@@ -76,15 +76,15 @@ func TestPickNext(t *testing.T) {
 		t.Fatalf("closed task picked as in progress: %+v", best)
 	}
 	for i, want := range []string{"closed", "todo", "in_progress", "review", "done"} {
-		if got := colRole(withClosed, i); got != want {
+		if got := store.ColRole(withClosed, i); got != want {
 			t.Errorf("colRole(%s) = %q, want %q", withClosed[i].ID, got, want)
 		}
 	}
 	plain := []store.Column{{ID: "closed", Role: store.RoleClosed}, {ID: "backlog"}, {ID: "next"}, {ID: "shipped", Role: store.RoleDone}}
-	if c, ok := colByRole(plain, "in_progress"); !ok || c.ID != "next" {
+	if c, ok := store.ColByRole(plain, "in_progress"); !ok || c.ID != "next" {
 		t.Errorf("in_progress fallback = %v %v, want next", c.ID, ok)
 	}
-	if c, ok := colByRole(plain, "todo"); !ok || c.ID != "backlog" {
+	if c, ok := store.ColByRole(plain, "todo"); !ok || c.ID != "backlog" {
 		t.Errorf("todo = %v %v, want backlog", c.ID, ok)
 	}
 	tasks = append(tasks, store.Task{ID: "KB-7", Column: "doing", Assignee: "claude"})
@@ -109,6 +109,52 @@ func TestPickNextSubtasks(t *testing.T) {
 	}
 	if got := openSubs(cols, tasks); len(got["KB-1"]) != 1 || len(got["KB-3"]) != 0 {
 		t.Errorf("openSubs = %v", got)
+	}
+}
+
+// The tasks of a plan exist before it is approved, so next_task must not hand them out until then.
+func TestPickNextUnapprovedPlan(t *testing.T) {
+	tasks := []store.Task{
+		{ID: "KB-1", Column: "todo", Priority: "urgent", PlanID: "KBP-9", PlanStatus: "awaiting"},
+		{ID: "KB-2", Column: "todo", Priority: "urgent", Parent: "KB-1"}, // under its parent's plan
+		{ID: "KB-3", Column: "todo", Priority: "high", PlanID: "KBP-8", PlanStatus: "draft"},
+		{ID: "KB-4", Column: "todo", Priority: "high", Parent: "KB-1", PlanID: "KBP-7", PlanStatus: "approved"}, // its own plan counts
+		{ID: "KB-5", Column: "todo", Priority: "low"},
+	}
+	best, _, alts := pickNext(cols, tasks, "claude")
+	if best == nil || best.ID != "KB-4" || len(alts) != 1 || alts[0].ID != "KB-5" {
+		t.Fatalf("pickNext = %+v %+v", best, alts)
+	}
+	if best, reason, _ := pickNext(cols, tasks[:3], "claude"); best != nil || !strings.Contains(reason, "KB-2 (KBP-9), KB-3 (KBP-8)") {
+		t.Fatalf("only unapproved work: %+v %q", best, reason)
+	}
+	tasks[0].PlanStatus = "superseded" // replaced: its sub-tasks are not to be built either
+	if best, _, _ := pickNext(cols, tasks[:3], "claude"); best != nil {
+		t.Fatalf("superseded plan's sub-task picked: %+v", best)
+	}
+	tasks[0].PlanStatus = "approved"
+	if best, _, _ := pickNext(cols, tasks[:3], "claude"); best == nil || best.ID != "KB-2" {
+		t.Fatalf("approved plan's sub-task not picked: %+v", best)
+	}
+}
+
+// Work already in progress is returned even when its plan isn't approved, but not as work to finish; a step stays held
+// when an agent moves it out from under its plan.
+func TestPickNextHeldWork(t *testing.T) {
+	mine := store.Task{ID: "KB-1", Column: "doing", Assignee: "claude", PlanID: "KBP-9", PlanStatus: "awaiting"}
+	if best, reason, _ := pickNext(cols, []store.Task{mine}, "claude"); best == nil || !strings.Contains(reason, "KBP-9 is not approved") || strings.Contains(reason, "finish it") {
+		t.Errorf("in progress, not approved: %+v %q", best, reason)
+	}
+	mine.Assignee = "bob"
+	loose := store.Task{ID: "KB-2", Column: "todo", StepOf: "KBP-9"}
+	if best, _, _ := pickNext(cols, []store.Task{mine, loose}, "claude"); best != nil {
+		t.Errorf("a step moved off its plan was offered: %+v", best)
+	}
+	// nor under a task whose own plan is approved
+	loose.Parent = "KB-3"
+	ok := store.Task{ID: "KB-3", Column: "todo", Assignee: "bob", PlanID: "KBP-10", PlanStatus: "approved"}
+	if best, _, _ := pickNext(cols, []store.Task{mine, loose, ok}, "claude"); best != nil {
+		t.Errorf("a step moved under an approved plan was offered: %+v", best)
 	}
 }
 

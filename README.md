@@ -194,7 +194,7 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 | Tool | What it does |
 |---|---|
 | `get_board` | Columns (counts, WIP limits, roles), labels, members, priorities and your permissions. Call first. |
-| `next_task` | What to work on: your in-progress task, otherwise the most urgent unassigned todo, with the reason |
+| `next_task` | What to work on: your in-progress task, otherwise the most urgent unassigned todo whose plan, if any, is approved, with the reason |
 | `start_task` | Assign yourself, move the task to in progress and post your plan, in one call |
 | `update_progress` | Tick checklist items (by index or text), add items, post a note |
 | `finish_task` | Summary + PR link, move to review (or Done with `done: true` and the *finish* permission) |
@@ -219,7 +219,7 @@ Prompts: **`plan`** breaks a goal into tasks (it does not write an implementatio
 
 ## Plans
 
-An agent writes the plan, you approve it on the board, then the agent builds. The
+An agent writes the plan and adds its steps as sub-tasks or a checklist, you approve it on the board, then the agent builds. The
 [`kanban-plan`](skills/kanban-plan/SKILL.md) skill teaches agents this loop.
 
 - **Formats:** markdown or MDX (front matter and leading `import`/`export` lines are stripped; mermaid, code and
@@ -235,6 +235,8 @@ An agent writes the plan, you approve it on the board, then the agent builds. Th
   when re-planned. Only a human approves, on the board, and only the exact version they were shown. A plan can be
   marked `implemented` only if that version was approved; when the build departs from it, the agent logs the
   deviation and marks it `implemented-deviations`, which keeps the approval.
+- **Deleting a plan** also deletes the sub-tasks agents added for it that nobody has started (the board lists them first).
+  Agents need the *delete* permission for that.
 - **Review:** read and edit the plan in the task drawer, expand diagrams full screen with zoom and pan, and
   select any passage to comment on it. `get_plan` shows the agent the open comments, it answers with
   `add_comment reply_to`, and you resolve the thread. An edit based on an older version is refused instead of
