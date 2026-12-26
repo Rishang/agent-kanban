@@ -21,7 +21,7 @@ permissions, and a blocked action is refused with the reason and logged in Activ
 | `comment` | comment | on |
 | `finish` | move tasks to the done column (`finish_task done: true`); without it, finished work goes to review | off |
 | `close` | close tasks as won't do (`close_task`) | off |
-| `delete` | delete tasks and stories | off |
+| `delete` | delete tasks and stories, and remove a plan when that deletes its sub-tasks | off |
 
 So out of the box an agent can create, edit, move and comment, hands finished work to review, and can't close or delete.
 

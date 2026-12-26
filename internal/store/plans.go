@@ -23,13 +23,19 @@ var PlanStatuses = []string{"draft", "awaiting", "approved", "implemented", "imp
 // PlanApproved is the status only a human may set (from the board UI).
 const PlanApproved = "approved"
 
+// PlanBlocksBuild reports whether a plan in this status must not be built from: anything but approved or built. No plan
+// ("") blocks nothing.
+func PlanBlocksBuild(status string) bool {
+	return status != "" && status != PlanApproved && status != "implemented" && status != "implemented-deviations"
+}
+
 // A plan is its own item (KBP-7) with one text, version, approval and set of passage comments. It covers one or more
 // tasks; a task is on at most one plan. A plan has no life without tasks: removing or deleting the last one drops it.
 
 type PlanInput struct {
 	ID     string  `json:"id" jsonschema:"a task on the plan (or to give a plan), or the plan's id, e.g. KBP-7"`
 	Path   string  `json:"path,omitempty" jsonschema:"plan file inside the project folder (relative or absolute): .md/.mdx, or an html-plan-report page (its _assets are inlined); cheaper than body for long plans"`
-	Body   *string `json:"body,omitempty" jsonschema:"the plan as markdown, MDX or a standalone HTML page instead of path (replaces the old one; empty string takes the task off its plan; with a plan id, removes the plan from all its tasks)"`
+	Body   *string `json:"body,omitempty" jsonschema:"the plan as markdown, MDX or a standalone HTML page instead of path (replaces the old one; empty string takes the task off its plan; with a plan id, removes the plan from all its tasks. Deleting a plan this way also deletes its sub-tasks nobody has started, which needs the delete permission)"`
 	Status string  `json:"status,omitempty" jsonschema:"draft, awaiting, implemented, implemented-deviations or superseded (approved is set by a human on the board)"`
 	// Tasks are put on the plan next to ID.
 	Tasks []string `json:"tasks,omitempty" jsonschema:"more tasks this same plan covers, e.g. [13,14]: they share its text, version and approval. Each must have no plan of its own"`
@@ -176,6 +182,9 @@ func adoptPlans(tx *sql.Tx, pid string) error {
 		if err := movePassages(tx, pid, task, id); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(markSteps+` AND project=? AND parent=?`, pid, task); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -215,11 +224,87 @@ func dropUnusedPlans(tx *sql.Tx, pid string) error {
 	if _, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id IN (SELECT id`+unused+`)`, pid, pid, pid); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`DELETE`+unused, pid, pid)
+	if _, err := tx.Exec(`DELETE`+unused, pid, pid); err != nil {
+		return err
+	}
+	return freeSteps(tx, pid)
+}
+
+// markSteps sets step_of on the sub-tasks agents added for a plan before step_of existed: those an agent created after
+// the first plan of their parent was written. Activity is the only record of that; without it a sub-task is left alone.
+const markSteps = `UPDATE tasks SET step_of=(SELECT p.plan_id FROM tasks p WHERE p.project=tasks.project AND p.id=tasks.parent)
+	WHERE step_of='' AND parent<>'' AND EXISTS (SELECT 1 FROM tasks p JOIN events made ON made.project=p.project
+		WHERE p.project=tasks.project AND p.id=tasks.parent AND p.plan_id<>'' AND made.task_id=tasks.id AND made.action='created' AND made.via='mcp'
+		AND made.id>(SELECT min(e.id) FROM events e WHERE e.project=p.project AND e.task_id=p.id AND e.action='updated the plan of'))`
+
+// freeSteps turns the steps of plans that are gone into ordinary tasks.
+func freeSteps(tx *sql.Tx, pid string) error {
+	_, err := tx.Exec(`UPDATE tasks SET step_of='' WHERE project=? AND step_of<>'' AND step_of NOT IN (SELECT id FROM plans WHERE project=?)`, pid, pid)
 	return err
 }
 
-// removePlan takes task t off its plan; the last task, or whole, deletes the plan. A linked file is left alone. The
+// PlanSteps lists, by plan id, the steps (Task.StepOf) deleted with the plan: those nobody has begun, which would be
+// left as ordinary tasks to pick up. Kept: anything assigned, linked, ticked or moved on, human-only tasks and those
+// with a plan of their own.
+func PlanSteps(cols []Column, st Settings, tasks []Task) map[string][]Task {
+	waiting := map[string]bool{st.DefaultCol: true}
+	if c, ok := ColByRole(cols, "todo"); ok {
+		waiting[c.ID] = true
+	}
+	if c, ok := ColByRole(cols, "in_progress"); ok {
+		delete(waiting, c.ID)
+	}
+	for i, c := range cols { // new work may land in any of these; there a step can have been begun
+		if r := ColRole(cols, i); r == "in_progress" || r == "review" || r == RoleDone || r == RoleClosed {
+			delete(waiting, c.ID)
+		}
+	}
+	out := map[string][]Task{}
+	for _, t := range tasks {
+		if t.StepOf != "" && t.PlanID == "" && !t.Human && waiting[t.Column] && t.Assignee == "" && t.Link == "" &&
+			!slices.ContainsFunc(t.Checklist, func(c Check) bool { return c.Done }) {
+			out[t.StepOf] = append(out[t.StepOf], t)
+		}
+	}
+	return out
+}
+
+// PermError is a write refused because agents lack a permission (a key of PermNames).
+type PermError struct{ Perm, msg string }
+
+func (e *PermError) Error() string { return e.msg }
+
+// deletePlanSteps deletes the plan's steps nobody has begun (PlanSteps) and returns their ids. An agent needs the
+// delete permission, as for deleting them one by one.
+func (s *Store) deletePlanSteps(tx *sql.Tx, via, plan string) (ids []string, err error) {
+	cols, err := getColumns(tx, s.pid)
+	if err != nil {
+		return nil, err
+	}
+	st, err := getSettings(tx, s.pid)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := getTasks(tx, s.pid, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range PlanSteps(cols, st, tasks)[plan] {
+		ids = append(ids, k.ID)
+	}
+	if len(ids) > 0 && via != "ui" && !st.Perms["delete"] {
+		return nil, &PermError{"delete", fmt.Sprintf("removing %s also deletes its sub-tasks nobody has started (%s), and agents may not delete tasks on this board. Set status=superseded instead (next_task then skips them), or ask the user to delete the plan on the board", plan, strings.Join(ids, ", "))}
+	}
+	for _, id := range ids {
+		if err := deleteTasks(tx, s.pid, `id=?`, id); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
+}
+
+// removePlan takes task t off its plan; the last task, or whole, deletes the plan and its steps nobody has begun. While
+// the plan lives on, t's steps stay its steps, unless a person takes t off. A linked file is left alone. The
 // task keeps the version, so a later plan on it continues the numbering: the plan's comments, which go back to the
 // task, still say which version they were about.
 func (s *Store) removePlan(tx *sql.Tx, via string, t *Task, whole bool) (Event, error) {
@@ -234,7 +319,9 @@ func (s *Store) removePlan(tx *sql.Tx, via string, t *Task, whole bool) (Event, 
 	now := time.Now().UnixMilli()
 	if !whole && len(others) > 0 {
 		e.Detail = t.PlanID + " stays on " + strings.Join(others, ", ")
-		_, err = tx.Exec(`UPDATE tasks SET plan_id='',plan_version=?,updated=? WHERE project=? AND id=?`, t.PlanVersion, now, s.pid, t.ID)
+		if _, err = tx.Exec(`UPDATE tasks SET plan_id='',plan_version=?,updated=? WHERE project=? AND id=?`, t.PlanVersion, now, s.pid, t.ID); err == nil && via == "ui" {
+			_, err = tx.Exec(`UPDATE tasks SET step_of='' WHERE project=? AND parent=? AND step_of=?`, s.pid, t.ID, t.PlanID)
+		}
 	} else {
 		if len(others) > 0 {
 			e.Detail = t.PlanID + ", also off " + strings.Join(others, ", ")
@@ -248,13 +335,23 @@ func (s *Store) removePlan(tx *sql.Tx, via string, t *Task, whole bool) (Event, 
 				return Event{}, fmt.Errorf("%s is also the plan of human-only task(s) %s, which agents don't change; ask the user to remove it on the board", t.PlanID, strings.Join(human, ", "))
 			}
 		}
+		gone, err := s.deletePlanSteps(tx, via, t.PlanID)
+		if err != nil {
+			return Event{}, err
+		}
+		if len(gone) > 0 {
+			t.RemovedSteps = gone
+			e.Detail = strings.TrimPrefix(e.Detail+"; deleted its unstarted sub-tasks "+strings.Join(gone, ", "), "; ")
+		}
 		if err := movePassages(tx, s.pid, t.PlanID, t.ID); err != nil {
 			return Event{}, err
 		}
 		if _, err := tx.Exec(`UPDATE tasks SET plan_id='',plan_version=?,updated=? WHERE project=? AND plan_id=?`, t.PlanVersion, now, s.pid, t.PlanID); err != nil {
 			return Event{}, err
 		}
-		err = dropUnusedPlans(tx, s.pid)
+		if err := dropUnusedPlans(tx, s.pid); err != nil {
+			return Event{}, err
+		}
 	}
 	t.PlanID, t.Plan, t.PlanStatus, t.PlanPath, t.PlanFormat, t.PlanApproved, t.PlanUpdated, t.Updated = "", "", "", "", "", 0, 0, now
 	return e, err
@@ -271,7 +368,7 @@ func (s *Store) tasksToAdd(tx *sql.Tx, via string, t Task, ids []string) (add []
 		case o.ID == t.ID || slices.Contains(add, o.ID) || o.PlanID != "" && o.PlanID == t.PlanID:
 			continue
 		case o.PlanID != "":
-			return nil, fmt.Errorf("%s already has a plan, %s; a task is on one plan at most. Take it off that one first (set_plan id=%s body=\"\")", o.ID, o.PlanID, o.ID)
+			return nil, fmt.Errorf("%s already has a plan, %s; a task is on one plan at most. Take it off that one first (set_plan id=%s body=\"\"; if it is the only task on that plan, this deletes the plan and its sub-tasks nobody has started)", o.ID, o.PlanID, o.ID)
 		case o.Human && via != "ui":
 			return nil, fmt.Errorf("%s is a human-only task; agents don't change it", o.ID)
 		}
@@ -280,10 +377,20 @@ func (s *Store) tasksToAdd(tx *sql.Tx, via string, t Task, ids []string) (add []
 	return add, nil
 }
 
-// putOnPlan links task id to plan, with the passage threads it has from an earlier plan.
+// putOnPlan links task id to plan, with the passage threads it has from an earlier plan. Its steps come along only to a
+// plan a human has yet to approve: joining an approved one must not free the steps of one that isn't.
 func putOnPlan(tx *sql.Tx, pid, id, plan string) error {
 	if _, err := tx.Exec(`UPDATE tasks SET plan_id=? WHERE project=? AND id=?`, plan, pid, id); err != nil {
 		return err
+	}
+	var status string
+	if err := tx.QueryRow(`SELECT status FROM plans WHERE project=? AND id=?`, pid, plan).Scan(&status); err != nil {
+		return err
+	}
+	if PlanBlocksBuild(status) {
+		if _, err := tx.Exec(`UPDATE tasks SET step_of=? WHERE project=? AND parent=? AND step_of<>''`, plan, pid, id); err != nil {
+			return err
+		}
 	}
 	return movePassages(tx, pid, id, plan)
 }
@@ -300,7 +407,7 @@ func (s *Store) joinFilePlan(tx *sql.Tx, t *Task, rel string) (joined bool, err 
 		return false, err
 	}
 	if t.PlanID != "" {
-		return false, fmt.Errorf("%s is the file of plan %s, and %s has its own plan %s. To share %s, first take the task off its plan (set_plan id=%s body=\"\")", rel, plan, t.ID, t.PlanID, plan, t.ID)
+		return false, fmt.Errorf("%s is the file of plan %s, and %s has its own plan %s. To share %s, first take the task off its plan (set_plan id=%s body=\"\"; if it is the only task on that plan, this deletes the plan and its sub-tasks nobody has started)", rel, plan, t.ID, t.PlanID, plan, t.ID)
 	}
 	if err := putOnPlan(tx, s.pid, t.ID, plan); err != nil {
 		return false, err

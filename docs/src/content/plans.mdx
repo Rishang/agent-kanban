@@ -17,7 +17,8 @@ press **Approve**. Only then does the agent write code. The [`kanban-plan`](/ski
 
 ```mermaid
 flowchart LR
-    A["Agent: set_plan"] --> B["awaiting"]
+    A["Agent: set_plan"] --> T["adds the steps as tasks"]
+    T --> B["awaiting"]
     B -->|"you comment"| C["Agent revises: new version"]
     C --> B
     B -->|"you Approve"| D["approved"]
@@ -41,6 +42,10 @@ review it once, and a revision sends it back to **awaiting** for all of them.
   a second task shares the plan too.
 - A sub-task without its own plan is under its parent's.
 - Taking a task off a plan leaves the plan on the others. Deleting the last task deletes the plan.
+- Deleting a plan also deletes the sub-tasks agents added for it that nobody has started. The board lists what goes and
+  what stays before you confirm. Yours stay, and so do sub-tasks that are assigned, started, done, human-only or on a
+  plan of their own, and the checklist. Agents need the *delete* permission for this; without it they can mark the plan
+  `superseded`.
 
 A plan's id is the project's prefix plus `P`, like `KBP-7`, with a number from the same counter as tasks and stories.
 Plans made before this got theirs when the board was upgraded.
@@ -64,6 +69,8 @@ Only a person approves, on the board, and only the exact version they were shown
 
 ## Review on the board
 
+- See the work before you approve: the agent adds the plan's steps as sub-tasks or checklist items when it attaches the
+  plan. An awaiting plan's card in the **Plans** rail lists them, and `next_task` skips them until you approve.
 - Read and edit the plan in the task drawer. Expand diagrams full screen with zoom and pan.
 - Select any passage to comment on it. `get_plan` shows the agent the open comments; it answers with
   `add_comment reply_to`, and you resolve the thread. Comment `@claude` and the agent answers right away (see

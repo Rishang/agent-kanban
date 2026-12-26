@@ -306,3 +306,70 @@ func TestSharedPlanTools(t *testing.T) {
 	}
 	call("add_comment", `{"id":"4","text":"done"}`, "Commented on KB-1")
 }
+
+// set_plan asks for the plan's tasks until there are some, so the human sees them before approving.
+func TestSetPlanAsksForTasks(t *testing.T) {
+	ts, s := testBoard(t)
+	call := func(tool, body string) string {
+		t.Helper()
+		_, out := do(t, "POST", ts.URL+"/utcp/"+tool+"?agent=bot", body, "Content-Type: application/json")
+		return out
+	}
+	for _, title := range []string{"Checklist", "Sub-tasks", "Shared", "Shared too"} {
+		s.CreateTask("me", "ui", store.TaskInput{Title: title})
+	}
+	const ask, keep = "No tasks yet", "Keep its sub-tasks and checklist in step"
+	if out := call("set_plan", `{"id":"1","body":"# One"}`); !strings.Contains(out, ask) {
+		t.Errorf("plan without tasks: %s", out)
+	}
+	call("update_progress", `{"id":"1","add":["Step"]}`)
+	if out := call("set_plan", `{"id":"1","body":"# One, revised"}`); strings.Contains(out, ask) || !strings.Contains(out, keep) {
+		t.Errorf("revised plan with a checklist: %s", out)
+	}
+	call("create_task", `{"title":"Part","parent":"2"}`)
+	if out := call("set_plan", `{"id":"2","body":"# Two"}`); strings.Contains(out, ask) || strings.Contains(out, keep) {
+		t.Errorf("first version with a sub-task: %s", out)
+	}
+	if out := call("set_plan", `{"id":"3","body":"# Three","tasks":["4"]}`); strings.Contains(out, ask) {
+		t.Errorf("a shared plan's tasks are its list: %s", out)
+	}
+	part, err := s.CreateTask("me", "ui", store.TaskInput{Title: "Part of 4", Parent: "KB-4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// a sub-task can't have sub-tasks: only the checklist is on offer
+	if out := call("set_plan", `{"id":"`+part.ID+`","body":"# Part"}`); !strings.Contains(out, ask) || strings.Contains(out, "create_tasks") {
+		t.Errorf("plan on a sub-task: %s", out)
+	}
+	call("set_plan", `{"id":"2","status":"superseded"}`)
+	if out := call("start_task", `{"id":"2"}`); !strings.Contains(out, "is superseded: don't build") {
+		t.Errorf("no warning for a superseded plan: %s", out)
+	}
+}
+
+// Removing a plan takes its unstarted sub-tasks along, which an agent may do only with the delete permission.
+func TestRemovePlanTool(t *testing.T) {
+	ts, s := testBoard(t)
+	call := func(tool, body, want string) {
+		t.Helper()
+		if _, out := do(t, "POST", ts.URL+"/utcp/"+tool+"?agent=bot", body, "Content-Type: application/json"); !strings.Contains(out, want) {
+			t.Errorf("%s %s: no %q in\n%s", tool, body, want, out)
+		}
+	}
+	s.CreateTask("me", "ui", store.TaskInput{Title: "Planned"})
+	call("set_plan", `{"id":"1","body":"# Plan"}`, "Plan KBP-2")
+	call("create_task", `{"title":"Step","parent":"1"}`, "Created KB-3")
+	call("set_plan", `{"id":"1","body":""}`, "agents may not delete tasks")
+	if ev, _ := s.Events(1); len(ev) != 1 || ev[0].Action != "was blocked from" || ev[0].TaskID != "KB-1" {
+		t.Errorf("the refusal is not in Activity: %+v", ev)
+	}
+	b, err := s.Board()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Settings.Perms["delete"] = true
+	if err := s.SaveSettings("me", b.Settings); err != nil {
+		t.Fatal(err)
+	}
+	call("set_plan", `{"id":"1","body":""}`, "Removed the plan of KB-1 and its unstarted sub-tasks KB-3")
+}

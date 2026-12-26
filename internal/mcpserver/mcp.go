@@ -179,43 +179,6 @@ func Handler(d *store.DB, defProject func() string, version, baseURL string) htt
 
 // ---------- forgiving input resolution (pure, tested) ----------
 
-// colRole is a column's place in the workflow: its explicit role (done, closed), else a guess from its id/name and position.
-func colRole(cols []store.Column, i int) string {
-	if cols[i].Role != "" {
-		return cols[i].Role
-	}
-	if d, ok := store.DoneColumn(cols); ok && d.ID == cols[i].ID {
-		return store.RoleDone
-	}
-	start, _ := store.StartColumn(cols)
-	n := strings.ToLower(cols[i].ID + " " + cols[i].Name)
-	switch {
-	case strings.Contains(n, "review") || strings.Contains(n, "qa") || strings.Contains(n, "test"):
-		return "review"
-	case strings.Contains(n, "progress") || strings.Contains(n, "doing") || strings.Contains(n, "wip") || strings.Contains(n, "active"):
-		return "in_progress"
-	case cols[i].ID == start.ID: // the first open column, even when Closed sits before it
-		return "todo"
-	}
-	return ""
-}
-
-// colByRole returns the first column with role, falling back to the open column after todo for in_progress.
-func colByRole(cols []store.Column, role string) (store.Column, bool) {
-	for i := range cols {
-		if colRole(cols, i) == role {
-			return cols[i], true
-		}
-	}
-	if role == "in_progress" {
-		fin := store.Finished(cols)
-		if i := slices.IndexFunc(cols, func(c store.Column) bool { return !fin[c.ID] }); i >= 0 && i+1 < len(cols) && !fin[cols[i+1].ID] {
-			return cols[i+1], true
-		}
-	}
-	return store.Column{}, false
-}
-
 // resolveColumn accepts a column id or name in any case ("In Progress", "doing").
 func resolveColumn(cols []store.Column, in string) (string, error) {
 	in = strings.TrimSpace(in)
@@ -295,14 +258,16 @@ func findItem(cl []store.Check, item string) (int, error) {
 }
 
 // pickNext chooses what an agent should work on: its own in-progress task first, else the
-// most urgent unassigned (or self-assigned) task in the todo column. Human-only, done and closed work is skipped.
+// most urgent unassigned (or self-assigned) task in the todo column. Human-only, done and closed work is skipped,
+// and so is work whose plan is not approved.
 func pickNext(cols []store.Column, tasks []store.Task, agent string) (best *store.Task, reason string, alts []store.Task) {
 	if len(cols) == 0 {
 		return nil, "board has no columns", nil
 	}
-	todo, _ := colByRole(cols, "todo")
-	doing, hasDoing := colByRole(cols, "in_progress")
+	todo, _ := store.ColByRole(cols, "todo")
+	doing, hasDoing := store.ColByRole(cols, "in_progress")
 	fin := store.Finished(cols)
+	held := heldByPlan(tasks)
 	blocked := openSubs(cols, tasks) // a parent waits for its sub-tasks; work on those instead
 	for i := range tasks {
 		t := &tasks[i]
@@ -310,14 +275,25 @@ func pickNext(cols []store.Column, tasks []store.Task, agent string) (best *stor
 			continue
 		}
 		if !t.Human && t.Assignee == agent && !fin[t.Column] && t.Column != todo.ID && (!hasDoing || t.Column == doing.ID) {
+			if p := held[t.ID]; p != "" {
+				return t, "you already have this in progress, but its plan " + p + " is not approved: don't build until a human approves it on the board", nil
+			}
 			return t, "you already have this in progress; finish it before starting something new", nil
 		}
 	}
 	var cand []store.Task
+	var waiting []string
 	for _, t := range tasks {
 		if !t.Human && t.Column == todo.ID && (t.Assignee == "" || t.Assignee == agent) && len(blocked[t.ID]) == 0 {
+			if p := held[t.ID]; p != "" {
+				waiting = append(waiting, t.ID+" ("+p+")")
+				continue
+			}
 			cand = append(cand, t)
 		}
+	}
+	if len(cand) == 0 && len(waiting) > 0 {
+		return nil, "the open tasks in " + todo.Name + " are under a plan that is not approved (a human approves plans on the board): " + strings.Join(waiting, ", "), nil
 	}
 	if len(cand) == 0 {
 		return nil, "nothing to pick up: no unassigned, non-human tasks in " + todo.Name, nil
@@ -350,6 +326,46 @@ func pickNext(cols []store.Column, tasks []store.Task, agent string) (best *stor
 		}
 	}
 	return &cand[0], reason, cand[1:min(len(cand), 4)]
+}
+
+// planOver is the task whose plan t is under: t itself, else its parent or a task on the plan t was added for (an agent
+// may have moved t since), whichever plan is not approved, so moving a step never frees it. get finds a task by its id or by the id of a plan it is on. The result has no
+// PlanStatus when t is under no plan.
+func planOver(t store.Task, get func(id string) (store.Task, bool)) store.Task {
+	if t.PlanStatus != "" {
+		return t
+	}
+	over := t
+	for _, id := range []string{t.Parent, t.StepOf} {
+		if of, ok := get(id); ok && id != "" && of.PlanStatus != "" {
+			if store.PlanBlocksBuild(of.PlanStatus) {
+				return of
+			}
+			if over.ID == t.ID {
+				over = of
+			}
+		}
+	}
+	return over
+}
+
+// heldByPlan maps each task that must not be built yet to the id of the plan it is under.
+func heldByPlan(tasks []store.Task) map[string]string {
+	byID := map[string]store.Task{}
+	for _, t := range tasks {
+		byID[t.ID] = t
+		if t.PlanID != "" {
+			byID[t.PlanID] = t
+		}
+	}
+	out := map[string]string{}
+	for _, t := range tasks {
+		of := planOver(t, func(id string) (store.Task, bool) { o, ok := byID[id]; return o, ok })
+		if store.PlanBlocksBuild(of.PlanStatus) {
+			out[t.ID] = of.PlanID
+		}
+	}
+	return out
 }
 
 func checkDone(cl []store.Check) string {
@@ -409,7 +425,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			"4. finish_task when done: summary of what changed and how it was verified, plus the PR link; it goes to review.\n" +
 			"A task that should not be done at all (duplicate, obsolete, won't fix) is closed with close_task and a reason, not finished.\n" +
 			"Tasks can have sub-tasks one level deep (parent on create_task/update_task). Work on the sub-tasks; a parent can't be finished while any is open.\n" +
-			"For non-trivial work, attach an implementation plan with set_plan before coding; a human approves it on the board, so build only once get_plan says approved. " +
+			"For non-trivial work, attach an implementation plan with set_plan before coding; add its steps as sub-tasks or checklist items at once, so the human sees them before approving it on the board, and build only once get_plan says approved. " +
 			"One plan can cover several tasks (set_plan tasks=); a sub-task without its own plan is under its parent's.\n" +
 			"Stories (optional) group tasks: create_task/update_task story=, list_stories, create_story.\n" +
 			"Every result includes the task url; share it with the user. Columns and labels accept names in any case; ids accept 12 or KB-12 (stories are KBS-9, plans KBP-7). " +
@@ -481,15 +497,12 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		return normID(b.Settings.Prefix, raw)
 	}
 
-	// planOver is the plan task t is under: its own or, on a sub-task without one, its parent's. of is the task it
-	// comes from; its Plan is "" when there is none.
-	planOver := func(t store.Task) (of store.Task) {
-		if t.Plan == "" && t.Parent != "" {
-			if p, err := s.Task(t.Parent); err == nil {
-				return p
-			}
-		}
-		return t
+	// planOf is planOver on the board as it is now.
+	planOf := func(t store.Task) store.Task {
+		return planOver(t, func(id string) (store.Task, bool) {
+			o, err := s.Task(s.PlanTask(id))
+			return o, err == nil
+		})
 	}
 	// covers lists the other tasks on t's plan.
 	covers := func(t store.Task) string {
@@ -513,6 +526,29 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return ""
 		}
 		return ", also covers " + strings.Join(ids, ", ")
+	}
+
+	// planWork reminds the agent to list the work of a plan sent for review, so the human approves it knowing the tasks.
+	planWork := func(t store.Task) string {
+		tasks, err := s.Tasks()
+		if err != nil || t.PlanStatus != "awaiting" {
+			return ""
+		}
+		work := len(t.Checklist) > 0 || covers(t) != "" // the tasks of a shared plan are its list
+		for _, k := range tasks {
+			work = work || k.Parent == t.ID
+		}
+		switch {
+		case !work:
+			how := "update_progress add="
+			if t.Parent == "" { // sub-tasks are one level deep
+				how = "create_tasks with parent=" + t.ID + " for steps that ship on their own, " + how + " for the rest"
+			}
+			return "\nNo tasks yet: add the plan's steps to " + t.ID + " now, before asking for review, so the human sees what they approve: " + how
+		case t.PlanVersion > 1:
+			return "\nKeep its sub-tasks and checklist in step with this version"
+		}
+		return ""
 	}
 
 	// guard checks every perm, rejects human-only tasks and makes sure the agent is a member.
@@ -586,7 +622,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			var o strings.Builder
 			fmt.Fprintf(&o, "project %s (%s); you are %s, %d open task(s) assigned to you; %s\ncolumns:", s.ProjectID(), b.Settings.Board, agent, open, urlNote)
 			for i, c := range b.Columns {
-				fmt.Fprintf(&o, "\n- %s %q role=%s tasks=%d", c.ID, c.Name, colRole(b.Columns, i), count[c.ID])
+				fmt.Fprintf(&o, "\n- %s %q role=%s tasks=%d", c.ID, c.Name, store.ColRole(b.Columns, i), count[c.ID])
 				if c.WIP > 0 {
 					fmt.Fprintf(&o, " wip=%d", c.WIP)
 				}
@@ -718,7 +754,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "next_task", Annotations: ro,
 		Description: "Suggest what to work on next: your own in-progress task if you have one, otherwise the most urgent unassigned task in the todo column " +
-			"(priority, then due date, then board order), skipping human-only tasks and parents with open sub-tasks. Returns the reason and a few alternatives. Follow with start_task."},
+			"(priority, then due date, then board order), skipping human-only tasks, parents with open sub-tasks and tasks whose plan is not approved yet. Returns the reason and a few alternatives. Follow with start_task."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -754,10 +790,12 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.Link != "" {
 				o.WriteString("\nlink: " + t.Link)
 			}
-			if of := planOver(t); of.Plan != "" {
+			if of := planOf(t); of.Plan != "" {
 				fmt.Fprintf(&o, "\nplan: %s v%d %s%s (get_plan to read it)", of.PlanID, of.PlanVersion, of.PlanStatus, covers(of))
-				if of.ID != t.ID {
+				if of.ID == t.Parent {
 					o.WriteString("; it is the parent's: this sub-task has none of its own")
+				} else if of.ID != t.ID {
+					o.WriteString("; this task was added as a step of it")
 				}
 			}
 			all, err := s.Tasks()
@@ -943,7 +981,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return nil, nil, err
 			}
 			perm := "move"
-			switch colRole(b.Columns, slices.IndexFunc(b.Columns, func(c store.Column) bool { return c.ID == in.Column })) {
+			switch store.ColRole(b.Columns, slices.IndexFunc(b.Columns, func(c store.Column) bool { return c.ID == in.Column })) {
 			case store.RoleDone:
 				perm = "finish"
 			case store.RoleClosed:
@@ -983,7 +1021,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t.Assignee != "" && t.Assignee != agent {
 				return nil, nil, fmt.Errorf("%s is assigned to %s; ask the user before taking it over", t.ID, t.Assignee)
 			}
-			doing, ok := colByRole(b.Columns, "in_progress")
+			doing, ok := store.ColByRole(b.Columns, "in_progress")
 			if !ok {
 				return nil, nil, errors.New("this board has no in-progress column; use move_task")
 			}
@@ -1006,7 +1044,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return nil, nil, err
 			}
 			out := taskStatus("Started", t, b)
-			if of := planOver(t); of.PlanStatus == "draft" || of.PlanStatus == "awaiting" {
+			if of := planOf(t); store.PlanBlocksBuild(of.PlanStatus) {
 				out += fmt.Sprintf("\nIts plan %s (of %s) is %s: don't build before a human approves it on the board (get_plan shows the status)", of.PlanID, of.ID, of.PlanStatus)
 			}
 			return text(out), nil, nil
@@ -1077,7 +1115,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if strings.TrimSpace(in.Summary) == "" {
 				return nil, nil, errors.New("summary is required: what changed and how it was verified")
 			}
-			target, ok := colByRole(b.Columns, "review")
+			target, ok := store.ColByRole(b.Columns, "review")
 			perms := []string{"move", "comment"}
 			if in.Done || !ok {
 				target, _ = store.DoneColumn(b.Columns)
@@ -1200,8 +1238,12 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return nil, nil, err
 			}
 			from := ""
-			if of := planOver(t); of.ID != t.ID && of.Plan != "" {
-				from = fmt.Sprintf("%s has no plan of its own; it is a sub-task of %s and under this one:\n", t.ID, of.ID)
+			if of := planOf(t); of.ID != t.ID && of.Plan != "" {
+				why := "it is a sub-task of " + of.ID
+				if of.ID != t.Parent {
+					why = "it was added as a step"
+				}
+				from = fmt.Sprintf("%s has no plan of its own; %s and under this one:\n", t.ID, why)
 				t = of
 			}
 			if t.Plan == "" {
@@ -1228,10 +1270,10 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		Description: "Attach or revise a task's implementation plan, or change its status. A task has at most one plan; one plan can cover several tasks: " +
 			"tasks=[13,14] puts them on it too, and they share its version and approval. A plan is markdown/MDX (mermaid and code blocks render on the board) " +
 			"or an html-plan-report page (.plan/<task>.plan.html; shown as a page). Pass path to the file in the project (preferred) or body. A new or changed plan becomes a new version with status awaiting: " +
-			"a human reviews and approves it on the board; check get_plan before building. implemented needs exactly the approved version; " +
+			"a human reviews and approves it on the board; check get_plan before building. Add its steps as sub-tasks or checklist items right after attaching it, before asking for review. implemented needs exactly the approved version; " +
 			"when the build departs from it, send the deviation-log edit with status=implemented-deviations in the same call to keep the approval. " +
 			"Front matter status: draft, awaiting or superseded is honoured. A plan whose mermaid diagrams won't render is refused with what to fix; " +
-			"style advice comes back with the saved version. Needs the edit permission."},
+			"style advice comes back with the saved version. body=\"\" removes the plan and its sub-tasks nobody has started. Needs the edit permission, and delete when removing a plan deletes sub-tasks."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in store.PlanInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -1244,17 +1286,38 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			for i := range in.Tasks {
 				in.Tasks[i] = id(b, in.Tasks[i])
 			}
+			was := in.ID
 			t, err := s.SetPlan(agent, "mcp", in)
+			var denied *store.PermError
+			if errors.As(err, &denied) {
+				s.LogBlocked(agent, denied.Perm, s.PlanTask(was))
+			}
 			if err != nil {
 				return nil, nil, err
 			}
 			if t.Plan == "" {
-				return text("Removed the plan of " + t.ID + " · " + link + t.ID), nil, nil
+				out := "Removed the plan of " + t.ID
+				if len(t.RemovedSteps) > 0 {
+					out += " and its unstarted sub-tasks " + strings.Join(t.RemovedSteps, ", ")
+				}
+				if tasks, err := s.Tasks(); err == nil { // the plan lives on, on other tasks
+					var steps []string
+					for _, k := range tasks {
+						if k.Parent == t.ID && k.StepOf != "" {
+							steps = append(steps, k.ID+" (of "+k.StepOf+")")
+						}
+					}
+					if len(steps) > 0 {
+						out += "; its sub-tasks stay steps of that plan: " + strings.Join(steps, ", ")
+					}
+				}
+				return text(out + " · " + link + t.ID), nil, nil
 			}
 			out := fmt.Sprintf("Plan %s of %s%s is v%d %s · %s", t.PlanID, t.ID, covers(t), t.PlanVersion, t.PlanStatus, link+t.ID)
 			if t.PlanPath != "" {
 				out += " · file " + t.PlanPath + " (kept in sync: edit it and the board gets a new version)"
 			}
+			out += planWork(t)
 			if _, w := validators.DiagramProblems(t.Plan); w != "" && !store.IsHTMLPlan(t.Plan) {
 				out += "\nDiagram advice (diagrams.md; fix in the next revision):" + w
 			}

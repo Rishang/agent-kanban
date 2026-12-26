@@ -190,6 +190,9 @@ type Task struct {
 	PlanPath     string    `json:"planPath,omitempty"`     // the linked file, relative to the project folder (storage = files)
 	PlanApproved int       `json:"planApproved,omitempty"` // the version a human last approved, 0 = never
 	PlanUpdated  int64     `json:"planUpdated,omitempty"`  // unix ms of the plan's last change (new version or status), 0 = no plan
+	StepOf       string    `json:"stepOf,omitempty"`       // the plan an agent added this sub-task for; it is that plan's until the plan is gone or a human moves the sub-task
+	PlanStep     bool      `json:"planStep,omitempty"`     // Board only: deleted with the plan it is a step of (see PlanSteps)
+	RemovedSteps []string  `json:"-"`                      // SetPlan only: the steps deleted with the plan it removed
 	Labels       []string  `json:"labels"`
 	Checklist    []Check   `json:"checklist"`
 	Comments     []Comment `json:"comments"`
@@ -368,14 +371,14 @@ func getLabels(q querier, pid string, tasks []Task) ([]Label, error) {
 }
 
 // taskSelect reads tasks for scanTask, each with the plan it is on.
-const taskSelect = `SELECT t.id,t.title,t.descr,t.col,t.priority,t.assignee,t.due,t.labels,t.checklist,t.pos,t.created,t.updated,t.link,t.human,t.parent,t.story,
+const taskSelect = `SELECT t.id,t.title,t.descr,t.col,t.priority,t.assignee,t.due,t.labels,t.checklist,t.pos,t.created,t.updated,t.link,t.human,t.parent,t.story,t.step_of,
 	coalesce(p.id,''),coalesce(p.body,''),coalesce(p.status,''),coalesce(p.version,t.plan_version),coalesce(p.path,''),coalesce(p.approved,0),coalesce(p.updated,0)
 	FROM tasks t LEFT JOIN plans p ON p.project=t.project AND p.id=t.plan_id `
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
 	var labels, checklist string
-	err := sc.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &checklist, &t.Pos, &t.Created, &t.Updated, &t.Link, &t.Human, &t.Parent, &t.Story,
+	err := sc.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &checklist, &t.Pos, &t.Created, &t.Updated, &t.Link, &t.Human, &t.Parent, &t.Story, &t.StepOf,
 		&t.PlanID, &t.Plan, &t.PlanStatus, &t.PlanVersion, &t.PlanPath, &t.PlanApproved, &t.PlanUpdated)
 	if err != nil {
 		return t, err
@@ -493,6 +496,15 @@ func (s *Store) board(full bool) (Board, error) {
 	}
 	if b.Stories, err = getStories(s.db, s.pid, cm); err != nil {
 		return b, err
+	}
+	step := map[string]bool{}
+	for _, ks := range PlanSteps(b.Columns, b.Settings, b.Tasks) {
+		for _, k := range ks {
+			step[k.ID] = true
+		}
+	}
+	for i := range b.Tasks {
+		b.Tasks[i].PlanStep = step[b.Tasks[i].ID]
 	}
 	grouped, fin := ByStory(b.Tasks), Finished(b.Columns)
 	for i := range b.Stories {
@@ -753,6 +765,14 @@ func (s *Store) newPos(q querier, col, before, self string) (float64, error) {
 	return (prev + ps[i]) / 2, nil
 }
 
+// idNum is the number in an id: 12 for KB-12, 0 without one.
+func idNum(id string) (n int) {
+	if i := strings.LastIndex(id, "-"); i >= 0 {
+		fmt.Sscan(id[i+1:], &n)
+	}
+	return n
+}
+
 func jsonStr(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 // insertTask adds t, linked to the plan t.PlanID. A plan without an id (an export from before plans had one) goes
@@ -762,8 +782,8 @@ func (s *Store) insertTask(tx *sql.Tx, t Task) error {
 		t.Plan, t.PlanStatus, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", "", 0, 0
 	}
 	_, err := tx.Exec(`INSERT INTO tasks(project,id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,
-		plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,story,plan_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.pid, t.ID, t.Title, t.Description, t.Column,
-		t.Priority, t.Assignee, t.Due, jsonStr(t.Labels), jsonStr(t.Checklist), t.Pos, t.Created, t.Updated, t.Link, t.Human, t.Parent, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Story, t.PlanID)
+		plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,story,plan_id,step_of) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.pid, t.ID, t.Title, t.Description, t.Column,
+		t.Priority, t.Assignee, t.Due, jsonStr(t.Labels), jsonStr(t.Checklist), t.Pos, t.Created, t.Updated, t.Link, t.Human, t.Parent, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Story, t.PlanID, t.StepOf)
 	return err
 }
 
@@ -850,6 +870,7 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 				return Event{}, e
 			}
 		}
+		stepOf := ""
 		if in.Parent != "" { // a sub-task is in its parent's story
 			p, err := getTask(tx, s.pid, in.Parent)
 			if err != nil {
@@ -859,6 +880,9 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 				return Event{}, fmt.Errorf("a sub-task is always in its parent's story; %s is in %s", p.ID, cmp.Or(p.Story, "no story"))
 			}
 			in.Story = p.Story
+			if via != "ui" { // a person's own sub-task is theirs, not a step of the plan
+				stepOf = p.PlanID
+			}
 		} else if err := checkStory(tx, s.pid, in.Story); err != nil {
 			return Event{}, err
 		}
@@ -878,7 +902,7 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 		}
 		now := time.Now().UnixMilli()
 		t = Task{ID: id, Story: in.Story, Title: in.Title, Description: in.Description, Column: in.Column,
-			Priority: in.Priority, Assignee: in.Assignee, Due: in.Due, Link: in.Link, Human: in.Human, Parent: in.Parent, Labels: in.Labels, Checklist: checks, Comments: []Comment{},
+			Priority: in.Priority, Assignee: in.Assignee, Due: in.Due, Link: in.Link, Human: in.Human, Parent: in.Parent, StepOf: stepOf, Labels: in.Labels, Checklist: checks, Comments: []Comment{},
 			Pos: pos, Created: now, Updated: now}
 		return Event{Action: "created", TaskID: t.ID, Detail: t.Title}, s.insertTask(tx, t)
 	})
@@ -964,6 +988,9 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 			}
 			if np != t.Parent {
 				t.Parent = np
+				if via == "ui" { // an agent can't free a step of an unapproved plan by moving it
+					t.StepOf = ""
+				}
 				changed = append(changed, map[bool]string{true: "parent → " + np, false: "made top-level"}[np != ""])
 				if np != "" {
 					pt, err := getTask(tx, s.pid, np)
@@ -1001,8 +1028,8 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 			return Event{}, errors.New("nothing to update")
 		}
 		t.Updated = time.Now().UnixMilli()
-		_, err = tx.Exec(`UPDATE tasks SET title=?,descr=?,priority=?,assignee=?,due=?,link=?,human=?,labels=?,checklist=?,parent=?,story=?,updated=? WHERE project=? AND id=?`,
-			t.Title, t.Description, t.Priority, t.Assignee, t.Due, t.Link, t.Human, jsonStr(t.Labels), jsonStr(t.Checklist), t.Parent, t.Story, t.Updated, s.pid, t.ID)
+		_, err = tx.Exec(`UPDATE tasks SET title=?,descr=?,priority=?,assignee=?,due=?,link=?,human=?,labels=?,checklist=?,parent=?,story=?,step_of=?,updated=? WHERE project=? AND id=?`,
+			t.Title, t.Description, t.Priority, t.Assignee, t.Due, t.Link, t.Human, jsonStr(t.Labels), jsonStr(t.Checklist), t.Parent, t.Story, t.StepOf, t.Updated, s.pid, t.ID)
 		if err == nil && t.Parent == "" { // sub-tasks follow their parent's story
 			_, err = tx.Exec(`UPDATE tasks SET story=? WHERE project=? AND parent=? AND story<>?`, t.Story, s.pid, t.ID, t.Story)
 		}
@@ -1063,6 +1090,16 @@ func humanTasks(q querier, pid, cond string, args ...any) (ids []string, err err
 	return ids, rows.Err()
 }
 
+// deleteTasks deletes the project's tasks matching cond, with their comments.
+func deleteTasks(tx *sql.Tx, pid, cond string, args ...any) error {
+	args = append([]any{pid}, args...)
+	if _, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id IN (SELECT id FROM tasks WHERE project=? AND (`+cond+`))`, append([]any{pid}, args...)...); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`DELETE FROM tasks WHERE project=? AND (`+cond+`)`, args...)
+	return err
+}
+
 func (s *Store) DeleteTask(who, via, id string) error {
 	return s.write(who, via, func(tx *sql.Tx) (Event, error) {
 		t, err := getTask(tx, s.pid, id)
@@ -1082,11 +1119,7 @@ func (s *Store) DeleteTask(who, via, id string) error {
 		if err := tx.QueryRow(`SELECT count(*) FROM tasks WHERE project=? AND parent=?`, s.pid, id).Scan(&n); err != nil {
 			return Event{}, err
 		}
-		// sub-tasks are deleted with their parent, comments included
-		if _, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id IN (SELECT id FROM tasks WHERE project=? AND (id=? OR parent=?))`, s.pid, s.pid, id, id); err != nil {
-			return Event{}, err
-		}
-		if _, err = tx.Exec(`DELETE FROM tasks WHERE project=? AND (id=? OR parent=?)`, s.pid, id, id); err != nil {
+		if err := deleteTasks(tx, s.pid, `id=? OR parent=?`, id, id); err != nil { // its sub-tasks go too
 			return Event{}, err
 		}
 		if err := dropUnusedPlans(tx, s.pid); err != nil {
@@ -1487,13 +1520,6 @@ func (s *Store) Import(who string, b Board) error {
 			}
 		}
 		maxSeq := lastSeq(tx, s.pid) // never back: a number used before the import is not handed out again
-		seqOf := func(id string) int {
-			var n int
-			if i := strings.LastIndex(id, "-"); i >= 0 {
-				fmt.Sscan(id[i+1:], &n)
-			}
-			return n
-		}
 		for _, st := range b.Stories {
 			if st.Labels == nil {
 				st.Labels = []string{}
@@ -1507,7 +1533,7 @@ func (s *Store) Import(who string, b Board) error {
 			if err := s.importComments(tx, st.ID, st.Comments); err != nil {
 				return Event{}, err
 			}
-			maxSeq = max(maxSeq, seqOf(st.ID))
+			maxSeq = max(maxSeq, idNum(st.ID))
 		}
 		plans := map[string]bool{} // already in: the first task on a shared plan brings it
 		for _, t := range b.Tasks {
@@ -1541,7 +1567,7 @@ func (s *Store) Import(who string, b Board) error {
 					return Event{}, err
 				}
 			}
-			maxSeq = max(maxSeq, seqOf(t.ID), seqOf(t.PlanID))
+			maxSeq = max(maxSeq, idNum(t.ID), idNum(t.PlanID))
 		}
 		if err := putMeta(tx, "seq:"+s.pid, maxSeq); err != nil {
 			return Event{}, err
@@ -1553,6 +1579,9 @@ func (s *Store) Import(who string, b Board) error {
 		if err := putMeta(tx, "settings:"+s.pid, b.Settings); err != nil {
 			return Event{}, err
 		}
-		return Event{Action: "imported", Detail: fmt.Sprintf("%d tasks", len(b.Tasks))}, adoptPlans(tx, s.pid)
+		if err := adoptPlans(tx, s.pid); err != nil {
+			return Event{}, err
+		}
+		return Event{Action: "imported", Detail: fmt.Sprintf("%d tasks", len(b.Tasks))}, freeSteps(tx, s.pid)
 	})
 }
