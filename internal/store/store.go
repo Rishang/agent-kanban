@@ -765,14 +765,6 @@ func (s *Store) newPos(q querier, col, before, self string) (float64, error) {
 	return (prev + ps[i]) / 2, nil
 }
 
-// idNum is the number in an id: 12 for KB-12, 0 without one.
-func idNum(id string) (n int) {
-	if i := strings.LastIndex(id, "-"); i >= 0 {
-		fmt.Sscan(id[i+1:], &n)
-	}
-	return n
-}
-
 func jsonStr(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 // insertTask adds t, linked to the plan t.PlanID. A plan without an id (an export from before plans had one) goes
@@ -1520,6 +1512,13 @@ func (s *Store) Import(who string, b Board) error {
 			}
 		}
 		maxSeq := lastSeq(tx, s.pid) // never back: a number used before the import is not handed out again
+		seqOf := func(id string) int {
+			var n int
+			if i := strings.LastIndex(id, "-"); i >= 0 {
+				fmt.Sscan(id[i+1:], &n)
+			}
+			return n
+		}
 		for _, st := range b.Stories {
 			if st.Labels == nil {
 				st.Labels = []string{}
@@ -1533,7 +1532,7 @@ func (s *Store) Import(who string, b Board) error {
 			if err := s.importComments(tx, st.ID, st.Comments); err != nil {
 				return Event{}, err
 			}
-			maxSeq = max(maxSeq, idNum(st.ID))
+			maxSeq = max(maxSeq, seqOf(st.ID))
 		}
 		plans := map[string]bool{} // already in: the first task on a shared plan brings it
 		for _, t := range b.Tasks {
@@ -1567,7 +1566,7 @@ func (s *Store) Import(who string, b Board) error {
 					return Event{}, err
 				}
 			}
-			maxSeq = max(maxSeq, idNum(t.ID), idNum(t.PlanID))
+			maxSeq = max(maxSeq, seqOf(t.ID), seqOf(t.PlanID))
 		}
 		if err := putMeta(tx, "seq:"+s.pid, maxSeq); err != nil {
 			return Event{}, err

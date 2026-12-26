@@ -329,8 +329,8 @@ func pickNext(cols []store.Column, tasks []store.Task, agent string) (best *stor
 }
 
 // planOver is the task whose plan t is under: t itself, else its parent or a task on the plan t was added for (an agent
-// may have moved t since), whichever plan is not approved, so moving a step never frees it. get finds a task by its id or by the id of a plan it is on. The result has no
-// PlanStatus when t is under no plan.
+// may have moved t since), whichever plan is not approved, so moving a step never frees it. get finds a task by its id
+// or by the id of a plan it is on. The result has no PlanStatus when t is under no plan.
 func planOver(t store.Task, get func(id string) (store.Task, bool)) store.Task {
 	if t.PlanStatus != "" {
 		return t
