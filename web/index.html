@@ -515,7 +515,7 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .plan-group { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 6px 4px 0; }
 .plan-doc { flex: 1 1 auto; min-width: 0; container-type: inline-size; }
 .plan-head { flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
-.plan-head .pid { font: 12px var(--mono); color: var(--muted); font-weight: 400; }
+.plan-head .pid { font: 12px var(--mono); color: var(--muted); font-weight: 400; display: inline-flex; align-items: center; gap: 2px; }
 .plan-head .pt { margin-right: auto; }
 .plan-toc .plan-date { display: block; margin: 0 0 14px; font-size: 12.5px; color: var(--muted); }
 .plan-head .btn { padding: 4px 10px; font-size: 12px; }
@@ -756,7 +756,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <p v-if="!all.length" class="ph" style="padding:0 4px">No plans{{ S.q ? ' match the filter' : ' yet. Agents attach one to a task with set_plan; you review and approve it here' }}.</p>
     </div></div>
   <div v-if="cur" class="column plan-doc">
-    <div class="col-head plan-head"><span class="pid">{{ cur.planId }}</span><span class="pt">{{ titleOf(cur) }}</span>
+    <div class="col-head plan-head"><span class="pid">{{ cur.planId }}<button class="icon-btn" :title="copied === cur.planId ? 'Copied' : 'Copy ' + cur.planId" :aria-label="'Copy ' + cur.planId" @click="copyId"><icon :name="copied === cur.planId ? 'check' : 'copy'" :size="14" /></button></span><span class="pt">{{ titleOf(cur) }}</span>
       <span class="count">v{{ cur.planVersion }}</span>
       <span v-if="cur.planPath" class="plan-file" :title="'Synced with ' + cur.planPath + ' in the project folder'">{{ cur.planPath }}</span>
       <select class="plan-st" :value="cur.planStatus" :style="{ color: PLAN_COLOR[cur.planStatus] }" @change="setPlan($event.target.value)">
@@ -1398,6 +1398,7 @@ async function deleteProject(pid) {
 const ICONS = {
   link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
   expand: '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>',
   collapse: '<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>',
   close: '<path d="M18 6 6 18M6 6l12 12"/>',
@@ -2574,6 +2575,12 @@ const Plans = {
     }
     const setPlan = status => save('set_plan', { id: cur.value.id, version: cur.value.planVersion, status });
     // Delete menu: the plan only (the task stays), or the whole task.
+    const copied = Vue.ref('');
+    async function copyId() {
+      const id = cur.value.planId;
+      try { await navigator.clipboard.writeText(id); } catch { return toast('The browser blocked copying; select the id instead'); } // needs https or localhost
+      copied.value = id; setTimeout(() => copied.value = '', 1200);
+    }
     const delEl = Vue.ref(null);
     async function removePlan() {
       const x = cur.value, n = curTasks.value.length; delEl.value && (delEl.value.open = false);
@@ -2608,7 +2615,7 @@ const Plans = {
       .concat(S.B.tasks.filter(s => s.stepOf === x.planId && !s.planId && !ts.some(k => k.id === s.parent)).map(k => ({ k }))); }; // steps an agent moved elsewhere
     const hasWork = x => workOf(x).length > 0;
     const jumpComments = () => secEl()?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    return { delEl, removePlan, planSteps, deleteWithPlan, curTasks, unplanned, titleOf, takeOffPlan, addToPlan, workOpen, toggleWork, workOf, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy, setPlan, openTask,
+    return { copied, copyId, delEl, removePlan, planSteps, deleteWithPlan, curTasks, unplanned, titleOf, takeOffPlan, addToPlan, workOpen, toggleWork, workOf, hasWork, all, groups, cur, pageURL, artEl, bodyEl, toc, active, jump, spy, setPlan, openTask,
       pc, jumpComments, restore, planAt };
   },
 };
