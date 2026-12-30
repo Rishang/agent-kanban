@@ -1262,10 +1262,11 @@ function takeOffPlan(t) {
 }
 const isTop = t => !t.parent || !byId(t.parent);
 const finished = t => t.column === doneCol()?.id || S.B.columns.some(c => c.role === 'closed' && c.id === t.column);
-// The column of work under way, guessed from its name like the server's ColByRole, else the second open one.
-const doingCol = () => {
-  const open = S.B.columns.filter(c => !finished({ column: c.id })), name = c => c.id + ' ' + c.name;
-  return open.find(c => /progress|doing|wip|active/i.test(name(c)) && !/review|qa|test/i.test(name(c))) ?? open[1];
+// The ids of the columns of work under way, guessed from their names like the server's inProgress, else the one right after the first open one.
+const doingCols = () => {
+  const cs = S.B.columns, open = c => c && !finished({ column: c.id }), name = c => c.id + ' ' + c.name;
+  const named = cs.filter(c => open(c) && /progress|doing|wip|active/i.test(name(c)) && !/review|qa|test/i.test(name(c)));
+  return (named.length ? named : [cs[cs.findIndex(open) + 1]].filter(open)).map(c => c.id);
 };
 // Links between tasks, both ways: open = the unfinished tasks each one waits for, its parent's included (the store's
 // OpenBlockers), blocks = the tasks that name it as a blocker. A blocker that is gone counts as finished.
@@ -1276,7 +1277,7 @@ const links = Vue.computed(() => {
     for (const id of own) (blocks[id] ||= []).push(t);
     if (own.length || up.length) open[t.id] = [...new Set([...own, ...up])].map(id => ids.get(id)).filter(b => b && !finished(b));
   }
-  return { open, blocks, doing: doingCol()?.id };
+  return { open, blocks, doing: doingCols() };
 });
 const randColor = () => '#' + (Math.random() * 0xffffff | 0).toString(16).padStart(6, '0');
 // Generic glyphs (not brand logos) for members; Member.icon overrides the name-based default.
@@ -1460,7 +1461,7 @@ const WaitTag = {
     :name="warn ? 'warn' : 'lock'" :size="12" /><template v-if="!short">{{ warn ? '' : 'waits for ' }}{{ on[0].id }}{{ on.length > 1 ? ' +' + (on.length - 1) : '' }}{{ warn ? ' not finished' : '' }}</template></span>`,
   computed: {
     on() { return !finished(this.t) && links.value.open[this.t.id] || []; },
-    warn() { return this.t.column === links.value.doing; },
+    warn() { return links.value.doing.includes(this.t.column); },
     title() { return (this.warn ? 'In progress, but not finished yet: ' : 'Waits for ') + this.on.map(b => `${b.id} (${colName(b.column)})`).join(', '); },
   },
 };

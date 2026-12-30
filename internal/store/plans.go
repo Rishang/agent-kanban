@@ -38,7 +38,7 @@ type PlanInput struct {
 	Body   *string `json:"body,omitempty" jsonschema:"the plan as markdown, MDX or a standalone HTML page instead of path (replaces the old one; empty string takes the task off its plan; with a plan id, removes the plan from all its tasks. Deleting a plan this way also deletes its sub-tasks nobody has started, which needs the delete permission)"`
 	Status string  `json:"status,omitempty" jsonschema:"draft, awaiting, implemented, implemented-deviations or superseded (approved is set by a human on the board)"`
 	// Tasks are put on the plan next to ID.
-	Tasks []string `json:"tasks,omitempty" jsonschema:"more tasks this same plan covers, e.g. [13,14]: they share its text, version and approval. Each must have no plan of its own"`
+	Tasks []string `json:"tasks,omitempty" jsonschema:"more tasks this same plan covers, e.g. [\"13\",\"14\"]: they share its text, version and approval. Each must have no plan of its own"`
 	// Version is the plan version the reviewer was shown; the board sends it so Approve can't sign off a newer, unseen version.
 	Version int `json:"version,omitempty" jsonschema:"leave out: the board sends the version a human reviewed"`
 }
