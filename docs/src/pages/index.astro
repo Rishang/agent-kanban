@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Icon from '../components/Icon.astro';
+import Clip from '../components/Clip.astro';
 import { columns, byColumn, url } from '../docs';
 import { features } from '../features';
 ---
@@ -13,6 +14,7 @@ import { features } from '../features';
       <div class="hero-links">
         <a class="btn" href={url('quick-start/')}>Quick start <Icon name="arrow" size={15} /></a>
         <a class="ghost" href="#features">Every feature at a glance</a>
+        <a class="ghost new" href="#stories"><b>New</b> Stories</a>
       </div>
     </div>
     <svg class="hero-art" viewBox="0 0 360 200" aria-hidden="true">
@@ -29,6 +31,15 @@ import { features } from '../features';
       <path class="spark" d="M318 14l3 9 9 3-9 3-3 9-3-9-9-3 9-3z" />
       <circle class="spark" cx="282" cy="30" r="1.6" />
     </svg>
+  </section>
+
+  <section class="features" id="demo" style="margin-top:0">
+    <h2>See it in two minutes</h2>
+    <p>One feature, from idea to done: write a story, comment on the agent's plan, approve it, review the result.</p>
+    <iframe src="https://www.youtube-nocookie.com/embed/VoBZs86bK1c?rel=0" title="agent-kanban demo video"
+      loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen
+      referrerpolicy="strict-origin-when-cross-origin"
+      style="display:block;width:100%;max-width:920px;aspect-ratio:16/9;border:0;border-radius:12px"></iframe>
   </section>
 
   <div class="views" role="group" aria-label="Layout">
@@ -60,6 +71,22 @@ import { features } from '../features';
     })}
   </section>
 
+  <section class="spotlight" id="stories" style="--c:var(--hs)">
+    <div>
+      <span class="pill">New</span>
+      <h2>Stories: the bigger picture</h2>
+      <p>Group tasks, and their plans, into one larger piece of work. You write the goal; agents plan and build the
+        tasks; the story shows how far along it is.</p>
+      <ul>
+        <li>Progress follows the tasks by itself: done, plans implemented, plans waiting for you.</li>
+        <li>Comment on any passage and <code>@claude</code> answers in the thread.</li>
+        <li>Agents get story tools and a skill of their own.</li>
+      </ul>
+      <a class="btn" href={url('stories/')}>Read about stories <Icon name="arrow" size={15} /></a>
+    </div>
+    <Clip name="stories-progress" label="Claude plans a task of a story, a person approves the plan, and the story's progress bar fills as tasks finish" />
+  </section>
+
   <section class="features" id="features">
     <h2>Every feature at a glance</h2>
     <p>Each tile opens the page that explains it.</p>
@@ -72,6 +99,15 @@ import { features } from '../features';
         </a>
       ))}
     </div>
+  </section>
+
+  <section class="features" id="coming-next">
+    <h2>Coming next: task dependencies</h2>
+    <p>Say which task waits for which, and see the whole flow as a graph. This is a design mockup, not built yet:
+      follow <a href="https://github.com/Rishang/agent-kanban/issues/35">issue #35</a>.</p>
+    <img src="https://raw.githubusercontent.com/Rishang/agent-kanban/a68cf0b512b8f26c0193d031f145b34ef7fb8fa7/.github/images/graph-mockup.png"
+      alt="Mockup of the planned Graph view: one lane per story, arrows from each task to the tasks that wait for it"
+      width="1848" height="1060" loading="lazy" style="max-width:100%;height:auto;border-radius:12px" />
   </section>
 
   <script>
