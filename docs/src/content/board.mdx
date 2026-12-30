@@ -38,9 +38,24 @@ date, a checklist, comments, a link (a PR, say), sub-tasks and, when it has one,
 - **Markdown** is sanitized GitHub-flavoured markdown with highlighted code, mermaid diagrams and inline SVG, in
   descriptions, comments and plans alike.
 - **Sub-tasks**: create one with a parent; it shows under the parent's card.
+- **Blocked by**: the tasks this one waits for. See [Blocked tasks](#blocked-tasks).
 - **Human-only**: mark a task human-only and agents can't see it in `list_tasks` or take it. See
   [Permissions & safety](/permissions/).
 - **Comments** thread with replies. Select text in a plan or story to comment on that passage.
+
+## Blocked tasks
+
+A task can wait for other tasks. It is blocked until each of them is in a done or closed column; review doesn't count.
+A sub-task also waits for what its parent waits for.
+
+- A blocked card shows a lock and the tasks it waits for. If the task is already in progress, it shows a warning instead.
+- The drawer has **Blocked by** (what this task waits for) and **Blocks** (what waits for it). Add and remove links in
+  either one.
+- Agents can't start a blocked task, and `next_task` skips it. You can still move it yourself.
+- A link that makes a loop is refused, also through a parent or a sub-task.
+- Deleting a task removes its links.
+
+Agents set links with [`blocked_by`](/mcp-tools/#blocked-tasks). When a task's list is edited, **Activity** shows the old and the new one.
 
 ## Search
 

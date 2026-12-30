@@ -158,6 +158,28 @@ func TestPickNextHeldWork(t *testing.T) {
 	}
 }
 
+// A blocked task is not offered, nor is a sub-task of a blocked parent; when nothing is left, the reply says why.
+func TestPickNextBlocked(t *testing.T) {
+	tasks := []store.Task{
+		{ID: "KB-1", Column: "review", Priority: "high"},
+		{ID: "KB-2", Column: "todo", Priority: "urgent", BlockedBy: []string{"KB-1"}},
+		{ID: "KB-3", Column: "doing", Assignee: "bob", BlockedBy: []string{"KB-1", "KB-2"}},
+		{ID: "KB-4", Column: "todo", Priority: "urgent", Parent: "KB-3", PlanID: "KBP-9", PlanStatus: "awaiting"},
+		{ID: "KB-5", Column: "todo", Priority: "low"},
+	}
+	if best, _, alts := pickNext(cols, tasks, "claude"); best == nil || best.ID != "KB-5" || len(alts) != 0 {
+		t.Fatalf("pickNext = %+v %+v", best, alts)
+	}
+	best, reason, _ := pickNext(cols, tasks[:4], "claude")
+	if best != nil || !strings.Contains(reason, "2 task(s) are blocked: KB-2 by KB-1, KB-4 by KB-1 and KB-2; ") || !strings.Contains(reason, "KB-4 (KBP-9)") {
+		t.Fatalf("only blocked work: %+v %q", best, reason)
+	}
+	tasks[0].Column = "done"
+	if best, _, _ := pickNext(cols, tasks, "claude"); best == nil || best.ID != "KB-2" {
+		t.Fatalf("not ready once its blocker is done: %+v", best)
+	}
+}
+
 func TestAgentSchema(t *testing.T) {
 	for name, sc := range map[string]any{"input": agentSchema[store.TaskInput](), "patch": agentSchema[store.TaskPatch](), "many": agentSchema[CreateMany]()} {
 		b, _ := json.Marshal(sc)

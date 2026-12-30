@@ -60,7 +60,7 @@ State{Version, Project, Rows map[table][]map[column]any}
 ```
 
 - A row-level JSON dump that keeps the original ids, ordered by key, so exports are byte-stable.
-- `StateVersion` is 2 since stories (`stories` rows, `tasks.story`). An older server refuses a newer document on import and opens an S3/folder board holding one read-only (`replica.go`); a version 1 document imports, its tasks outside any story.
+- `StateVersion` is 3: 2 came with stories (`stories` rows, `tasks.story`), 3 with links between tasks (`tasks.blocked_by`). v0.5.0 was released with 2, so it and older servers open an upgraded S3/folder board read-only. An older server refuses a newer document on import. On an S3/folder board holding one it goes read-only and skips that document (`Pull` in `replica.go`): the project stays as it was in memory, and is missing after a restart; a version 1 document imports, its tasks outside any story, and a version 1 or 2 document's tasks have no links.
 - One document per project, plus one members document.
 - `ImportState` runs in one transaction: every delete first, then the inserts. It skips unknown columns with a one-time warning, so a newer export still loads.
 - An import merges members (other members stay), and moves comment and event ids past the target's when they clash (`reply_to` follows). `state migrate` refuses a project the target already has; `state import` replaces it.
@@ -290,6 +290,15 @@ erDiagram
 - **Sub-tasks** without a plan are under their parent's (`planOver` in MCP, the drawer). That is worked out on read, and decides what `next_task` holds back: work under a plan that is not approved (`heldByPlan`, `PlanBlocksBuild`).
 - **Steps:** a sub-task an agent creates under a planned task records that plan in `tasks.step_of`. It stays that plan's step when an agent moves it or takes its parent off the plan, and is held while either that plan or its parent's is not approved. It follows its parent to another plan only if that one is not approved yet (`putOnPlan`), and is freed when a person moves it or the plan goes (`freeSteps`). Deleting a plan deletes its steps nobody has begun (`PlanSteps`, the one rule for the store and the board's dialog); an agent needs the *delete* permission. `markSteps` fills the column for plans from before it, from Activity.
 - **Older data:** a plan used to be columns of its task. `adoptPlans` moves those into `plans`: when the database is opened, when a document or board export is loaded, and at the start of each write, in case an older server shares the database. The columns stay, unused except `plan_version`, which keeps the numbering on a task whose plan was removed.
+
+## Blocked tasks (`blockers.go`)
+
+`tasks.blocked_by` is a JSON list of the task ids a task waits for (`Task.BlockedBy`).
+
+- **Blocked is worked out on read**, never stored: `OpenBlockers` gives each task its own and its parent's blockers that are not in a finished column (`Finished`: done or closed). An id that no longer exists counts as finished. A parent's open sub-tasks are a separate rule (`openSubs` in MCP).
+- **Loops are refused** (`setBlockers`, `checkImportBlockers`). A task waits for its own blockers, its parent's blockers and its sub-tasks. The check ignores columns, since a finished task can be reopened. It runs when links are added or the parent changes, and looks only for loops through that task or its sub-tasks, so a loop an older server left elsewhere blocks no other edit. Removing links is always allowed.
+- **Deleting tasks** takes them off the other lists (`dropGoneBlockers`, called by `deleteTasks`). An older server on a shared database doesn't, which is why a missing id counts as finished.
+- **Only agents are held back:** MCP refuses to start a blocked task, and `next_task` skips it. A task already in progress continues with a note. The store and `/api` don't check, so a person can start one.
 
 ## Stories (`stories.go`)
 

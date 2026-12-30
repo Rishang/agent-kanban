@@ -38,7 +38,7 @@ A task has at most one plan; a plan can cover several tasks. They share its text
 review it once, and a revision sends it back to **awaiting** for all of them.
 
 - Put tasks on a plan from its **Tasks** menu in the Plans view, or pick **Use an existing plan** in a task's drawer.
-- Agents use `set_plan id=12 path=… tasks=[13,14]`, or `set_plan id=KBP-7 tasks=[15]` later. Linking the same plan file to
+- Agents use `set_plan id=12 path=… tasks=["13","14"]`, or `set_plan id=KBP-7 tasks=["15"]` later. Linking the same plan file to
   a second task shares the plan too.
 - A sub-task without its own plan is under its parent's.
 - Taking a task off a plan leaves the plan on the others. Deleting the last task deletes the plan.

@@ -48,8 +48,8 @@ while `/api` acts as you.
 
 | Op | Body |
 |---|---|
-| `create_task` | task fields: `title`, `description`, `column`, `priority`, `labels`, `assignee`, `due`, `parent`, `story`, `checklist`, … |
-| `update_task` | `id` plus the fields to change |
+| `create_task` | task fields: `title`, `description`, `column`, `priority`, `labels`, `assignee`, `due`, `parent`, `story`, `blocked_by` (ids of the tasks it waits for), `checklist`, … |
+| `update_task` | `id` plus the fields to change; `blocked_by` replaces the whole list, `[]` clears it |
 | `move_task` | `id`, `column`, optional `before` |
 | `delete_task` | `id` |
 | `set_human` | `id`, `human` |
@@ -62,6 +62,9 @@ while `/api` acts as you.
 | `rename_label` | `from`, `to` |
 | `delete_all_tasks` | `{}` |
 | `import` | a board export |
+
+In the board's JSON a task's links are `blockedBy`, left out when there are none. An unknown id, or a link that makes a
+loop, is a 400. `/api` acts as you, so it can start a [blocked task](/board/#blocked-tasks).
 
 ## Example
 

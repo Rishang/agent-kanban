@@ -21,7 +21,9 @@ import (
 
 // StateVersion is bumped when the document shape changes; ImportState refuses newer versions.
 // 2: stories and plans as items of their own (their tables, tasks.story, tasks.plan_id and tasks.step_of); an older agent-kanban refuses these documents.
-const StateVersion = 2
+// 3: links between tasks (tasks.blocked_by). v0.5.0 was released with 2, so it and older servers open an S3 or folder board
+// written by this one read-only, and can't load its version 3 documents: they keep such a project as it was, or don't show it after a restart.
+const StateVersion = 3
 
 // State is one canonical document: a project's rows (Project set) or the members table (Project "").
 type State struct {

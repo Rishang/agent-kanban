@@ -13,7 +13,7 @@ func TestRenderYAMLRoundTrip(t *testing.T) {
 	desc := "Intro: with colons, # not a comment\n\n---\n\n```go\nfunc x() {}\n```\n\ttabbed line   \nlast line  "
 	f := TicketFile{
 		ID: "KB-1", Title: "Fix: the \"thing\" #1", Status: "open", Column: "QA", Priority: "high",
-		Labels: []string{"a", "b"}, Created: "2026-11-28T10:00:00Z", Description: fileText(desc),
+		Labels: []string{"a", "b"}, BlockedBy: []string{"KB-9", "KB-3"}, Created: "2026-11-28T10:00:00Z", Description: fileText(desc),
 		Subtasks:  []TicketSubtask{{"KB-2", "child", RoleDone}},
 		Plan:      &TicketPlan{"KBP-7", "approved", 3, 3},
 		Checklist: []TicketCheck{{"one: two", true}},
@@ -30,8 +30,8 @@ func TestRenderYAMLRoundTrip(t *testing.T) {
 	if !strings.HasPrefix(out, ticketHeader+"\n") {
 		t.Fatalf("no header:\n%s", out)
 	}
-	if !strings.Contains(out, "description: |") || !strings.Contains(out, "    text: |") || !strings.Contains(out, "labels: [a, b]") {
-		t.Fatalf("multi-line text should be literal blocks, labels on one line:\n%s", out)
+	if !strings.Contains(out, "description: |") || !strings.Contains(out, "    text: |") || !strings.Contains(out, "labels: [a, b]") || !strings.Contains(out, "blocked_by: [KB-9, KB-3]") {
+		t.Fatalf("multi-line text should be literal blocks, labels and blockers on one line:\n%s", out)
 	}
 	got, err := ParseTicket(b)
 	if err != nil {

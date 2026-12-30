@@ -385,7 +385,12 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .d-sec .subs { margin: 0 0 6px; padding: 0; border: 0; }
 .d-sec .sub { font-size: 14px; padding: 6px 8px; margin: 0 -8px; }
 .d-sec .sub .avatar { width: 20px; height: 20px; }
-.subcount { display: inline-flex; align-items: center; gap: 3px; }
+.subcount, .wait { display: inline-flex; align-items: center; gap: 3px; }
+.wait.warn { color: var(--text); font-weight: 500; }
+.wait.warn .ico { color: var(--p-high); }
+/* Task links in the task panel: the row opens the task, the button takes the link away */
+.dep { display: flex; align-items: center; gap: 4px; }
+.d-sec .dep .sub { flex: 1; margin-right: 0; color: inherit; text-decoration: none; }
 .plan-badge { border-radius: 999px; padding: 0 6px; border: 1px solid var(--plc, var(--border)); color: var(--plc, var(--muted)); }
 .plan-st { font-size: 12px; text-transform: none; letter-spacing: 0; padding: 2px 6px; border-radius: 6px; }
 .pv { font-size: 17px; max-width: none; } /* fill the plan column; .md alone caps at 78ch */
@@ -909,12 +914,13 @@ mark.pc.flash { animation: pcflash 1.4s; }
         <div class="title">{{ t.title }}</div>
         <div v-if="subsOf(t.id).length" class="subs">
           <div v-for="k in subsOf(t.id)" :key="k.id" class="sub" :class="{ fin: finished(k) }" :data-open="k.id" :title="k.id + ' · ' + colName(k.column)">
-            <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span><avatar v-if="k.assignee" :who="k.assignee" /></div></div>
+            <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span><wait-tag :t="k" short /><avatar v-if="k.assignee" :who="k.assignee" /></div></div>
         <div class="meta">
           <span class="prio"><i :style="{ background: PRIO_COLOR[t.priority] }"></i>{{ t.priority }}</span>
           <span v-for="l in t.labels" :key="l" class="tag" :style="{ '--lc': labelColor(l) }">{{ l }}</span>
           <span v-if="t.due" :style="overdue(t) ? 'color:var(--p-urgent)' : ''">📅 {{ t.due.slice(5) }}</span>
           <span v-if="subsOf(t.id).length" class="subcount" title="Sub-tasks done"><icon name="subtasks" :size="12" />{{ subsOf(t.id).filter(finished).length }}/{{ subsOf(t.id).length }}</span>
+          <wait-tag :t="t" />
           <span v-if="t.checklist.length">☑ {{ done(t) }}/{{ t.checklist.length }}</span>
           <span v-if="t.comments.length">💬 {{ t.comments.length }}</span>
           <span v-if="t.planStatus" class="plan-badge" :style="{ '--plc': PLAN_COLOR[t.planStatus] }" :title="'Plan ' + t.planId + ' v' + t.planVersion + (onPlan(t.planId).length > 1 ? ', shared by ' + onPlan(t.planId).length + ' tasks' : '')">plan · {{ t.planStatus }}</span>
@@ -1034,6 +1040,16 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span>
           <span class="cn">{{ colName(k.column) }}</span><avatar v-if="k.assignee" :who="k.assignee" /></div></div>
         <input class="add-line" v-model="subText" placeholder="+ Add sub-task" @keydown.enter="addSub" @keydown.esc.stop="subText = ''; $event.target.blur()"></div>
+
+      <div v-for="s in deps" :key="s.key" class="d-sec"><h4>{{ s.name }}</h4>
+        <div v-if="s.rows.length" class="subs"><div v-for="{ k, via } in s.rows" :key="k.id" class="dep">
+          <a href="#" class="sub" :class="{ fin: finished(k) }" @click.prevent="openTask(k.id)">
+            <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span>
+            <span class="cn">{{ colName(k.column) }}{{ via ? ' · from ' + via : '' }}</span></a>
+          <button v-if="!via" class="icon-btn" title="Remove link" :aria-label="s.name + ' ' + k.id + ': remove link'" @click="setDep(s, k, false)">✕</button></div></div>
+        <input class="add-line" v-model="depText[s.key]" :list="'dep-' + s.key" placeholder="+ Add task by id or title" :aria-label="s.name + ': add a task by id or title'"
+          @input="pickDep(s)" @keydown.enter="addDep(s)" @keydown.esc.stop="depText[s.key] = ''; $event.target.blur()">
+        <datalist :id="'dep-' + s.key"><option v-for="x in s.opts" :key="x.id" :value="depLabel(x)"></option></datalist></div>
 
       <div class="d-sec"><h4>Comments · {{ t.comments.length }}</h4>
         <kb-thread :item="t" /></div>
@@ -1246,6 +1262,22 @@ function takeOffPlan(t) {
 }
 const isTop = t => !t.parent || !byId(t.parent);
 const finished = t => t.column === doneCol()?.id || S.B.columns.some(c => c.role === 'closed' && c.id === t.column);
+// The column of work under way, guessed from its name like the server's ColByRole, else the second open one.
+const doingCol = () => {
+  const open = S.B.columns.filter(c => !finished({ column: c.id })), name = c => c.id + ' ' + c.name;
+  return open.find(c => /progress|doing|wip|active/i.test(name(c)) && !/review|qa|test/i.test(name(c))) ?? open[1];
+};
+// Links between tasks, both ways: open = the unfinished tasks each one waits for, its parent's included (the store's
+// OpenBlockers), blocks = the tasks that name it as a blocker. A blocker that is gone counts as finished.
+const links = Vue.computed(() => {
+  const ids = new Map(S.B.tasks.map(t => [t.id, t])), open = {}, blocks = {};
+  for (const t of S.B.tasks) {
+    const own = t.blockedBy || [], up = ids.get(t.parent)?.blockedBy || [];
+    for (const id of own) (blocks[id] ||= []).push(t);
+    if (own.length || up.length) open[t.id] = [...new Set([...own, ...up])].map(id => ids.get(id)).filter(b => b && !finished(b));
+  }
+  return { open, blocks, doing: doingCol()?.id };
+});
 const randColor = () => '#' + (Math.random() * 0xffffff | 0).toString(16).padStart(6, '0');
 // Generic glyphs (not brand logos) for members; Member.icon overrides the name-based default.
 const GLYPH = {
@@ -1294,9 +1326,9 @@ async function post(url, body) {
   if (!r.ok) { toast(j.error || r.statusText); throw new Error(j.error || r.statusText); }
   return j;
 }
-async function api(op, body) {
+async function api(op, body, proj = S.proj) {
   if (fresh && (body?.id === fresh.id || body?.parent === fresh.id)) fresh = null; // the new task is in use
-  const j = await post('/api/p/' + encodeURIComponent(S.proj) + '/' + op, body);
+  const j = await post('/api/p/' + encodeURIComponent(proj) + '/' + op, body);
   S.saved = 'Saved · ' + new Date().toLocaleTimeString();
   return j;
 }
@@ -1307,7 +1339,7 @@ async function dropUntouched() {
   if (!f || f.id !== S.openId || unsentComments[S.proj + '/' + f.id]?.trim()) return;
   fresh = null;
   const b = await fetch(pid + '/board').then(r => r.json()).catch(() => null), t = b?.tasks?.find(x => x.id === f.id);
-  if (!t || t.updated !== f.updated || t.comments.length || b.tasks.some(x => x.parent === t.id)) return; // someone else used it
+  if (!t || t.updated !== f.updated || t.comments.length || b.tasks.some(x => x.parent === t.id || x.blockedBy?.includes(t.id))) return; // someone else used it
   await post(pid + '/delete_task', { id: f.id }).then(load, () => {});
 }
 // Save a written text (title, description). While the server is unreachable the newest version waits here and is
@@ -1405,6 +1437,8 @@ const ICONS = {
   chevron: '<path d="m6 9 6 6 6-6"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/>',
   comment: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  warn: '<path d="M12 3 2 20h20zM12 10v4M12 17v.01"/>',
   subtasks: '<path d="M4 4v12a2 2 0 0 0 2 2h4M4 10h6"/><rect x="12" y="7" width="8" height="6" rx="1.5"/><rect x="12" y="15" width="8" height="6" rx="1.5"/>',
 };
 const Icon = {
@@ -1418,6 +1452,17 @@ const Avatar = {
   computed: { m() { return member(this.who); }, glyph() { return GLYPH[iconOf(this.who, this.m)]; } },
   template: `<span class="avatar" :style="{ background: m?.color || '#7f848e' }" :title="who"><svg viewBox="0 0 24 24" fill="none" stroke="#fff"
     stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" v-html="glyph"></svg></span>`,
+};
+// What an unfinished task still waits for: a lock, or a warning when it is in progress already. short: the icon alone.
+const WaitTag = {
+  props: { t: Object, short: Boolean },
+  template: `<span v-if="on.length" class="wait" :class="{ warn }" :title="title" :role="short ? 'img' : null" :aria-label="short ? title : null"><icon
+    :name="warn ? 'warn' : 'lock'" :size="12" /><template v-if="!short">{{ warn ? '' : 'waits for ' }}{{ on[0].id }}{{ on.length > 1 ? ' +' + (on.length - 1) : '' }}{{ warn ? ' not finished' : '' }}</template></span>`,
+  computed: {
+    on() { return !finished(this.t) && links.value.open[this.t.id] || []; },
+    warn() { return this.t.column === links.value.doing; },
+    title() { return (this.warn ? 'In progress, but not finished yet: ' : 'Waits for ') + this.on.map(b => `${b.id} (${colName(b.column)})`).join(', '); },
+  },
 };
 // One comment bubble; the default slot goes above the text (a quote), #tags after the time.
 const CommentBubble = {
@@ -1434,7 +1479,7 @@ const vMd = { mounted: setMd, updated: setMd };
 const shared = { install(app) {
   Object.assign(app.config.globalProperties, { S, member, deleteComment, labelColor, PRIO_COLOR, PLAN_COLOR, storyById, onPlan, ago, projColor, without, isLive, assignable, subsOf, finished, colName, colColor });
   app.config.compilerOptions.isCustomElement = tag => tag === 'selectedcontent'; // native element of the customizable select
-  app.component('avatar', Avatar).component('icon', Icon).component('comment', CommentBubble).component('kb-passages', Passages).component('kb-thread', Thread).directive('md', vMd);
+  app.component('avatar', Avatar).component('icon', Icon).component('wait-tag', WaitTag).component('comment', CommentBubble).component('kb-passages', Passages).component('kb-thread', Thread).directive('md', vMd);
 } };
 
 // ---------- Header: project name (click to rename), live status, board filters ----------
@@ -1921,7 +1966,7 @@ const Drawer = {
     const title = draft(), desc = draft(), plan = draft(), link = draft();
     const editingDesc = Vue.ref(false), editingPlan = Vue.ref(false), planEl = Vue.ref(null), ckText = Vue.ref(''), labelText = Vue.ref(''), copied = Vue.ref(false);
     const titleEl = Vue.ref(null), descEl = Vue.ref(null);
-    Vue.watch(() => S.openId, () => { editingDesc.value = editingPlan.value = false; title.end(); desc.end(); plan.end(); link.end(); ckText.value = labelText.value = subText.value = ''; });
+    Vue.watch(() => S.openId, () => { editingDesc.value = editingPlan.value = false; title.end(); desc.end(); plan.end(); link.end(); ckText.value = labelText.value = subText.value = depText.by = depText.blocks = ''; });
     const done = Vue.computed(() => doneCount(t.value));
     const subs = Vue.computed(() => t.value ? subsOf(t.value.id) : []);
     const parentTask = Vue.computed(() => t.value?.parent ? byId(t.value.parent) : null);
@@ -1932,6 +1977,42 @@ const Drawer = {
       subText.value = '';
       await api('create_task', { title: v, parent: t.value.id }).catch(() => { subText.value = v; });
       await load(); e?.target?.focus(); // stay in the box for the next one
+    }
+    // The two link lists. "Blocks" is the other tasks' blocked_by, so it is saved on them.
+    const depText = Vue.reactive({ by: '', blocks: '' });
+    const depLabel = x => x.id + ' ' + x.title;
+    const deps = Vue.computed(() => {
+      const x = t.value; if (!x) return [];
+      const own = x.blockedBy || [], up = (parentTask.value?.blockedBy || []).filter(id => !own.includes(id));
+      const by = [...own.map(id => ({ k: byId(id) })), ...up.map(id => ({ k: byId(id), via: x.parent }))].filter(r => r.k);
+      const rank = o => finished(o) * 2 + (o.story !== x.story); // open tasks first, this story's before others
+      const all = S.B.tasks.filter(o => o.id !== x.id), ranked = [0, 1, 2, 3].flatMap(n => all.filter(o => rank(o) === n));
+      return [{ key: 'by', name: 'Blocked by', rows: by }, { key: 'blocks', name: 'Blocks', rows: (links.value.blocks[x.id] || []).map(k => ({ k })) }]
+        .map(s => ({ ...s, opts: ranked.filter(o => !s.rows.some(r => r.k.id === o.id && !r.via)) }));
+    });
+    // blocked_by is saved as a whole list: one change at a time, each made to the list as the server has it now, or
+    // two quick ones (or an agent's in between) would undo each other.
+    let depQ = Promise.resolve();
+    function setDep(s, k, on) {
+      const proj = S.proj, open = t.value.id, [x, id] = s.key === 'by' ? [t.value, k.id] : [k, open], text = depText[s.key];
+      if (on) depText[s.key] = '';
+      if (fresh?.id === open) fresh = null; // in use, though not saved yet
+      return depQ = depQ.then(async () => {
+        const b = await fetch('/api/p/' + encodeURIComponent(proj) + '/board').then(r => r.json()).catch(() => null);
+        const had = (b?.tasks?.find(o => o.id === x.id) || x).blockedBy || [];
+        if (had.includes(id) !== on) await api('update_task', { id: x.id, blocked_by: on ? [...had, id] : had.filter(o => o !== id) }, proj)
+          .catch(() => { if (on && S.openId === open && !depText[s.key]) depText[s.key] = text; });
+        await load();
+      }).catch(() => {}); // the next one still runs
+    }
+    function pickDep(s) { const k = s.opts.find(x => depLabel(x) === depText[s.key]); if (k) setDep(s, k, true); } // chosen from the list
+    function addDep(s) {
+      const v = depText[s.key].trim().toLowerCase(); if (!v) return;
+      const id = s.opts.find(x => x.id.toLowerCase() === v || x.id.split('-').pop() === v);
+      if (!id && /^([a-z0-9]+-)?\d+$/.test(v)) return toast(`Can't add “${v}”: no such task, already in the list, or this task itself`); // never a longer id that has it
+      const hits = id ? [id] : s.opts.filter(x => depLabel(x).toLowerCase().includes(v));
+      if (hits.length === 1) return setDep(s, hits[0], true);
+      toast(hits.length ? `${hits.length} tasks match “${v}”: pick one from the list or type its id` : `No other task matches “${v}”`);
     }
     const freeLabels = Vue.computed(() => S.B.labels.map(l => l.name).filter(l => !t.value?.labels.includes(l)));
     Vue.onUpdated(() => titleEl.value && grow(titleEl.value));
@@ -2042,7 +2123,7 @@ const Drawer = {
     return { t, title, desc, plan, link, saveLink, editingDesc, ckText, labelText, copied, titleEl, descEl, done, freeLabels,
       closeTask, patch, onTitle, endTitle, cancelTitle, editDesc, onDesc, finishDesc, onDescClick, onKey,
       toggleCheck, removeCheck, addCheck, addLabel, move, setHuman, copyLink, toggleWide, wide, deleteTask,
-      subs, parentTask, parentOpts, subText, addSub, editingPlan, planEl, setPlan, takeOffPlan, sharers, planLeads, addToPlan, openTask, editPlan, finishPlan, grow, openPlan };
+      subs, parentTask, parentOpts, subText, addSub, deps, depText, depLabel, setDep, pickDep, addDep, editingPlan, planEl, setPlan, takeOffPlan, sharers, planLeads, addToPlan, openTask, editPlan, finishPlan, grow, openPlan };
   },
 };
 

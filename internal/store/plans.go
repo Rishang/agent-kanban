@@ -341,6 +341,7 @@ func (s *Store) removePlan(tx *sql.Tx, via string, t *Task, whole bool) (Event, 
 		}
 		if len(gone) > 0 {
 			t.RemovedSteps = gone
+			t.BlockedBy = slices.DeleteFunc(t.BlockedBy, func(id string) bool { return slices.Contains(gone, id) })
 			e.Detail = strings.TrimPrefix(e.Detail+"; deleted its unstarted sub-tasks "+strings.Join(gone, ", "), "; ")
 		}
 		if err := movePassages(tx, s.pid, t.PlanID, t.ID); err != nil {

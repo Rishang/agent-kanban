@@ -61,6 +61,7 @@ priority: medium
 assignee: claude
 labels: [feature]
 parent: ""
+blocked_by: [KB-18]
 story: KBS-20
 due: ""
 human: false
@@ -75,6 +76,7 @@ checklist:
 A file also carries sub-tasks, the link, the plan's id, status, version and approved version, and comments (with their id,
 the comment they reply to, and for a passage comment the quoted text, section, plan version and whether it is
 resolved). `status` is `open`, `done` or `closed`, from the column's role.
+`blocked_by` lists the tasks this one [waits for](/board/#blocked-tasks); it is left out when there are none.
 
 - Files are rewritten after every change. Done, closed or deleted tasks lose their file.
 - It is one-way: edits in a task file are overwritten on the task's next change.
