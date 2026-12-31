@@ -225,6 +225,8 @@ A task can wait for other tasks. Set **Blocked by** in its drawer, or let your a
   A sub-task also waits for what its parent waits for.
 - **On the board:** a blocked card shows a lock and the tasks it waits for. The drawer has **Blocked by** and
   **Blocks**, and you can add and remove links in both. You can still move a blocked card yourself.
+- **Graph:** the **Graph** rail draws the linked tasks, one lane per story, with arrows from each task to the ones that
+  wait for it. Open a card to highlight everything it waits for and everything that waits for it.
 - **Agents:** `next_task` skips blocked tasks. Agents can't start one, create one in progress, or finish one that was
   never started. Work that was started before continues, with a note, also when a review asks for changes. Agents can change links; **Activity** shows the old and the new list.
 - **Loops are refused**, also through a parent or a sub-task: `KB-12 can't wait for KB-14: that is a loop (KB-12 → KB-14 → KB-12)`.

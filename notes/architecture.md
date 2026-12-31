@@ -299,6 +299,7 @@ erDiagram
 - **Loops are refused** (`setBlockers`, `checkImportBlockers`). A task waits for its own blockers, its parent's blockers and its sub-tasks. The check ignores columns, since a finished task can be reopened. It runs when links are added or the parent changes, and looks only for loops through that task or its sub-tasks, so a loop an older server left elsewhere blocks no other edit. Removing links is always allowed.
 - **Deleting tasks** takes them off the other lists (`dropGoneBlockers`, called by `deleteTasks`). An older server on a shared database doesn't, which is why a missing id counts as finished.
 - **Only agents are held back:** MCP refuses to start a blocked task, or to finish one that was never started (`started`), and `next_task` skips it. A task started before its blocker was reopened continues with a note. The store and `/api` don't check, so a person can start one.
+- **The Graph view** draws what the board already sent: no endpoint, nothing stored. `web/graph.js` is the layout, adapted from Kanvas (MIT, notice in the file), without DOM code so `node --test web/graph.test.mjs` can check it. The `Graph` component in `index.html` runs it again only when what it draws changes (links, stories, finished or folded tasks), not on every edit.
 
 ## Stories (`stories.go`)
 

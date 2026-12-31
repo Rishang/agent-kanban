@@ -57,6 +57,23 @@ A sub-task also waits for what its parent waits for.
 
 Agents set links with [`blocked_by`](/mcp-tools/#blocked-tasks). When a task's list is edited, **Activity** shows the old and the new one.
 
+### The graph
+
+The **Graph** rail draws the linked tasks. Work runs from left to right: an arrow goes from a task to one that waits for it.
+
+- Each story has a lane; tasks without a story share the last one. A lane's name opens the story.
+- A card shows its column, what it waits for, and its checklist: click the count to read the items. A task that isn't
+  started and has nothing left to wait for says **ready**.
+- Open a card to highlight everything it waits for and everything that waits for it, also through other tasks. The
+  highlight stays when you close the task; click beside the cards to clear it.
+- A link that other links already imply is hidden: if C waits for A and B, and B waits for A, there is no arrow from A to
+  C. It shows as a dashed arrow when you open A or C.
+- Three or more finished tasks in a lane fold into one box. Click it to show them.
+- Tasks without links are hidden, and the count at the top says how many. A sub-task has a card only if it has links of
+  its own.
+
+The graph is for reading: change links in the task drawer. Its address is `/#my-app/graph`.
+
 ## Search
 
 `/` or `⌘K` / `Ctrl+K` searches tasks and [stories](/stories/) in every project at once, ranked, with highlights. Filters
@@ -94,8 +111,8 @@ deleted: search still finds them, and agents see them with `list_tasks include_a
 
 ## Rails
 
-The left rail opens the **Plans** list (every plan with its status), the **Stories** list with progress, and the
-projects panel.
+The left rail opens the **Plans** list (every plan with its status), the **Stories** list with progress, the
+[**Graph**](#the-graph) of linked tasks, and the projects panel.
 
 ## Settings
 

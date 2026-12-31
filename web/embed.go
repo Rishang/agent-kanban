@@ -3,5 +3,5 @@ package web
 
 import "embed"
 
-//go:embed index.html logo.svg
+//go:embed index.html graph.js logo.svg
 var FS embed.FS
