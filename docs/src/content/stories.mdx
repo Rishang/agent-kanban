@@ -99,8 +99,8 @@ linked document once its task joins a story. If your other tracker uses the same
 your line for its own and removes it. The [Supabase mirror](/supabase-mirror/) adds a `story` column.
 
 <Callout type="warn" title="Upgrading">
-Board documents (`state export`, S3 / folder storage) move to version 2: older versions open such a board read-only
-and refuse to import it. Upgrade every machine together.
+Board documents (`state export`, S3 / folder storage) move to a newer version, which older versions can't
+load, show or import. Upgrade every machine together.
 
 On a shared Turso board an older server keeps working but doesn't know about stories: a sub-task it creates under a
 task in a story starts outside that story, until an upgraded server next updates the parent.

@@ -158,6 +158,28 @@ func TestPickNextHeldWork(t *testing.T) {
 	}
 }
 
+// A blocked task is not offered, nor is a sub-task of a blocked parent; when nothing is left, the reply says why.
+func TestPickNextBlocked(t *testing.T) {
+	tasks := []store.Task{
+		{ID: "KB-1", Column: "review", Priority: "high"},
+		{ID: "KB-2", Column: "todo", Priority: "urgent", BlockedBy: []string{"KB-1"}},
+		{ID: "KB-3", Column: "doing", Assignee: "bob", BlockedBy: []string{"KB-1", "KB-2"}},
+		{ID: "KB-4", Column: "todo", Priority: "urgent", Parent: "KB-3", PlanID: "KBP-9", PlanStatus: "awaiting"},
+		{ID: "KB-5", Column: "todo", Priority: "low"},
+	}
+	if best, _, alts := pickNext(cols, tasks, "claude"); best == nil || best.ID != "KB-5" || len(alts) != 0 {
+		t.Fatalf("pickNext = %+v %+v", best, alts)
+	}
+	best, reason, _ := pickNext(cols, tasks[:4], "claude")
+	if best != nil || !strings.Contains(reason, "2 task(s) are blocked: KB-2 by KB-1, KB-4 by KB-1 and KB-2; ") || !strings.Contains(reason, "KB-4 (KBP-9)") {
+		t.Fatalf("only blocked work: %+v %q", best, reason)
+	}
+	tasks[0].Column = "done"
+	if best, _, _ := pickNext(cols, tasks, "claude"); best == nil || best.ID != "KB-2" {
+		t.Fatalf("not ready once its blocker is done: %+v", best)
+	}
+}
+
 func TestAgentSchema(t *testing.T) {
 	for name, sc := range map[string]any{"input": agentSchema[store.TaskInput](), "patch": agentSchema[store.TaskPatch](), "many": agentSchema[CreateMany]()} {
 		b, _ := json.Marshal(sc)
@@ -230,5 +252,34 @@ func TestPlanCommentsText(t *testing.T) {
 	// get_story lists the rest in full: the plain comment, not the passage threads (open or resolved)
 	if got := store.PlainComments(task.Comments); len(got) != 1 || got[0].ID != 1 {
 		t.Fatalf("PlainComments = %+v", got)
+	}
+}
+
+func TestStarted(t *testing.T) {
+	cs := []store.Column{{ID: "backlog", Name: "Backlog"}, {ID: "todo", Name: "To do"}, {ID: "doing", Name: "In progress"}, {ID: "review", Name: "Review"},
+		{ID: "stage", Name: "Staging"}, {ID: "done", Name: "Done", Role: store.RoleDone}, {ID: "no", Name: "Not planned", Role: store.RoleClosed}}
+	for id, want := range map[string]bool{"": false, "backlog": false, "todo": false, "doing": true, "review": true, "stage": true, "done": true, "no": false} {
+		if got := started(cs, id); got != want {
+			t.Errorf("started(%q) = %v", id, got)
+		}
+	}
+	for board, want := range map[string]string{
+		"todo doing blocked review done": "doing review done", // blocked tasks may be parked between in progress and review
+		"todo doing stage done":          "doing done",        // no review column
+		"review todo doing done":         "doing done",        // review before in progress
+	} {
+		var cs []store.Column
+		for _, id := range strings.Fields(board) {
+			cs = append(cs, store.Column{ID: id, Name: id})
+		}
+		var got []string
+		for _, c := range cs {
+			if started(cs, c.ID) {
+				got = append(got, c.ID)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("board %q: started in %v, want %q", board, got, want)
+		}
 	}
 }

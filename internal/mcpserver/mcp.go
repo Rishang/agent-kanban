@@ -57,7 +57,7 @@ type CheckInput struct {
 
 type StartInput struct {
 	ID   string `json:"id" jsonschema:"task id"`
-	Note string `json:"note,omitempty" jsonschema:"optional markdown: your plan or first observations"`
+	Note string `json:"note,omitempty" jsonschema:"optional markdown: how you will approach it, or first observations"`
 }
 
 type ProgressInput struct {
@@ -259,7 +259,7 @@ func findItem(cl []store.Check, item string) (int, error) {
 
 // pickNext chooses what an agent should work on: its own in-progress task first, else the
 // most urgent unassigned (or self-assigned) task in the todo column. Human-only, done and closed work is skipped,
-// and so is work whose plan is not approved.
+// and so is work that waits for another task or whose plan is not approved.
 func pickNext(cols []store.Column, tasks []store.Task, agent string) (best *store.Task, reason string, alts []store.Task) {
 	if len(cols) == 0 {
 		return nil, "board has no columns", nil
@@ -268,10 +268,11 @@ func pickNext(cols []store.Column, tasks []store.Task, agent string) (best *stor
 	doing, hasDoing := store.ColByRole(cols, "in_progress")
 	fin := store.Finished(cols)
 	held := heldByPlan(tasks)
-	blocked := openSubs(cols, tasks) // a parent waits for its sub-tasks; work on those instead
+	subs := openSubs(cols, tasks) // a parent waits for its sub-tasks; work on those instead
+	blockers := store.OpenBlockers(cols, tasks)
 	for i := range tasks {
 		t := &tasks[i]
-		if len(blocked[t.ID]) > 0 {
+		if len(subs[t.ID]) > 0 {
 			continue
 		}
 		if !t.Human && t.Assignee == agent && !fin[t.Column] && t.Column != todo.ID && (!hasDoing || t.Column == doing.ID) {
@@ -282,18 +283,30 @@ func pickNext(cols []store.Column, tasks []store.Task, agent string) (best *stor
 		}
 	}
 	var cand []store.Task
-	var waiting []string
+	var blocked, waiting []string
 	for _, t := range tasks {
-		if !t.Human && t.Column == todo.ID && (t.Assignee == "" || t.Assignee == agent) && len(blocked[t.ID]) == 0 {
-			if p := held[t.ID]; p != "" {
+		if !t.Human && t.Column == todo.ID && (t.Assignee == "" || t.Assignee == agent) && len(subs[t.ID]) == 0 {
+			p, bs := held[t.ID], blockers[t.ID]
+			if p != "" {
 				waiting = append(waiting, t.ID+" ("+p+")")
-				continue
 			}
-			cand = append(cand, t)
+			if len(bs) > 0 {
+				blocked = append(blocked, t.ID+" by "+strings.Join(taskIDs(bs), " and "))
+			}
+			if p == "" && len(bs) == 0 {
+				cand = append(cand, t)
+			}
 		}
 	}
-	if len(cand) == 0 && len(waiting) > 0 {
-		return nil, "the open tasks in " + todo.Name + " are under a plan that is not approved (a human approves plans on the board): " + strings.Join(waiting, ", "), nil
+	if len(cand) == 0 && len(blocked)+len(waiting) > 0 {
+		var why []string
+		if len(blocked) > 0 {
+			why = append(why, fmt.Sprintf("%d task(s) are blocked: %s", len(blocked), strings.Join(blocked, ", ")))
+		}
+		if len(waiting) > 0 {
+			why = append(why, fmt.Sprintf("%d task(s) are under a plan that is not approved (a human approves plans on the board): %s", len(waiting), strings.Join(waiting, ", ")))
+		}
+		return nil, strings.Join(why, "; "), nil
 	}
 	if len(cand) == 0 {
 		return nil, "nothing to pick up: no unassigned, non-human tasks in " + todo.Name, nil
@@ -393,6 +406,113 @@ func openSubs(cols []store.Column, tasks []store.Task) map[string][]store.Task {
 	return out
 }
 
+func taskIDs(tasks []store.Task) []string {
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = t.ID
+	}
+	return ids
+}
+
+// withColumns lists tasks as "KB-12 [review], KB-3 [todo]". No titles: some may be human-only.
+func withColumns(tasks []store.Task) string {
+	ids := make([]string, len(tasks))
+	for i, t := range tasks {
+		ids[i] = fmt.Sprintf("%s [%s]", t.ID, t.Column)
+	}
+	return strings.Join(ids, ", ")
+}
+
+// inProgress reports whether tasks in column id are being worked on: it is where start_task moves them, or has the
+// same role.
+func inProgress(cols []store.Column, id string) bool {
+	doing, ok := store.ColByRole(cols, "in_progress")
+	i := slices.IndexFunc(cols, func(c store.Column) bool { return c.ID == id })
+	return ok && doing.ID == id || i >= 0 && store.ColRole(cols, i) == "in_progress"
+}
+
+// started reports whether a task in column id has been started: it is in progress, done, or in review or an open
+// column after it. A column between in progress and review doesn't count: it may be one for blocked tasks.
+func started(cols []store.Column, id string) bool {
+	at := func(id string) int { return slices.IndexFunc(cols, func(c store.Column) bool { return c.ID == id }) }
+	doing, ok := store.ColByRole(cols, "in_progress")
+	done, _ := store.DoneColumn(cols)
+	if inProgress(cols, id) || id == done.ID {
+		return true
+	}
+	if !ok || store.Finished(cols)[id] {
+		return false
+	}
+	for i := at(doing.ID) + 1; i <= at(id); i++ {
+		if store.ColRole(cols, i) == "review" {
+			return true
+		}
+	}
+	return false
+}
+
+// blockedNote tells an agent that goes on with a task which of its blockers are open (again); "" for none.
+func blockedNote(open []store.Task) string {
+	switch len(open) {
+	case 0:
+		return ""
+	case 1:
+		return "\nnote: " + withColumns(open) + ", which this waits for, is not finished"
+	}
+	return "\nnote: " + withColumns(open) + ", which this waits for, are not finished"
+}
+
+// blockedMarks maps each unfinished task to the " ⛔KB-12,KB-3" its line gets for the open tasks it waits for.
+func blockedMarks(cols []store.Column, tasks []store.Task) map[string]string {
+	fin, open, out := store.Finished(cols), store.OpenBlockers(cols, tasks), map[string]string{}
+	for _, t := range tasks {
+		if bs := open[t.ID]; len(bs) > 0 && !fin[t.Column] {
+			out[t.ID] = " ⛔" + strings.Join(taskIDs(bs), ",")
+		}
+	}
+	return out
+}
+
+// linkLines shows what t waits for, what its parent waits for, and the tasks t holds up; all is the board's tasks.
+func linkLines(cols []store.Column, all []store.Task, t store.Task) string {
+	var out strings.Builder
+	add := func(label string, on func(store.Task) bool) {
+		if ts := slices.DeleteFunc(slices.Clone(all), func(o store.Task) bool { return !on(o) }); len(ts) > 0 {
+			out.WriteString("\n" + label + ": " + withColumns(ts))
+		}
+	}
+	// Its own list in full, finished ones too: update_task replaces the whole list.
+	add("waits for", func(o store.Task) bool { return slices.Contains(t.BlockedBy, o.ID) })
+	if i := slices.IndexFunc(all, func(o store.Task) bool { return o.ID == t.Parent }); i >= 0 {
+		add("its parent waits for", func(o store.Task) bool { return slices.Contains(all[i].BlockedBy, o.ID) })
+	}
+	fin, open := store.Finished(cols), store.OpenBlockers(cols, all)
+	add("holds up", func(o store.Task) bool {
+		return !fin[o.Column] && slices.ContainsFunc(open[o.ID], func(b store.Task) bool { return b.ID == t.ID })
+	})
+	return out.String()
+}
+
+// titledBlockers replaces the titles in a blocked_by list, in any case, with the ids of the earlier items of the same
+// create_tasks call. made maps their titles to ids, "" when several have the same one; isTask tells an id from a title.
+func titledBlockers(refs []string, made map[string]string, isTask func(string) bool) ([]string, error) {
+	var out []string
+	for _, ref := range refs {
+		if ref = strings.TrimSpace(ref); ref != "" && !isTask(ref) {
+			id, ok := made[strings.ToLower(ref)]
+			if !ok {
+				return nil, fmt.Errorf("blocked_by: %q is neither a task's id nor the title of an earlier item that was created", ref)
+			}
+			if id == "" {
+				return nil, fmt.Errorf("blocked_by: more than one earlier item is titled %q; create this one afterwards, with the id", ref)
+			}
+			ref = id
+		}
+		out = append(out, ref)
+	}
+	return out, nil
+}
+
 // subProgress maps each parent id to "done/total" over its sub-tasks.
 func subProgress(cols []store.Column, tasks []store.Task) map[string]string {
 	fin := store.Finished(cols)
@@ -420,11 +540,12 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		Instructions: "Kanban board for project " + s.ProjectID() + ", shared live with the humans on this project. " +
 			"Use it proactively for any non-trivial coding work:\n" +
 			"1. next_task (or my_tasks) to see what to work on; create_task / create_tasks when the user asks for work that has no task yet.\n" +
-			"2. start_task when you begin: it assigns you, moves the task to in progress and posts your plan.\n" +
+			"2. start_task when you begin: it assigns you, moves the task to in progress and posts your note on how you will approach it.\n" +
 			"3. update_progress as you go: tick checklist items, post short notes about decisions and blockers.\n" +
 			"4. finish_task when done: summary of what changed and how it was verified, plus the PR link; it goes to review.\n" +
 			"A task that should not be done at all (duplicate, obsolete, won't fix) is closed with close_task and a reason, not finished.\n" +
 			"Tasks can have sub-tasks one level deep (parent on create_task/update_task). Work on the sub-tasks; a parent can't be finished while any is open.\n" +
+			"A task can wait for others (blocked_by on create_task/create_tasks/update_task): link B to A only if B can't be built or checked without A's finished result. next_task skips a blocked task (⛔KB-12) and start_task refuses it until its blockers are done or closed.\n" +
 			"For non-trivial work, attach an implementation plan with set_plan before coding; add its steps as sub-tasks or checklist items at once, so the human sees them before approving it on the board, and build only once get_plan says approved. " +
 			"One plan can cover several tasks (set_plan tasks=); a sub-task without its own plan is under its parent's.\n" +
 			"Stories (optional) group tasks: create_task/update_task story=, list_stories, create_story.\n" +
@@ -495,6 +616,15 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			}
 		}
 		return normID(b.Settings.Prefix, raw)
+	}
+
+	// blockerIDs reads a blocked_by list as given.
+	blockerIDs := func(b store.Board, raw []string) []string {
+		out := make([]string, len(raw))
+		for i, r := range raw {
+			out[i] = id(b, r)
+		}
+		return out
 	}
 
 	// planOf is planOver on the board as it is now.
@@ -585,11 +715,21 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		if len(open) == 0 {
 			return nil
 		}
-		ids := make([]string, len(open))
-		for i, t := range open {
-			ids[i] = fmt.Sprintf("%s [%s]", t.ID, t.Column)
+		return fmt.Errorf("%s has %d open sub-task(s): %s. Finish or close them first", taskID, len(open), withColumns(open))
+	}
+	// canStart refuses to start a task that waits for an unfinished one, or to finish it without a start. If it was
+	// started already, for example because its blocker was reopened, work goes on and note says so. t can be a task to be created.
+	canStart := func(b store.Board, t store.Task) (note string, err error) {
+		tasks, err := s.Tasks()
+		if err != nil {
+			return "", err
 		}
-		return fmt.Errorf("%s has %d open sub-task(s): %s. Finish or close them first", taskID, len(open), strings.Join(ids, ", "))
+		tasks = append(slices.DeleteFunc(tasks, func(o store.Task) bool { return o.ID == t.ID }), t)
+		open := store.OpenBlockers(b.Columns, tasks)[t.ID]
+		if len(open) > 0 && !started(b.Columns, t.Column) {
+			return "", fmt.Errorf("%s is blocked by %s. Pick another task (next_task), or ask the user", t.ID, withColumns(open))
+		}
+		return blockedNote(open), nil
 	}
 	ro := &mcp.ToolAnnotations{ReadOnlyHint: true}
 
@@ -700,7 +840,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return "", err
 		}
 		fin := store.Finished(b.Columns)
-		subs := subProgress(b.Columns, tasks)
+		subs, marks := subProgress(b.Columns, tasks), blockedMarks(b.Columns, tasks)
 		q := strings.ToLower(in.Query)
 		var lines []string
 		hidden := 0
@@ -718,7 +858,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 					hidden++
 					continue
 				}
-				l := line(t, ncomments[t.ID])
+				l := line(t, ncomments[t.ID]) + marks[t.ID]
 				if p := subs[t.ID]; p != "" {
 					l += " {sub-tasks " + p + "}"
 				}
@@ -733,7 +873,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 	}
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "list_tasks", Annotations: ro,
-		Description: "List tasks, one line each, in board order. Filters: column (id or name), assignee (me / none / name), label, q (text). Human-only tasks are left out (the count is reported). Use get_task for the description and comments."},
+		Description: "List tasks, one line each, in board order. Filters: column (id or name), assignee (me / none / name), label, q (text). Human-only tasks are left out (the count is reported). ⛔KB-12 marks a task that waits for KB-12. Use get_task for the description and comments."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ListInput) (*mcp.CallToolResult, any, error) {
 			out, err := listTasks(in, false)
 			if err != nil {
@@ -754,7 +894,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "next_task", Annotations: ro,
 		Description: "Suggest what to work on next: your own in-progress task if you have one, otherwise the most urgent unassigned task in the todo column " +
-			"(priority, then due date, then board order), skipping human-only tasks, parents with open sub-tasks and tasks whose plan is not approved yet. Returns the reason and a few alternatives. Follow with start_task."},
+			"(priority, then due date, then board order), skipping human-only tasks, blocked tasks, parents with open sub-tasks and tasks whose plan is not approved yet. Returns the reason and a few alternatives. Follow with start_task."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -769,13 +909,14 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return text("Nothing to pick up: " + reason), nil, nil
 			}
 			out := fmt.Sprintf("Next: %s (%s)\n%s", line(*best, 0), reason, link+best.ID)
+			out += blockedNote(store.OpenBlockers(b.Columns, tasks)[best.ID])
 			for _, a := range alts {
 				out += "\nalt: " + line(a, 0)
 			}
 			return text(out), nil, nil
 		})
 
-	mcp.AddTool(srv, &mcp.Tool{Name: "get_task", Annotations: ro, Description: "Full task: description (markdown), checklist, sub-tasks and comments (with ids for reply_to). id accepts 12 or KB-12."},
+	mcp.AddTool(srv, &mcp.Tool{Name: "get_task", Annotations: ro, Description: "Full task: description (markdown), checklist, sub-tasks, the tasks it waits for and holds up, and comments (with ids for reply_to). id accepts 12 or KB-12."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in IDInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -807,10 +948,12 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 					fmt.Fprintf(&o, "\nparent: %s %q", p.ID, p.Title)
 				}
 			}
+			o.WriteString(linkLines(b.Columns, all, t))
+			marks := blockedMarks(b.Columns, all)
 			var kids []string
 			for _, k := range all {
 				if k.Parent == t.ID {
-					kids = append(kids, "\n- "+line(k, 0))
+					kids = append(kids, "\n- "+line(k, 0)+marks[k.ID])
 				}
 			}
 			if len(kids) > 0 {
@@ -850,13 +993,19 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		if strings.EqualFold(in.Assignee, "me") {
 			in.Assignee = agent
 		}
+		in.BlockedBy = blockerIDs(b, in.BlockedBy)
+		if col := cmp.Or(in.Column, store.NewTaskColumn(b.Columns, b.Settings)); started(b.Columns, col) {
+			if _, err := canStart(b, store.Task{ID: "the new task", Parent: in.Parent, BlockedBy: in.BlockedBy}); err != nil {
+				return store.Task{}, fmt.Errorf("%w; to only create it, pass a column other than %s", err, col)
+			}
+		}
 		return s.CreateTask(agent, "mcp", in)
 	}
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "create_task", InputSchema: agentSchema[store.TaskInput](),
 		Description: "Create a task. Search first (list_tasks q=…) to avoid duplicates. Column and labels accept names in any case; assignee accepts me. " +
 			"Write the description in markdown: goal, approach, acceptance criteria; add a checklist for multi-step work. " +
-			"Pass parent to make it a sub-task of a top-level task (one level deep)."},
+			"Pass parent to make it a sub-task of a top-level task (one level deep), and blocked_by=[\"12\"] when it can only start once KB-12 is finished (then it can't be created in progress before that)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in store.TaskInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -873,7 +1022,8 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "create_tasks", InputSchema: agentSchema[CreateMany](),
-		Description: "Create several tasks at once, e.g. when breaking a feature into steps. Each item takes the same fields as create_task. " +
+		Description: "Create several tasks at once, e.g. when breaking a feature into steps. Each item takes the same fields as create_task; " +
+			"its blocked_by also takes the title of an earlier item in the same call. " +
 			"Valid items are created even if others fail; errors are reported per item."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in CreateMany) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
@@ -887,13 +1037,23 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				return nil, nil, errors.New("pass between 1 and 50 tasks")
 			}
 			var made, errs []string
+			ids := map[string]string{} // by title, for titledBlockers
+			isTask := func(raw string) bool { _, err := s.Task(id(b, raw)); return err == nil }
 			for i, ti := range in.Tasks {
-				t, err := createOne(b, ti)
+				var t store.Task
+				if ti.BlockedBy, err = titledBlockers(ti.BlockedBy, ids, isTask); err == nil {
+					t, err = createOne(b, ti)
+				}
 				if err != nil {
 					errs = append(errs, fmt.Sprintf("task %d (%q): %v", i, ti.Title, err))
 					continue
 				}
 				made = append(made, fmt.Sprintf("%s %q", t.ID, t.Title))
+				title := strings.ToLower(t.Title)
+				if _, twin := ids[title]; twin {
+					t.ID = ""
+				}
+				ids[title] = t.ID
 			}
 			st := fmt.Sprintf("Created %d task(s): %s · %s", len(made), strings.Join(made, ", "), urlNote)
 			if len(errs) > 0 {
@@ -903,7 +1063,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		})
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "update_task", InputSchema: agentSchema[store.TaskPatch](),
-		Description: "Change task fields. Only the fields you pass change; labels and checklist replace the whole list (use update_progress to tick or add items). " +
+		Description: "Change task fields. Only the fields you pass change; labels, checklist (use update_progress to tick or add items) and blocked_by replace the whole list. " +
 			"Use start_task / finish_task / move_task to change column."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in store.TaskPatch) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
@@ -932,6 +1092,10 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if in.Story != nil && strings.TrimSpace(*in.Story) != "" {
 				p := id(b, *in.Story)
 				in.Story = &p
+			}
+			if in.BlockedBy != nil {
+				l := blockerIDs(b, *in.BlockedBy)
+				in.BlockedBy = &l
 			}
 			t, err := s.UpdateTask(agent, "mcp", in)
 			if err != nil {
@@ -967,7 +1131,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			return text(taskStatus("Checked", t, b)), nil, nil
 		})
 
-	mcp.AddTool(srv, &mcp.Tool{Name: "move_task", Description: "Move a task to another column (id or name) or reorder it within one (before = task id)."},
+	mcp.AddTool(srv, &mcp.Tool{Name: "move_task", Description: "Move a task to another column (id or name) or reorder it within one (before = task id). A blocked task that isn't started can't go to in progress, review or done."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in store.MoveInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -995,6 +1159,15 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 					return nil, nil, err
 				}
 			}
+			if started(b.Columns, in.Column) {
+				t, err := s.Task(in.ID)
+				if err != nil {
+					return nil, nil, err
+				}
+				if _, err := canStart(b, t); err != nil {
+					return nil, nil, err
+				}
+			}
 			t, err := s.MoveTask(agent, "mcp", in)
 			if err != nil {
 				return nil, nil, err
@@ -1004,7 +1177,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "start_task",
 		Description: "Start working on a task: assigns it to you, moves it to the in-progress column and posts your note (how you will approach it) as a comment. " +
-			"Refuses tasks assigned to someone else. Call this before you begin coding."},
+			"Refuses tasks assigned to someone else and tasks blocked by an unfinished one. Call this before you begin coding."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in StartInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -1025,6 +1198,10 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if !ok {
 				return nil, nil, errors.New("this board has no in-progress column; use move_task")
 			}
+			note, err := canStart(b, t) // before anything changes
+			if err != nil {
+				return nil, nil, err
+			}
 			if t.Assignee != agent {
 				if t, err = s.UpdateTask(agent, "mcp", store.TaskPatch{ID: t.ID, Assignee: &agent, Claim: true}); err != nil {
 					return nil, nil, err
@@ -1043,7 +1220,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			if t, err = s.Task(t.ID); err != nil {
 				return nil, nil, err
 			}
-			out := taskStatus("Started", t, b)
+			out := taskStatus("Started", t, b) + note
 			if of := planOf(t); store.PlanBlocksBuild(of.PlanStatus) {
 				out += fmt.Sprintf("\nIts plan %s (of %s) is %s: don't build before a human approves it on the board (get_plan shows the status)", of.PlanID, of.ID, of.PlanStatus)
 			}
@@ -1105,7 +1282,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "finish_task",
 		Description: "Hand finished work back: posts your summary (what changed, how it was verified), sets the PR link, and moves the task to review " +
-			"(or to the done column when done=true and you have the finish permission). Refuses a parent while any sub-task is open."},
+			"(or to the done column when done=true and you have the finish permission). Refuses a parent while any sub-task is open, and a blocked task that was never started."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in FinishInput) (*mcp.CallToolResult, any, error) {
 			b, err := meta()
 			if err != nil {
@@ -1135,6 +1312,9 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 			}
 			t, err := s.Task(in.ID)
 			if err != nil {
+				return nil, nil, err
+			}
+			if _, err := canStart(b, t); err != nil { // before anything changes
 				return nil, nil, err
 			}
 			if in.Link != "" {
@@ -1268,7 +1448,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{Name: "set_plan",
 		Description: "Attach or revise a task's implementation plan, or change its status. A task has at most one plan; one plan can cover several tasks: " +
-			"tasks=[13,14] puts them on it too, and they share its version and approval. A plan is markdown/MDX (mermaid and code blocks render on the board) " +
+			"tasks=[\"13\",\"14\"] puts them on it too, and they share its version and approval. A plan is markdown/MDX (mermaid and code blocks render on the board) " +
 			"or an html-plan-report page (.plan/<task>.plan.html; shown as a page). Pass path to the file in the project (preferred) or body. A new or changed plan becomes a new version with status awaiting: " +
 			"a human reviews and approves it on the board; check get_plan before building. Add its steps as sub-tasks or checklist items right after attaching it, before asking for review. implemented needs exactly the approved version; " +
 			"when the build departs from it, send the deviation-log edit with status=implemented-deviations in the same call to keep the approval. " +
@@ -1397,13 +1577,13 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 				o.WriteString("\n\n" + st.Description + "\n")
 			}
 			fmt.Fprintf(&o, "\n%sstories/%s\ntasks (%d); %s", link, st.ID, len(tasks), urlNote)
-			hidden := 0
+			hidden, marks := 0, blockedMarks(b.Columns, all)
 			for _, t := range tasks {
 				if t.Human { // not yours, as in list_tasks
 					hidden++
 					continue
 				}
-				o.WriteString("\n- " + line(t, 0))
+				o.WriteString("\n- " + line(t, 0) + marks[t.ID])
 			}
 			if hidden > 0 {
 				fmt.Fprintf(&o, "\n(%d human-only task(s) hidden)", hidden)
@@ -1479,7 +1659,7 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		func(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
 			return &mcp.GetPromptResult{Messages: []*mcp.PromptMessage{{Role: "user", Content: &mcp.TextContent{Text: "Break this into tasks on the kanban board: " +
 				req.Params.Arguments["goal"] + "\n\nCall get_board, search list_tasks for related work, then create_tasks with 2–8 small, independently " +
-				"shippable tasks (imperative titles, markdown descriptions with acceptance criteria, checklists, existing labels, sensible priorities). " +
+				"shippable tasks (imperative titles, markdown descriptions with acceptance criteria, checklists, existing labels, sensible priorities). Where one can only start after another is finished, link them with blocked_by (an earlier item's title works). " +
 				"Reply with the task ids and urls."}}}}, nil
 		})
 	srv.AddPrompt(&mcp.Prompt{Name: "standup", Description: "Summarise board status: in progress, in review, blocked, next up"},

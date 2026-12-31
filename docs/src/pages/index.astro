@@ -101,13 +101,10 @@ import { features } from '../features';
     </div>
   </section>
 
-  <section class="features" id="coming-next">
-    <h2>Coming next: task dependencies</h2>
-    <p>Say which task waits for which, and see the whole flow as a graph. This is a design mockup, not built yet:
-      follow <a href="https://github.com/Rishang/agent-kanban/issues/35">issue #35</a>.</p>
-    <img src="https://raw.githubusercontent.com/Rishang/agent-kanban/a68cf0b512b8f26c0193d031f145b34ef7fb8fa7/.github/images/graph-mockup.png"
-      alt="Mockup of the planned Graph view: one lane per story, arrows from each task to the tasks that wait for it"
-      width="1848" height="1060" loading="lazy" style="max-width:100%;height:auto;border-radius:12px" />
+  <section class="features" id="task-graph">
+    <h2>See what waits for what</h2>
+    <p>Tasks can <a href={url('board/#blocked-tasks')}>wait for each other</a>, and agents skip the blocked ones. <a href={url('board/#the-graph')}>The graph</a> shows
+      it all at once: one lane per story, and arrows from each task to the ones that wait for it.</p>
   </section>
 
   <script>

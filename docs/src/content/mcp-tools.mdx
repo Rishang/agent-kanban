@@ -22,17 +22,17 @@ MCP.
 | Tool | What it does |
 |---|---|
 | `get_board` | Columns in order (task counts, WIP limits, role), labels, members, priorities and the agent's own permissions. Call it first. |
-| `next_task` | What to work on: the agent's in-progress task if it has one, otherwise the most urgent unassigned todo whose plan, if any, is approved, with the reason |
+| `next_task` | What to work on: the agent's in-progress task if it has one, otherwise the most urgent unassigned todo that is not [blocked](#blocked-tasks) and whose plan, if any, is approved, with the reason |
 | `my_tasks` | The agent's open tasks, for resuming work |
-| `list_tasks` | One line per task in board order. Filters: `column`, `assignee` (`me`, `none`, a name), `label`, `q`. Human-only tasks are left out (the count is reported) |
-| `get_task` | Full task: description, checklist, sub-tasks and comments with ids for `reply_to` |
+| `list_tasks` | One line per task in board order. Filters: `column`, `assignee` (`me`, `none`, a name), `label`, `q`. A blocked task shows what it waits for (`⛔KB-12`). Human-only tasks are left out (the count is reported) |
+| `get_task` | Full task: description, checklist, sub-tasks, links to other tasks, and comments with ids for `reply_to` |
 | `list_labels` | Labels with task counts |
 
 ## Do the work
 
 | Tool | What it does |
 |---|---|
-| `start_task` | Assign to self, move to in progress and post the approach as a comment, in one call |
+| `start_task` | Assign to self, move to in progress and post the approach as a comment, in one call. Refused while the task is blocked |
 | `update_progress` | Tick checklist items (by index or text), append items, post a note |
 | `finish_task` | Post the summary and PR link, move to review; or to done with `done: true` and the *finish* permission |
 | `close_task` | Won't do (duplicate, obsolete, out of scope): posts the reason, moves to **Not planned**. Needs the *close* permission, off by default |
@@ -42,12 +42,26 @@ MCP.
 
 | Tool | What it does |
 |---|---|
-| `create_task` | One task. `parent` makes a sub-task, `story` puts it in a story |
-| `create_tasks` | Up to 50 at once, with an error per failed item |
-| `update_task` | Change only the fields passed; labels and checklist replace the whole list |
-| `move_task` | Move to another column, or reorder within one (`before` = task id) |
+| `create_task` | One task. `parent` makes a sub-task, `story` puts it in a story, `blocked_by` lists the tasks it waits for |
+| `create_tasks` | Up to 50 at once, with an error per failed item. `blocked_by` also takes the title of an earlier item in the same call |
+| `update_task` | Change only the fields passed; labels, checklist and `blocked_by` replace the whole list (an empty `blocked_by` clears it) |
+| `move_task` | Move to another column, or reorder within one (`before` = task id). A blocked task that isn't started can't go to in progress, review or done |
 | `check_item` | Tick or untick one checklist item |
 | `delete_task` | Permanently delete a task. Needs the *delete* permission, off by default |
+
+## Blocked tasks
+
+A task is blocked while a task in its `blocked_by`, or in its parent's, is not done or closed.
+
+- `next_task` skips it. When nothing else is left, it says which tasks are blocked and by what.
+- `start_task` refuses it and changes nothing, and so do `move_task`, `create_task` and `create_tasks` to in progress,
+  review or done, and `finish_task` on a task that was never started:
+  `KB-14 is blocked by KB-12 [review]. Pick another task (next_task), or ask the user`.
+- A task that was started before its blocker was reopened continues, also after a review; the reply names the task that is not finished.
+- A link that makes a loop is refused, also through a parent or a sub-task.
+- In `create_tasks`, an item that names a failed item fails too. If two earlier items share the title, use an id.
+
+People can still start a blocked task on [the board](/board/#blocked-tasks).
 
 ## Plans
 

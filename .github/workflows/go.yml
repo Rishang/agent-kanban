@@ -41,3 +41,6 @@ jobs:
 
       - name: Test
         run: go test -race ./...
+
+      - name: Test the graph layout
+        run: node --test web/graph.test.mjs

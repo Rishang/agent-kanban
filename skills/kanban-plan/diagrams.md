@@ -29,7 +29,9 @@ Anything else (phases, trade-offs, numbers, choices with their rejected options)
 - Two small diagrams beat one that needs scrolling. Over about 15 nodes, split it: one overview where each module is a single node, then one diagram per module under its own `##` heading. Subgraphs group nodes and don't count toward the 15.
 - Several triggers through the same path (alert, webhook, chat): draw the path once as a sequence and list the triggers in a table under it.
 - Leave styling to the board: no `%%{init}%%` themes or colours. The board colours nodes and entities itself, in light and dark.
-- Quote labels that contain punctuation: `A["write id.yml"]`, `B{"still open?"}`.
+- Quote labels that contain punctuation, on edges and subgraphs too: `A["write id.yml"]`, `B{"still open?"}`, `-->|"run f(x)"|`, `subgraph S["Store (new)"]`.
+- The lint misses these, so check them yourself: no node named `end`, no `;` or `#` in a sequence message, no `{}` inside a class member.
+- In an ER diagram use only letters, digits and `_` in entity names (`LINE_ITEM`), and keep `--` and `..` out of field comments: the lint takes them for a relation.
 
 `set_plan` lints every mermaid block. A diagram that won't render (unquoted punctuation in a label, unbalanced quotes or braces, a bad ER relation, an unknown type) gets the plan refused with what to fix; style points from this page come back as advice with the saved version. Fix both. It is a lint, not a full mermaid parse. (A release that still has a `validate_diagram` tool doesn't check in `set_plan`: run that tool on each diagram first.)
 

@@ -181,6 +181,7 @@ type Task struct {
 	Link         string    `json:"link,omitempty"`
 	Human        bool      `json:"human,omitempty"`
 	Parent       string    `json:"parent,omitempty"`     // parent task id; sub-tasks are one level deep
+	BlockedBy    []string  `json:"blockedBy,omitempty"`  // tasks this one waits for (see OpenBlockers)
 	Story        string    `json:"story,omitempty"`      // optional story id; a sub-task has its parent's
 	PlanID       string    `json:"planId,omitempty"`     // the plan the task is on, e.g. KBP-7; the Plan fields are that plan's, the same on every task on it
 	Plan         string    `json:"plan,omitempty"`       // implementation plan, markdown (see SetPlan)
@@ -249,6 +250,7 @@ type TaskInput struct {
 	Labels      []string `json:"labels,omitempty" jsonschema:"existing label names from get_board"`
 	Checklist   []string `json:"checklist,omitempty" jsonschema:"checklist item texts"`
 	Parent      string   `json:"parent,omitempty" jsonschema:"parent task id to create this as its sub-task (one level: the parent can't be a sub-task)"`
+	BlockedBy   []string `json:"blocked_by,omitempty" jsonschema:"ids of the tasks this one waits for: they must be finished before it can start"`
 	Story       string   `json:"story,omitempty" jsonschema:"story id to put the task in (list_stories); a sub-task always gets its parent's story"`
 }
 
@@ -264,6 +266,7 @@ type TaskPatch struct {
 	Labels      *[]string `json:"labels,omitempty" jsonschema:"full label list (replaces the old one)"`
 	Checklist   *[]Check  `json:"checklist,omitempty" jsonschema:"full checklist (replaces the old one)"`
 	Parent      *string   `json:"parent,omitempty" jsonschema:"parent task id to make this a sub-task, or empty string to make it top-level"`
+	BlockedBy   *[]string `json:"blocked_by,omitempty" jsonschema:"ids of the tasks this one waits for (replaces the old list; empty clears it)"`
 	Story       *string   `json:"story,omitempty" jsonschema:"story id to move the task (and its sub-tasks) to, or empty string to take it out of its story"`
 	// For callers that decide from the task's current state: both run inside the write, so two agents can't both act
 	// on the same old state.
@@ -371,20 +374,21 @@ func getLabels(q querier, pid string, tasks []Task) ([]Label, error) {
 }
 
 // taskSelect reads tasks for scanTask, each with the plan it is on.
-const taskSelect = `SELECT t.id,t.title,t.descr,t.col,t.priority,t.assignee,t.due,t.labels,t.checklist,t.pos,t.created,t.updated,t.link,t.human,t.parent,t.story,t.step_of,
+const taskSelect = `SELECT t.id,t.title,t.descr,t.col,t.priority,t.assignee,t.due,t.labels,t.checklist,t.pos,t.created,t.updated,t.link,t.human,t.parent,t.story,t.step_of,t.blocked_by,
 	coalesce(p.id,''),coalesce(p.body,''),coalesce(p.status,''),coalesce(p.version,t.plan_version),coalesce(p.path,''),coalesce(p.approved,0),coalesce(p.updated,0)
 	FROM tasks t LEFT JOIN plans p ON p.project=t.project AND p.id=t.plan_id `
 
 func scanTask(sc interface{ Scan(...any) error }) (Task, error) {
 	var t Task
-	var labels, checklist string
-	err := sc.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &checklist, &t.Pos, &t.Created, &t.Updated, &t.Link, &t.Human, &t.Parent, &t.Story, &t.StepOf,
+	var labels, checklist, blockers string
+	err := sc.Scan(&t.ID, &t.Title, &t.Description, &t.Column, &t.Priority, &t.Assignee, &t.Due, &labels, &checklist, &t.Pos, &t.Created, &t.Updated, &t.Link, &t.Human, &t.Parent, &t.Story, &t.StepOf, &blockers,
 		&t.PlanID, &t.Plan, &t.PlanStatus, &t.PlanVersion, &t.PlanPath, &t.PlanApproved, &t.PlanUpdated)
 	if err != nil {
 		return t, err
 	}
 	json.Unmarshal([]byte(labels), &t.Labels)
 	json.Unmarshal([]byte(checklist), &t.Checklist)
+	json.Unmarshal([]byte(blockers), &t.BlockedBy)
 	if t.Labels == nil {
 		t.Labels = []string{}
 	}
@@ -774,8 +778,8 @@ func (s *Store) insertTask(tx *sql.Tx, t Task) error {
 		t.Plan, t.PlanStatus, t.PlanPath, t.PlanApproved, t.PlanUpdated = "", "", "", 0, 0
 	}
 	_, err := tx.Exec(`INSERT INTO tasks(project,id,title,descr,col,priority,assignee,due,labels,checklist,pos,created,updated,link,human,parent,
-		plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,story,plan_id,step_of) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.pid, t.ID, t.Title, t.Description, t.Column,
-		t.Priority, t.Assignee, t.Due, jsonStr(t.Labels), jsonStr(t.Checklist), t.Pos, t.Created, t.Updated, t.Link, t.Human, t.Parent, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Story, t.PlanID, t.StepOf)
+		plan,plan_status,plan_version,plan_path,plan_approved,plan_updated,story,plan_id,step_of,blocked_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, s.pid, t.ID, t.Title, t.Description, t.Column,
+		t.Priority, t.Assignee, t.Due, jsonStr(t.Labels), jsonStr(t.Checklist), t.Pos, t.Created, t.Updated, t.Link, t.Human, t.Parent, t.Plan, t.PlanStatus, t.PlanVersion, t.PlanPath, t.PlanApproved, t.PlanUpdated, t.Story, t.PlanID, t.StepOf, jsonStr(cleanIDs(t.BlockedBy)))
 	return err
 }
 
@@ -835,13 +839,7 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 			return Event{}, errors.New("title is required")
 		}
 		if in.Column == "" {
-			in.Column = d.st.DefaultCol
-			if d.checkCol(in.Column) != nil {
-				in.Column = d.cols[0].ID
-				if c, ok := StartColumn(d.cols); ok {
-					in.Column = c.ID
-				}
-			}
+			in.Column = NewTaskColumn(d.cols, d.st)
 		}
 		if in.Priority == "" {
 			in.Priority = "medium"
@@ -878,6 +876,12 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 		} else if err := checkStory(tx, s.pid, in.Story); err != nil {
 			return Event{}, err
 		}
+		links := Task{ID: "the new task", Parent: in.Parent} // how a refusal names it: it has no id yet
+		if len(in.BlockedBy) > 0 {
+			if err := s.setBlockers(tx, &links, in.BlockedBy, false); err != nil {
+				return Event{}, err
+			}
+		}
 		id, err := nextID(tx, s.pid, d.st.Prefix)
 		if err != nil {
 			return Event{}, err
@@ -894,7 +898,7 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 		}
 		now := time.Now().UnixMilli()
 		t = Task{ID: id, Story: in.Story, Title: in.Title, Description: in.Description, Column: in.Column,
-			Priority: in.Priority, Assignee: in.Assignee, Due: in.Due, Link: in.Link, Human: in.Human, Parent: in.Parent, StepOf: stepOf, Labels: in.Labels, Checklist: checks, Comments: []Comment{},
+			Priority: in.Priority, Assignee: in.Assignee, Due: in.Due, Link: in.Link, Human: in.Human, Parent: in.Parent, BlockedBy: links.BlockedBy, StepOf: stepOf, Labels: in.Labels, Checklist: checks, Comments: []Comment{},
 			Pos: pos, Created: now, Updated: now}
 		return Event{Action: "created", TaskID: t.ID, Detail: t.Title}, s.insertTask(tx, t)
 	})
@@ -972,7 +976,7 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 			}
 			changed = append(changed, "checklist")
 		}
-		story := t.Story
+		story, parent := t.Story, t.Parent
 		if p.Parent != nil {
 			np := strings.TrimSpace(*p.Parent)
 			if err := s.checkParent(tx, t.ID, np); err != nil {
@@ -991,6 +995,23 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 					}
 					story = pt.Story // a sub-task is in its parent's story
 				}
+			}
+		}
+		if p.BlockedBy != nil || t.Parent != parent {
+			old := t.BlockedBy
+			ids := old
+			if p.BlockedBy != nil {
+				ids = *p.BlockedBy
+			}
+			if err := s.setBlockers(tx, &t, ids, t.Parent != parent); err != nil {
+				return Event{}, err
+			}
+			if slices.Equal(old, t.BlockedBy) {
+				if p.BlockedBy != nil { // sent again as it is: fine, as for labels
+					changed = append(changed, "blocked by")
+				}
+			} else {
+				changed = append(changed, fmt.Sprintf("blocked by %s → %s", cmp.Or(strings.Join(old, ", "), "nothing"), cmp.Or(strings.Join(t.BlockedBy, ", "), "nothing")))
 			}
 		}
 		if p.Story != nil {
@@ -1020,8 +1041,8 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 			return Event{}, errors.New("nothing to update")
 		}
 		t.Updated = time.Now().UnixMilli()
-		_, err = tx.Exec(`UPDATE tasks SET title=?,descr=?,priority=?,assignee=?,due=?,link=?,human=?,labels=?,checklist=?,parent=?,story=?,step_of=?,updated=? WHERE project=? AND id=?`,
-			t.Title, t.Description, t.Priority, t.Assignee, t.Due, t.Link, t.Human, jsonStr(t.Labels), jsonStr(t.Checklist), t.Parent, t.Story, t.StepOf, t.Updated, s.pid, t.ID)
+		_, err = tx.Exec(`UPDATE tasks SET title=?,descr=?,priority=?,assignee=?,due=?,link=?,human=?,labels=?,checklist=?,parent=?,story=?,step_of=?,blocked_by=?,updated=? WHERE project=? AND id=?`,
+			t.Title, t.Description, t.Priority, t.Assignee, t.Due, t.Link, t.Human, jsonStr(t.Labels), jsonStr(t.Checklist), t.Parent, t.Story, t.StepOf, jsonStr(cleanIDs(t.BlockedBy)), t.Updated, s.pid, t.ID)
 		if err == nil && t.Parent == "" { // sub-tasks follow their parent's story
 			_, err = tx.Exec(`UPDATE tasks SET story=? WHERE project=? AND parent=? AND story<>?`, t.Story, s.pid, t.ID, t.Story)
 		}
@@ -1082,14 +1103,16 @@ func humanTasks(q querier, pid, cond string, args ...any) (ids []string, err err
 	return ids, rows.Err()
 }
 
-// deleteTasks deletes the project's tasks matching cond, with their comments.
+// deleteTasks deletes the project's tasks matching cond, with their comments and the links to them.
 func deleteTasks(tx *sql.Tx, pid, cond string, args ...any) error {
 	args = append([]any{pid}, args...)
 	if _, err := tx.Exec(`DELETE FROM comments WHERE project=? AND task_id IN (SELECT id FROM tasks WHERE project=? AND (`+cond+`))`, append([]any{pid}, args...)...); err != nil {
 		return err
 	}
-	_, err := tx.Exec(`DELETE FROM tasks WHERE project=? AND (`+cond+`)`, args...)
-	return err
+	if _, err := tx.Exec(`DELETE FROM tasks WHERE project=? AND (`+cond+`)`, args...); err != nil {
+		return err
+	}
+	return dropGoneBlockers(tx, pid)
 }
 
 func (s *Store) DeleteTask(who, via, id string) error {
@@ -1484,6 +1507,9 @@ func (s *Store) Import(who string, b Board) error {
 		return err
 	}
 	if err := checkImportParents(b.Tasks); err != nil {
+		return err
+	}
+	if err := checkImportBlockers(b.Tasks); err != nil {
 		return err
 	}
 	if err := checkImportStories(b); err != nil {

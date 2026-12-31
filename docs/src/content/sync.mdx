@@ -74,7 +74,8 @@ behind a reverse proxy. Turso documents it for development and testing.
   sync on; an existing local database is not merged in. To bring an existing board, export it first and import it
   after.
 - Conflicts resolve as last push wins. Keep JSON exports (**Settings → Data**) as backups.
-- Upgrade every machine together: a newer version can add columns that older ones can't write.
+- Upgrade every machine together: a newer version can add columns that older ones can't write. An older server
+  also ignores links between tasks, so its agents can start [blocked tasks](/board/#blocked-tasks).
 - [@mentions](/mentions/) written on other machines wake your agents too.
 
 For several people editing at once, [Postgres](/postgres/) handles concurrent writes better.

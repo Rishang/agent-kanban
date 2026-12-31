@@ -30,6 +30,7 @@ type TicketFile struct {
 	Assignee    string          `yaml:"assignee"`
 	Labels      []string        `yaml:"labels"`
 	Parent      string          `yaml:"parent"`
+	BlockedBy   []string        `yaml:"blocked_by,omitempty"` // the tasks it waits for
 	Story       string          `yaml:"story"`
 	Due         string          `yaml:"due"`
 	Link        string          `yaml:"link,omitempty"`
@@ -117,7 +118,7 @@ func ticketFileOf(t Task, cols map[string]ticketCol, subs []Task) TicketFile {
 	}
 	f := TicketFile{
 		ID: t.ID, Title: t.Title, Status: col(t.Column).status, Column: col(t.Column).name, Priority: t.Priority,
-		Assignee: t.Assignee, Link: t.Link, Labels: slices.Sorted(slices.Values(t.Labels)), Parent: t.Parent, Story: t.Story, Due: t.Due,
+		Assignee: t.Assignee, Link: t.Link, Labels: slices.Sorted(slices.Values(t.Labels)), Parent: t.Parent, BlockedBy: t.BlockedBy, Story: t.Story, Due: t.Due,
 		Human: t.Human, Created: fileTime(t.Created), Description: fileText(t.Description),
 	}
 	if f.Labels == nil {
@@ -146,7 +147,7 @@ func fileComments(cs []Comment) []FileComment {
 	return out
 }
 
-// renderYAML writes a file of the export (a ticket or a story) as YAML: fixed key order, labels on one line,
+// renderYAML writes a file of the export (a ticket or a story) as YAML: fixed key order, labels and blocked_by on one line,
 // multi-line text as literal | blocks. The same content always gives the same bytes, so two machines exporting a
 // ticket don't conflict.
 func renderYAML(f any) ([]byte, error) {
@@ -160,7 +161,7 @@ func renderYAML(f any) ([]byte, error) {
 			n.Style = yaml.LiteralStyle
 		}
 		for i, c := range n.Content {
-			if n.Kind == yaml.MappingNode && i%2 == 1 && n.Content[i-1].Value == "labels" {
+			if n.Kind == yaml.MappingNode && i%2 == 1 && (n.Content[i-1].Value == "labels" || n.Content[i-1].Value == "blocked_by") {
 				c.Style = yaml.FlowStyle
 			}
 			style(c)

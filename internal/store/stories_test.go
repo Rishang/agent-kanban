@@ -255,7 +255,7 @@ func v1Doc(doc State) State {
 	return old
 }
 
-// Stories go through state export/import; documents are version 2; a newer version is refused; a version 1
+// Stories go through state export/import; documents have the current version; a newer version is refused; a version 1
 // document (no stories) imports.
 func TestStoryState(t *testing.T) {
 	a := openTest(t, filepath.Join(t.TempDir(), "a.db"), nil)
@@ -267,7 +267,7 @@ func TestStoryState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if docs[1].Version != 2 || len(docs[1].Rows["stories"]) != 1 {
+	if docs[1].Version != StateVersion || len(docs[1].Rows["stories"]) != 1 {
 		t.Fatalf("doc: v%d, %d stories", docs[1].Version, len(docs[1].Rows["stories"]))
 	}
 	b := openTest(t, filepath.Join(t.TempDir(), "b.db"), nil)

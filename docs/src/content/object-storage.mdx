@@ -50,6 +50,13 @@ Like Terraform's S3 state, the first server takes a lease in `lock.json` with a 
 sync. Servers on other machines open the board **read-only**: they see each change within one sync interval, the
 board shows *read-only*, and their edits are refused (HTTP 423). When the writer stops, the next server takes over.
 
+<Callout type="warn" title="Upgrading">
+Upgrade every machine together. Links between tasks ([Blocked tasks](/board/#blocked-tasks)) move board documents to
+version 3: v0.5.0 and older open such a board read-only and can't load the new documents, so a project stops
+updating there and is missing after a restart, until you upgrade. The bucket keeps everything. They refuse to import
+these documents too.
+</Callout>
+
 ## The bucket is the only copy
 
 The server keeps nothing on disk. It loads the board into memory when it starts, and every edit is uploaded before

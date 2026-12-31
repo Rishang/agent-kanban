@@ -373,3 +373,116 @@ func TestRemovePlanTool(t *testing.T) {
 	}
 	call("set_plan", `{"id":"1","body":""}`, "Removed the plan of KB-1 and its unstarted sub-tasks KB-3")
 }
+
+// Agents link tasks, see the links from both sides, and can't start a blocked task in any way.
+func TestBlockedTools(t *testing.T) {
+	ts, s := testBoard(t)
+	call := func(tool, body string, want ...string) string {
+		t.Helper()
+		_, out := do(t, "POST", ts.URL+"/utcp/"+tool+"?agent=bot", body, "Content-Type: application/json")
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s %s: no %q in\n%s", tool, body, w, out)
+			}
+		}
+		return out
+	}
+	move := func(id, col string) {
+		t.Helper()
+		if _, err := s.MoveTask("me", "ui", store.MoveInput{ID: id, Column: col}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.CreateTask("me", "ui", store.TaskInput{Title: "Secret", Column: "todo", Human: true}); err != nil {
+		t.Fatal(err)
+	}
+	call("create_task", `{"title":"Page","column":"todo","blocked_by":["1"]}`, "Created KB-2")
+	call("create_task", `{"title":"Part","column":"todo","parent":"2"}`, "Created KB-3")
+
+	for _, out := range []string{
+		call("start_task", `{"id":"2"}`, "KB-2 is blocked by KB-1 [todo]. Pick another task (next_task), or ask the user"),
+		call("start_task", `{"id":"3"}`, "KB-3 is blocked by KB-1 [todo]"), // through its parent
+		call("move_task", `{"id":"2","column":"In Progress"}`, "KB-2 is blocked by KB-1 [todo]"),
+		call("create_task", `{"title":"Sneak","column":"doing","blocked_by":["1"]}`, "is blocked by KB-1 [todo]"),
+		call("create_task", `{"title":"Sneak","column":"doing","parent":"2"}`, "is blocked by KB-1 [todo]"),
+		call("create_task", `{"title":"Sneak","column":"review","blocked_by":["1"]}`, "is blocked by KB-1 [todo]"),
+		call("move_task", `{"id":"3","column":"review"}`, "KB-3 is blocked by KB-1 [todo]"),
+		call("finish_task", `{"id":"3","summary":"done"}`, "KB-3 is blocked by KB-1 [todo]"), // it was never started
+		call("next_task", `{}`, "Nothing to pick up: 1 task(s) are blocked: KB-3 by KB-1"),
+		call("list_tasks", `{}`, `"Page" ⛔KB-1`, `"Part" ↳KB-2 ⛔KB-1`),
+		call("get_task", `{"id":"2"}`, "waits for: KB-1 [todo]"),
+		call("get_task", `{"id":"3"}`, "its parent waits for: KB-1 [todo]"),
+	} {
+		if strings.Contains(out, "Secret") {
+			t.Errorf("a human-only blocker's title is shown: %s", out)
+		}
+	}
+	call("get_task", `{"id":"1"}`, "holds up: KB-2 [todo], KB-3 [todo]")
+	b, err := s.Board()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Tasks) != 3 {
+		t.Errorf("a refused create left a task: %d tasks", len(b.Tasks))
+	}
+	was := b.Settings.DefaultCol
+	b.Settings.DefaultCol = "doing" // without a column a new task goes there
+	if err := s.SaveSettings("me", b.Settings); err != nil {
+		t.Fatal(err)
+	}
+	call("create_task", `{"title":"Sneak","blocked_by":["1"]}`, "is blocked by KB-1 [todo]")
+	b.Settings.DefaultCol = was
+	if err := s.SaveSettings("me", b.Settings); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"KB-2", "KB-3"} {
+		if o, _ := s.Task(id); o.Assignee != "" || o.Column != "todo" || len(o.Comments) != 0 {
+			t.Errorf("a refused start or finish changed the task: %+v", o)
+		}
+	}
+
+	move("KB-1", "review")
+	call("start_task", `{"id":"3"}`, "KB-3 is blocked by KB-1 [review]")
+	move("KB-1", "done")
+	if out := call("start_task", `{"id":"3"}`, "Started KB-3"); strings.Contains(out, "note:") {
+		t.Errorf("note about a finished blocker: %s", out)
+	}
+	move("KB-1", "todo") // reopened: work under way goes on, with a note
+	const note = "note: KB-1 [todo], which this waits for, is not finished"
+	call("start_task", `{"id":"3"}`, "Started KB-3", note)
+	call("next_task", `{}`, "Next: KB-3", note)
+	call("finish_task", `{"id":"3","summary":"done"}`, "Finished KB-3")
+	call("start_task", `{"id":"3"}`, "Started KB-3", note) // changes asked for in review
+
+	call("update_task", `{"id":"2","blocked_by":["kb-3"]}`, "KB-2 can't wait for its own sub-task KB-3")
+	call("update_task", `{"id":"2","blocked_by":["1"]}`, "Updated KB-2") // as it is: a retry is no error
+	call("update_task", `{"id":"2","blocked_by":[]}`, "Updated KB-2")
+	if out := call("get_task", `{"id":"2"}`); strings.Contains(out, "waits for") {
+		t.Errorf("the links were not cleared: %s", out)
+	}
+}
+
+// Items of one create_tasks call name each other by title, since they have no ids yet.
+func TestCreateTasksLinks(t *testing.T) {
+	ts, s := testBoard(t)
+	_, out := do(t, "POST", ts.URL+"/utcp/create_tasks?agent=bot", `{"tasks":[
+		{"title":"Add the API"},
+		{"title":"Build the page","blocked_by":["add the api ","1"]},
+		{"title":"Bad","priority":"medium","labels":["nope"]},
+		{"title":"After bad","blocked_by":["Bad"]},
+		{"title":"Twin"},{"title":"twin"},
+		{"title":"After twin","blocked_by":["Twin"]},
+		{"title":"Too early","blocked_by":["Last"]},
+		{"title":"Last","blocked_by":["2"]}]}`, "Content-Type: application/json")
+	for _, w := range []string{"Created 5 task(s)", "4 failed", `"Bad" is neither a task's id nor the title of an earlier item that was created`, `more than one earlier item is titled "Twin"`,
+		`"Last" is neither a task's id`} {
+		if !strings.Contains(out, w) {
+			t.Errorf("no %q in\n%s", w, out)
+		}
+	}
+	for id, want := range map[string]string{"KB-2": "KB-1", "KB-5": "KB-2"} {
+		if got, err := s.Task(id); err != nil || strings.Join(got.BlockedBy, ",") != want {
+			t.Errorf("%s waits for %v (%v), want %s", id, got.BlockedBy, err, want)
+		}
+	}
+}

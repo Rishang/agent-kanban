@@ -194,20 +194,20 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 | Tool | What it does |
 |---|---|
 | `get_board` | Columns (counts, WIP limits, roles), labels, members, priorities and your permissions. Call first. |
-| `next_task` | What to work on: your in-progress task, otherwise the most urgent unassigned todo whose plan, if any, is approved, with the reason |
-| `start_task` | Assign yourself, move the task to in progress and post your plan, in one call |
+| `next_task` | What to work on: your in-progress task, otherwise the most urgent unassigned todo that waits for no other task and whose plan, if any, is approved, with the reason |
+| `start_task` | Assign yourself, move the task to in progress and post how you will approach it, in one call; refused while the task is [blocked](#blocked-tasks) |
 | `update_progress` | Tick checklist items (by index or text), add items, post a note |
 | `finish_task` | Summary + PR link, move to review (or Done with `done: true` and the *finish* permission) |
 | `close_task` | Won't do (duplicate, obsolete, out of scope): posts the reason and moves the task to **Not planned**. Needs the *close* permission, off by default |
 | `my_tasks` | Your open tasks, for resuming work |
 | `list_tasks` | Filter by column, assignee (`me`, `none`), label or text; hides human-only tasks |
-| `get_task` | Full description, checklist and comments |
+| `get_task` | Full description, checklist, comments, and the tasks it waits for and holds up |
 | `list_labels` | Labels with task counts |
 | `list_plans` | Every plan with its id, title, the tasks it covers and one-line description; search with `q` (BM25-ranked), `regex` or `status` |
 | `list_stories` / `get_story` | Stories with their status and progress (tasks done, plans implemented); one story with its tasks and their plans |
 | `create_story` / `update_story` / `delete_story` | Group tasks into a story; `delete_story` unlinks its tasks; the tasks and their plans stay (needs the *delete* permission; refused over a human-only task). A story's status is set by a human |
 | `set_plan` / `get_plan` | Attach a markdown/MDX implementation plan to a task, or to several with `tasks`, from a file in the project or inline; each change is a new numbered version (the plan keeps its own changelog), and a human approves the plan on the board before the agent builds. Reviewers can select text in the plan and comment on that passage; `get_plan` lists the open comments and the agent answers with `add_comment reply_to`. An agent's plan is refused, with the list of fixes, when a mermaid diagram won't render (type, quoting, balanced quotes/braces, ER relations); style advice (direction, size, themes) comes back with the saved version |
-| `create_task` / `create_tasks` | Create one task, or up to 50 with per-item errors; `parent` makes a sub-task, `story` puts it in a story |
+| `create_task` / `create_tasks` | Create one task, or up to 50 with per-item errors; `parent` makes a sub-task, `story` puts it in a story, `blocked_by` names the tasks it waits for (in `create_tasks` also by an earlier item's title) |
 | `update_task` / `move_task` / `check_item` / `add_comment` | Lower-level edits |
 | `delete_task` | Off by default; enable in Settings → MCP & skill |
 
@@ -216,6 +216,25 @@ with the list of valid ones. Every change lands in **Activity** with who did it 
 Plans: the separate [`kanban-plan`](skills/kanban-plan/SKILL.md) skill teaches agents to write a plan, attach it with `set_plan` and wait for your **Approve** on the board.
 Stories: the [`kanban-stories`](skills/kanban-stories/SKILL.md) skill covers creating, editing and deleting stories, when you ask for it.
 Prompts: **`plan`** breaks a goal into tasks (it does not write an implementation plan; that is the `kanban-plan` skill), **`standup`** summarizes the board.
+
+## Blocked tasks
+
+A task can wait for other tasks. Set **Blocked by** in its drawer, or let your agent do it with `blocked_by`.
+
+- **Blocked** means that a task it waits for is not in a done or closed column yet. Review doesn't count as finished.
+  A sub-task also waits for what its parent waits for.
+- **On the board:** a blocked card shows a lock and the tasks it waits for. The drawer has **Blocked by** and
+  **Blocks**, and you can add and remove links in both. You can still move a blocked card yourself.
+- **Graph:** the **Graph** rail draws the linked tasks, one lane per story, with arrows from each task to the ones that
+  wait for it. Open a card to highlight everything it waits for and everything that waits for it.
+- **Agents:** `next_task` skips blocked tasks. Agents can't start one, create one in progress, or finish one that was
+  never started. Work that was started before continues, with a note, also when a review asks for changes. Agents can change links; **Activity** shows the old and the new list.
+- **Loops are refused**, also through a parent or a sub-task: `KB-12 can't wait for KB-14: that is a loop (KB-12 → KB-14 → KB-12)`.
+- **Deleting a task** removes it from the lists of the tasks that waited for it.
+- **Upgrading:** upgrade every machine on a shared board together. Board documents (`state export`, S3/folder) move to
+  version 3: v0.5.0 and older open such a board read-only and can't load the new documents, so a project stops
+  updating there and is missing after a restart, until you upgrade. They refuse to import them too. On Turso or
+  Postgres an older version keeps working, but doesn't know the links, so its agents can start blocked tasks.
 
 ## Plans
 
@@ -226,7 +245,7 @@ An agent writes the plan and adds its steps as sub-tasks or a checklist, you app
   SVG render), or a whole html-plan-report page, shown as a page with its `_assets` inlined. Up to 1 MB.
 - **One plan, several tasks:** a task has at most one plan, and a plan can cover several tasks. They share its text,
   version, approval and comments, so you review it once. Put tasks on a plan from the plan's **Tasks** menu or a task's
-  drawer; agents use `set_plan tasks=[13,14]`. Linking the same plan file to a second task shares the plan too. A
+  drawer; agents use `set_plan tasks=["13","14"]`. Linking the same plan file to a second task shares the plan too. A
   sub-task without its own plan is under its parent's.
 - **Ids** are the project's prefix plus `P`: `KBP-7`, from the same counter as tasks and stories.
 - **Versions:** every content change is a new numbered version and goes back to **awaiting**. Removing a plan keeps
@@ -288,7 +307,7 @@ Select text in the description to ask about it, and the agent answers in the thr
   one counter, so a number is never used twice. Stories made before this keep their `KB-9` id.
 - **Upgrading:** existing tasks and plans start outside any story, and every existing plan gets its `KBP-` id, keeping its
   text, version, approval and comments. Upgrade every machine on a shared board together: board documents
-  (`state export`, S3/folder) move to version 2, which older versions open read-only and refuse to import, and on Turso
+  (`state export`, S3/folder) move to a newer version, which older versions can't load, show or import, and on Turso
   or Postgres an older version no longer sees the plans.
 
 **Where plans and tickets live** (Settings → Data → Storage, one choice per project for both):
@@ -338,7 +357,7 @@ Precedence: flags > environment > `.env` > `settings.json`.
 
 **Edit the data setup from the board:** Settings → Data → Setup writes these `.env` keys for you: the storage URL, Turso URL and token, S3 keys, sync interval, and the Supabase mirror. A **Cloud sync** toggle turns sharing off without forgetting the setup (`AGENT_KANBAN_SYNC=off`); the board then runs on this machine's `kanban.db`. Secrets are write-only (the board shows that one is set, never its value). Supabase changes apply at once; a storage change applies when the server restarts. A key set in the server's real environment wins and isn't editable there. `.env` stays mode 0600, and the API that writes it only answers on loopback.
 
-**Upgrading a shared Turso board:** upgrade every machine together. This version adds a column to `projects` that older versions can't insert into, so they can't add new projects until they upgrade too. Stories add a `stories` table and a `tasks.story` column. An older version keeps working on the board but doesn't know stories: a sub-task it creates under a parent in a story starts outside that story, until an upgraded server next updates the parent.
+**Upgrading a shared Turso board:** upgrade every machine together. This version adds a column to `projects` that older versions can't insert into, so they can't add new projects until they upgrade too. Stories add a `stories` table and a `tasks.story` column. An older version keeps working on the board but doesn't know stories: a sub-task it creates under a parent in a story starts outside that story, until an upgraded server next updates the parent. Task links add a `tasks.blocked_by` column, which an older version ignores: see [Blocked tasks](#blocked-tasks).
 
 Older versions kept everything in `~/.config/kanban/`; the first `agent-kanban` server start moves that folder to `~/.config/agent-kanban/`.
 
@@ -465,7 +484,7 @@ so older builds on synced machines keep the same mode.
 
 With Settings → **Storage → Project files** the board writes every open ticket of the project to
 `.agent-kanban/tasks/<id>.yml`: its fields, status (`open`, `done` or `closed`, from the column's role), column,
-sub-tasks, story, link, plan id, status, version and approved version, description, checklist and comments (with their id, the comment they reply to, and for a
+sub-tasks, the tasks it waits for (`blocked_by`, left out when there are none), story, link, plan id, status, version and approved version, description, checklist and comments (with their id, the comment they reply to, and for a
 comment on a plan passage the quoted text, section, plan version and whether it is resolved), so agents can read and grep tickets without the MCP
 server and git shows how a ticket changed. The files are rewritten after every change, existing tickets are written
 when you switch it on, and done, closed or deleted tickets lose their file.
@@ -480,6 +499,7 @@ priority: medium
 assignee: claude
 labels: [feature]
 parent: ""
+blocked_by: [KB-18]
 story: KBS-20
 due: ""
 human: false
