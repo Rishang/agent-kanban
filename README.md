@@ -195,7 +195,7 @@ Agents work in a four-call loop: **`next_task` → `start_task` → `update_prog
 |---|---|
 | `get_board` | Columns (counts, WIP limits, roles), labels, members, priorities and your permissions. Call first. |
 | `next_task` | What to work on: your in-progress task, otherwise the most urgent unassigned todo that waits for no other task and whose plan, if any, is approved, with the reason |
-| `start_task` | Assign yourself, move the task to in progress and post your plan, in one call; refused while the task is [blocked](#blocked-tasks) |
+| `start_task` | Assign yourself, move the task to in progress and post how you will approach it, in one call; refused while the task is [blocked](#blocked-tasks) |
 | `update_progress` | Tick checklist items (by index or text), add items, post a note |
 | `finish_task` | Summary + PR link, move to review (or Done with `done: true` and the *finish* permission) |
 | `close_task` | Won't do (duplicate, obsolete, out of scope): posts the reason and moves the task to **Not planned**. Needs the *close* permission, off by default |

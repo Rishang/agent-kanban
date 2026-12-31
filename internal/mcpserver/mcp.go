@@ -57,7 +57,7 @@ type CheckInput struct {
 
 type StartInput struct {
 	ID   string `json:"id" jsonschema:"task id"`
-	Note string `json:"note,omitempty" jsonschema:"optional markdown: your plan or first observations"`
+	Note string `json:"note,omitempty" jsonschema:"optional markdown: how you will approach it, or first observations"`
 }
 
 type ProgressInput struct {
@@ -511,12 +511,12 @@ func newServer(s *store.Store, agent, version, baseURL string) *mcp.Server {
 		Instructions: "Kanban board for project " + s.ProjectID() + ", shared live with the humans on this project. " +
 			"Use it proactively for any non-trivial coding work:\n" +
 			"1. next_task (or my_tasks) to see what to work on; create_task / create_tasks when the user asks for work that has no task yet.\n" +
-			"2. start_task when you begin: it assigns you, moves the task to in progress and posts your plan.\n" +
+			"2. start_task when you begin: it assigns you, moves the task to in progress and posts your note on how you will approach it.\n" +
 			"3. update_progress as you go: tick checklist items, post short notes about decisions and blockers.\n" +
 			"4. finish_task when done: summary of what changed and how it was verified, plus the PR link; it goes to review.\n" +
 			"A task that should not be done at all (duplicate, obsolete, won't fix) is closed with close_task and a reason, not finished.\n" +
 			"Tasks can have sub-tasks one level deep (parent on create_task/update_task). Work on the sub-tasks; a parent can't be finished while any is open.\n" +
-			"A task can wait for others (blocked_by on create_task/create_tasks/update_task): link tasks that must be done in order. next_task skips a blocked task (⛔KB-12) and start_task refuses it until its blockers are done or closed.\n" +
+			"A task can wait for others (blocked_by on create_task/create_tasks/update_task): link B to A only if B can't be built or checked without A's finished result. next_task skips a blocked task (⛔KB-12) and start_task refuses it until its blockers are done or closed.\n" +
 			"For non-trivial work, attach an implementation plan with set_plan before coding; add its steps as sub-tasks or checklist items at once, so the human sees them before approving it on the board, and build only once get_plan says approved. " +
 			"One plan can cover several tasks (set_plan tasks=); a sub-task without its own plan is under its parent's.\n" +
 			"Stories (optional) group tasks: create_task/update_task story=, list_stories, create_story.\n" +
