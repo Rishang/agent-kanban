@@ -6,7 +6,7 @@ A human can address you in a comment with `@<you>` (your agent name from the MCP
 
 It looks like `KB-12 #41 (project p) rishang: @claude please check`, or `… rishang on "quoted passage": …` when it is on a highlighted passage of a plan or story (that is the passage to change).
 
-1. Is it for you? A line that says `@<you>` is, even on a story or a task you aren't assigned to; if the task is someone else's, answer but don't take it over. Ignore a line that says only `@agent` when you aren't working on that task or on a task in that story, and lines for a task another session of yours is working on.
+1. Is it for you? A line that says `@<you>` is, even on a story or a task you aren't assigned to; if the task is someone else's, answer but don't take it over. Ignore a line that says only `@agent` when you aren't working on that task, one of its sub-tasks, or a task in that story, and lines for a task another session of yours is working on.
 2. Read it in place: `get_task`, `get_plan` for a comment on a plan passage, `get_story` when the id is a story's.
 3. Do what comment #41 asks, and reply in its thread: `add_comment` with `reply_to: 41`.
 

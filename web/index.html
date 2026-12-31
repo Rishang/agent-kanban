@@ -513,8 +513,8 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .g-card .col { display: inline-flex; align-items: center; gap: 5px; max-width: 60%; }
 .g-card .col span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g-card .col .swatch { flex: none; }
-.g-card .title { flex: 1; min-height: 0; margin-bottom: 4px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.g-card .meta { flex-wrap: nowrap; min-height: 18px; white-space: nowrap; }
+.g-card .title { flex: 0 1 auto; min-height: 0; margin-bottom: 4px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.g-card .meta { margin-top: auto; flex-wrap: nowrap; min-height: 18px; white-space: nowrap; }
 .g-card .progress { flex: none; margin-top: 5px; }
 .g-ready { color: var(--ok); font-weight: 500; }
 .g-list-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; background: none; border: 0; border-radius: 5px; padding: 1px 3px; cursor: pointer; }
@@ -2071,7 +2071,7 @@ const Drawer = {
         .map(s => ({ ...s, opts: ranked.filter(o => !s.rows.some(r => r.k.id === o.id && !r.via)) }));
     });
     // blocked_by is saved as a whole list: one change at a time, each made to the list as the server has it now, or
-    // two quick ones (or an agent's in between) would undo each other.
+    // two quick ones would undo each other. Another window or an agent that saves between the read and the save still can.
     let depQ = Promise.resolve();
     function setDep(s, k, on) {
       const proj = S.proj, open = t.value.id, [x, id] = s.key === 'by' ? [t.value, k.id] : [k, open], text = depText[s.key];

@@ -263,4 +263,23 @@ func TestStarted(t *testing.T) {
 			t.Errorf("started(%q) = %v", id, got)
 		}
 	}
+	for board, want := range map[string]string{
+		"todo doing blocked review done": "doing review done", // blocked tasks may be parked between in progress and review
+		"todo doing stage done":          "doing done",        // no review column
+		"review todo doing done":         "doing done",        // review before in progress
+	} {
+		var cs []store.Column
+		for _, id := range strings.Fields(board) {
+			cs = append(cs, store.Column{ID: id, Name: id})
+		}
+		var got []string
+		for _, c := range cs {
+			if started(cs, c.ID) {
+				got = append(got, c.ID)
+			}
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("board %q: started in %v, want %q", board, got, want)
+		}
+	}
 }

@@ -431,13 +431,24 @@ func inProgress(cols []store.Column, id string) bool {
 	return ok && doing.ID == id || i >= 0 && store.ColRole(cols, i) == "in_progress"
 }
 
-// started reports whether a task in column id has been started: it is in progress, in an open column after that, such
-// as review, or done.
+// started reports whether a task in column id has been started: it is in progress, done, or in review or an open
+// column after it. A column between in progress and review doesn't count: it may be one for blocked tasks.
 func started(cols []store.Column, id string) bool {
 	at := func(id string) int { return slices.IndexFunc(cols, func(c store.Column) bool { return c.ID == id }) }
 	doing, ok := store.ColByRole(cols, "in_progress")
 	done, _ := store.DoneColumn(cols)
-	return inProgress(cols, id) || id == done.ID || ok && at(id) > at(doing.ID) && !store.Finished(cols)[id]
+	if inProgress(cols, id) || id == done.ID {
+		return true
+	}
+	if !ok || store.Finished(cols)[id] {
+		return false
+	}
+	for i := at(doing.ID) + 1; i <= at(id); i++ {
+		if store.ColRole(cols, i) == "review" {
+			return true
+		}
+	}
+	return false
 }
 
 // blockedNote tells an agent that goes on with a task which of its blockers are open (again); "" for none.

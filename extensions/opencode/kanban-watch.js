@@ -39,7 +39,7 @@ export default {
         await ctx.session.prompt({
           sessionID,
           delivery: "queue",
-          text: `Board comment for you: ${line}\nIf it names you, or you are working on the task, read it (get_task; get_plan when it quotes a plan passage; get_story when the id is a story's), do what the comment asks, and reply in its thread with reply_to; don't take over a task assigned to someone else. Otherwise ignore it.`,
+          text: `Board comment for you: ${line}\nIf it names you, or you are working on the task, one of its sub-tasks, or a task in the story, read it (get_task; get_plan when it quotes a plan passage; get_story when the id is a story's), do what the comment asks, and reply in its thread with reply_to; don't take over a task assigned to someone else. Otherwise ignore it.`,
         });
       } catch (err) {
         console.error("agent-kanban watch:", err);

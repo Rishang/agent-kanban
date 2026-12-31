@@ -52,6 +52,8 @@ A sub-task also waits for what its parent waits for.
 - The drawer has **Blocked by** (what this task waits for) and **Blocks** (what waits for it). Add and remove links in
   either one.
 - Agents can't start a blocked task, and `next_task` skips it. You can still move it yourself.
+- Renamed your columns? Keep `progress`, `doing`, `wip` or `active` in the name of the in-progress one. Without it, the
+  second open column counts as in progress, and agents can start blocked tasks that are there.
 - A link that makes a loop is refused, also through a parent or a sub-task.
 - Deleting a task removes its links.
 

@@ -10,7 +10,7 @@ A **story** is a larger piece of work on the board: it groups tasks, and with th
 A plan attaches to tasks, never to the story itself. To plan a story, use the `kanban-plan` skill on its tasks; if it has none, create them with `story=<id>` first.
 
 Rules the board enforces:
-- A task is in at most one story. A **sub-task is always in its parent's story**: moving a parent moves its sub-tasks. To move one sub-task alone it has to leave its parent, so ask the user first: `update_task id parent="" story=<id>` makes it a top-level task, `parent=<task id>` puts it under a task of the other story.
+- A task is in at most one story. A **sub-task is always in its parent's story**: moving a parent moves its sub-tasks. To move one sub-task alone it has to leave its parent, so ask the user first: `update_task id parent="" story=<id>` makes it a top-level task, `parent=<task id>` puts it under a task of the other story. Out of its parent it no longer waits for what the parent waits for; if it still should, pass `blocked_by` in the same call with those ids and its own (the list is replaced).
 - A story's **status** (`open`, `in-progress`, `done`, `closed`) is set by a human on the board. Never try to set it: asked to close or finish a story, tell the user to pick its status in the Stories view. Its progress (tasks done or closed, plans implemented) follows the tasks by itself.
 - Story ids are the project's prefix plus `S` (`KBS-9`; tasks are `KB-12`). They share the task counter, so `9` works too.
 
