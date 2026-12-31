@@ -6,6 +6,7 @@ import (
 )
 
 // ColRole is a column's place in the workflow: its explicit role (done, closed), else a guess from its id/name and position.
+// web/index.html (doingCols) guesses the in-progress columns the same way: change both.
 func ColRole(cols []Column, i int) string {
 	if cols[i].Role != "" {
 		return cols[i].Role
@@ -40,4 +41,15 @@ func ColByRole(cols []Column, role string) (Column, bool) {
 		}
 	}
 	return Column{}, false
+}
+
+// NewTaskColumn is the column a task gets when none is given: the board's default, or the first open one if that is gone.
+func NewTaskColumn(cols []Column, st Settings) string {
+	if slices.ContainsFunc(cols, func(c Column) bool { return c.ID == st.DefaultCol }) {
+		return st.DefaultCol
+	}
+	if c, ok := StartColumn(cols); ok {
+		return c.ID
+	}
+	return cols[0].ID
 }

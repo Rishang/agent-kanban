@@ -839,13 +839,7 @@ func (s *Store) CreateTask(who, via string, in TaskInput) (t Task, err error) {
 			return Event{}, errors.New("title is required")
 		}
 		if in.Column == "" {
-			in.Column = d.st.DefaultCol
-			if d.checkCol(in.Column) != nil {
-				in.Column = d.cols[0].ID
-				if c, ok := StartColumn(d.cols); ok {
-					in.Column = c.ID
-				}
-			}
+			in.Column = NewTaskColumn(d.cols, d.st)
 		}
 		if in.Priority == "" {
 			in.Priority = "medium"
@@ -1012,7 +1006,11 @@ func (s *Store) UpdateTask(who, via string, p TaskPatch) (t Task, err error) {
 			if err := s.setBlockers(tx, &t, ids, t.Parent != parent); err != nil {
 				return Event{}, err
 			}
-			if !slices.Equal(old, t.BlockedBy) {
+			if slices.Equal(old, t.BlockedBy) {
+				if p.BlockedBy != nil { // sent again as it is: fine, as for labels
+					changed = append(changed, "blocked by")
+				}
+			} else {
 				changed = append(changed, fmt.Sprintf("blocked by %s → %s", cmp.Or(strings.Join(old, ", "), "nothing"), cmp.Or(strings.Join(t.BlockedBy, ", "), "nothing")))
 			}
 		}

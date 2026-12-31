@@ -254,3 +254,13 @@ func TestPlanCommentsText(t *testing.T) {
 		t.Fatalf("PlainComments = %+v", got)
 	}
 }
+
+func TestStarted(t *testing.T) {
+	cs := []store.Column{{ID: "backlog", Name: "Backlog"}, {ID: "todo", Name: "To do"}, {ID: "doing", Name: "In progress"}, {ID: "review", Name: "Review"},
+		{ID: "stage", Name: "Staging"}, {ID: "done", Name: "Done", Role: store.RoleDone}, {ID: "no", Name: "Not planned", Role: store.RoleClosed}}
+	for id, want := range map[string]bool{"": false, "backlog": false, "todo": false, "doing": true, "review": true, "stage": true, "done": true, "no": false} {
+		if got := started(cs, id); got != want {
+			t.Errorf("started(%q) = %v", id, got)
+		}
+	}
+}

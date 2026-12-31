@@ -246,7 +246,7 @@ flowchart LR
 
 Every factory stores the same tables:
 - `meta`: settings, counters, sync marks
-- `projects`, `columns`, `labels`, `stories`, `plans`, `tasks` (`story` links a task to its story, `plan_id` to its plan), `comments`, `events`, `members`
+- `projects`, `columns`, `labels`, `stories`, `plans`, `tasks` (`story` links a task to its story, `plan_id` to its plan, `blocked_by` to the tasks it waits for), `comments`, `events`, `members`
 
 Each project's per-project storage setting (Settings → Data) adds copies on top of any factory:
 
@@ -298,7 +298,7 @@ erDiagram
 - **Blocked is worked out on read**, never stored: `OpenBlockers` gives each task its own and its parent's blockers that are not in a finished column (`Finished`: done or closed). An id that no longer exists counts as finished. A parent's open sub-tasks are a separate rule (`openSubs` in MCP).
 - **Loops are refused** (`setBlockers`, `checkImportBlockers`). A task waits for its own blockers, its parent's blockers and its sub-tasks. The check ignores columns, since a finished task can be reopened. It runs when links are added or the parent changes, and looks only for loops through that task or its sub-tasks, so a loop an older server left elsewhere blocks no other edit. Removing links is always allowed.
 - **Deleting tasks** takes them off the other lists (`dropGoneBlockers`, called by `deleteTasks`). An older server on a shared database doesn't, which is why a missing id counts as finished.
-- **Only agents are held back:** MCP refuses to start a blocked task, and `next_task` skips it. A task already in progress continues with a note. The store and `/api` don't check, so a person can start one.
+- **Only agents are held back:** MCP refuses to start a blocked task, or to finish one that was never started (`started`), and `next_task` skips it. A task started before its blocker was reopened continues with a note. The store and `/api` don't check, so a person can start one.
 
 ## Stories (`stories.go`)
 

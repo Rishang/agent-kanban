@@ -225,8 +225,8 @@ A task can wait for other tasks. Set **Blocked by** in its drawer, or let your a
   A sub-task also waits for what its parent waits for.
 - **On the board:** a blocked card shows a lock and the tasks it waits for. The drawer has **Blocked by** and
   **Blocks**, and you can add and remove links in both. You can still move a blocked card yourself.
-- **Agents:** `next_task` skips blocked tasks, and `start_task` and `move_task` refuse to start one. A task already in
-  progress continues, with a note. Agents can change links; **Activity** shows the old and the new list.
+- **Agents:** `next_task` skips blocked tasks. Agents can't start one, create one in progress, or finish one that was
+  never started. Work that was started before continues, with a note, also when a review asks for changes. Agents can change links; **Activity** shows the old and the new list.
 - **Loops are refused**, also through a parent or a sub-task: `KB-12 can't wait for KB-14: that is a loop (KB-12 → KB-14 → KB-12)`.
 - **Deleting a task** removes it from the lists of the tasks that waited for it.
 - **Upgrading:** upgrade every machine on a shared board together. Board documents (`state export`, S3/folder) move to

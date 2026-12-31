@@ -45,7 +45,7 @@ MCP.
 | `create_task` | One task. `parent` makes a sub-task, `story` puts it in a story, `blocked_by` lists the tasks it waits for |
 | `create_tasks` | Up to 50 at once, with an error per failed item. `blocked_by` also takes the title of an earlier item in the same call |
 | `update_task` | Change only the fields passed; labels, checklist and `blocked_by` replace the whole list (an empty `blocked_by` clears it) |
-| `move_task` | Move to another column, or reorder within one (`before` = task id). Moving a blocked task to in progress is refused |
+| `move_task` | Move to another column, or reorder within one (`before` = task id). A blocked task that isn't started can't go to in progress, review or done |
 | `check_item` | Tick or untick one checklist item |
 | `delete_task` | Permanently delete a task. Needs the *delete* permission, off by default |
 
@@ -54,9 +54,10 @@ MCP.
 A task is blocked while a task in its `blocked_by`, or in its parent's, is not done or closed.
 
 - `next_task` skips it. When nothing else is left, it says which tasks are blocked and by what.
-- `start_task`, and `move_task` to in progress, refuse it and change nothing:
+- `start_task` refuses it and changes nothing, and so do `move_task`, `create_task` and `create_tasks` to in progress,
+  review or done, and `finish_task` on a task that was never started:
   `KB-14 is blocked by KB-12 [review]. Pick another task (next_task), or ask the user`.
-- A task already in progress continues; the reply names the task that is not finished.
+- A task that was started before its blocker was reopened continues, also after a review; the reply names the task that is not finished.
 - A link that makes a loop is refused, also through a parent or a sub-task.
 - In `create_tasks`, an item that names a failed item fails too. If two earlier items share the title, use an id.
 

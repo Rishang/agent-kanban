@@ -1046,10 +1046,10 @@ mark.pc.flash { animation: pcflash 1.4s; }
           <a href="#" class="sub" :class="{ fin: finished(k) }" @click.prevent="openTask(k.id)">
             <i class="swatch" :style="{ background: colColor(k.column) }"></i><span class="sid">{{ k.id }}</span><span class="st">{{ k.title }}</span>
             <span class="cn">{{ colName(k.column) }}{{ via ? ' · from ' + via : '' }}</span></a>
-          <button v-if="!via" class="icon-btn" title="Remove link" :aria-label="s.name + ' ' + k.id + ': remove link'" @click="setDep(s, k, false)">✕</button></div></div>
+          <button v-if="!via" class="icon-btn" title="Remove link" :aria-label="s.name + ' ' + k.id + ': remove link'" @click="setDep(s, k, false); $event.target.closest('.d-sec').querySelector('.add-line').focus()">✕</button></div></div>
         <input class="add-line" v-model="depText[s.key]" :list="'dep-' + s.key" placeholder="+ Add task by id or title" :aria-label="s.name + ': add a task by id or title'"
-          @input="pickDep(s)" @keydown.enter="addDep(s)" @keydown.esc.stop="depText[s.key] = ''; $event.target.blur()">
-        <datalist :id="'dep-' + s.key"><option v-for="x in s.opts" :key="x.id" :value="depLabel(x)"></option></datalist></div>
+          @focus="depFocus = s.key" @blur="depFocus = ''" @input="pickDep(s)" @keydown.enter="addDep(s)" @keydown.esc.stop="depText[s.key] = ''; $event.target.blur()">
+        <datalist :id="'dep-' + s.key"><option v-for="x in depFocus === s.key ? s.opts : []" :key="x.id" :value="depLabel(x)"></option></datalist></div>
 
       <div class="d-sec"><h4>Comments · {{ t.comments.length }}</h4>
         <kb-thread :item="t" /></div>
@@ -1627,9 +1627,9 @@ function sorted(list) {
 // ---------- Side panel: Activity timeline or by-task tree, connected agents, tools ----------
 const TOOLS = [
   ['get_board()', 'Call first: columns, labels, members, priorities, permissions'], ['next_task()', 'What to work on next, with the reason'],
-  ['start_task(id, note?)', 'Assign, move to in progress, post the plan'], ['update_progress(id, done?, add?, note?)', 'Tick or add checklist items, post a note'],
+  ['start_task(id, note?)', 'Assign, move to in progress, post how it will be done'], ['update_progress(id, done?, add?, note?)', 'Tick or add checklist items, post a note'],
   ['finish_task(id, summary, link?, done?)', 'Summary + link, move to review (or Done)'], ['close_task(id, reason)', 'Won’t do: reason + move to Not planned'], ['my_tasks()', 'Your open tasks'],
-  ['list_tasks(column?, assignee?, label?, q?)', 'Filtered task list'], ['get_task(id)', 'Description, checklist, comments'],
+  ['list_tasks(column?, assignee?, label?, q?)', 'Filtered task list'], ['get_task(id)', 'Description, checklist, links, comments'],
   ['list_labels()', 'Labels with task counts'], ['create_task(title, …)', 'One task'], ['create_tasks(tasks)', 'Up to 50 tasks'],
   ['update_task(id, fields…)', 'Edit fields'], ['move_task(id, column, before?)', 'Move a task'], ['check_item(id, item, done)', 'Tick one checklist item'],
   ['add_comment(id, text)', 'Markdown comment'], ['delete_task(id)', 'Off by default'],
@@ -1980,7 +1980,7 @@ const Drawer = {
       await load(); e?.target?.focus(); // stay in the box for the next one
     }
     // The two link lists. "Blocks" is the other tasks' blocked_by, so it is saved on them.
-    const depText = Vue.reactive({ by: '', blocks: '' });
+    const depText = Vue.reactive({ by: '', blocks: '' }), depFocus = Vue.ref(''); // only the list in use gets its options: there is one per task
     const depLabel = x => x.id + ' ' + x.title;
     const deps = Vue.computed(() => {
       const x = t.value; if (!x) return [];
@@ -2124,7 +2124,7 @@ const Drawer = {
     return { t, title, desc, plan, link, saveLink, editingDesc, ckText, labelText, copied, titleEl, descEl, done, freeLabels,
       closeTask, patch, onTitle, endTitle, cancelTitle, editDesc, onDesc, finishDesc, onDescClick, onKey,
       toggleCheck, removeCheck, addCheck, addLabel, move, setHuman, copyLink, toggleWide, wide, deleteTask,
-      subs, parentTask, parentOpts, subText, addSub, deps, depText, depLabel, setDep, pickDep, addDep, editingPlan, planEl, setPlan, takeOffPlan, sharers, planLeads, addToPlan, openTask, editPlan, finishPlan, grow, openPlan };
+      subs, parentTask, parentOpts, subText, addSub, deps, depText, depFocus, depLabel, setDep, pickDep, addDep, editingPlan, planEl, setPlan, takeOffPlan, sharers, planLeads, addToPlan, openTask, editPlan, finishPlan, grow, openPlan };
   },
 };
 

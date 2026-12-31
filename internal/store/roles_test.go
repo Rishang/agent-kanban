@@ -140,3 +140,12 @@ func TestDoneColumnFallback(t *testing.T) {
 		t.Fatalf("finished = %v", f)
 	}
 }
+
+func TestNewTaskColumn(t *testing.T) {
+	cols := []Column{{ID: "no", Name: "Not planned", Role: RoleClosed}, {ID: "todo", Name: "To do"}, {ID: "done", Name: "Done", Role: RoleDone}}
+	for def, want := range map[string]string{"done": "done", "gone": "todo", "": "todo"} {
+		if got := NewTaskColumn(cols, Settings{DefaultCol: def}); got != want {
+			t.Errorf("default %q: %q, want %q", def, got, want)
+		}
+	}
+}

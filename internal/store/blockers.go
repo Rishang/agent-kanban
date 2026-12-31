@@ -40,6 +40,14 @@ func cleanIDs(ids []string) []string {
 	return out
 }
 
+func idSet(ts []Task) map[string]bool {
+	ids := map[string]bool{}
+	for _, t := range ts {
+		ids[t.ID] = true
+	}
+	return ids
+}
+
 // taskLinks loads only what makes tasks wait for each other: each task's id, parent and blockers.
 func taskLinks(q querier, pid string) ([]Task, error) {
 	rows, err := q.Query(`SELECT id,parent,blocked_by FROM tasks WHERE project=? ORDER BY pos`, pid)
@@ -67,10 +75,7 @@ func (s *Store) setBlockers(q querier, t *Task, ids []string, moved bool) error 
 	if err != nil {
 		return err
 	}
-	known := map[string]bool{}
-	for _, o := range ts {
-		known[o.ID] = true
-	}
+	known := idSet(ts)
 	next, added := []string{}, false
 	for _, id := range cleanIDs(ids) {
 		had := slices.Contains(t.BlockedBy, id)
@@ -172,10 +177,7 @@ func dropGoneBlockers(tx *sql.Tx, pid string) error {
 	if err != nil {
 		return err
 	}
-	known := map[string]bool{}
-	for _, t := range ts {
-		known[t.ID] = true
-	}
+	known := idSet(ts)
 	for _, t := range ts {
 		left := slices.DeleteFunc(slices.Clone(t.BlockedBy), func(id string) bool { return !known[id] })
 		if len(left) == len(t.BlockedBy) {
@@ -190,10 +192,7 @@ func dropGoneBlockers(tx *sql.Tx, pid string) error {
 
 // checkImportBlockers applies the same rules to an import file: blockers exist in it, aren't the task itself and make no loop.
 func checkImportBlockers(ts []Task) error {
-	known := map[string]bool{}
-	for _, t := range ts {
-		known[t.ID] = true
-	}
+	known := idSet(ts)
 	for i := range ts {
 		t := &ts[i]
 		t.BlockedBy = cleanIDs(t.BlockedBy)

@@ -405,6 +405,9 @@ func TestBlockedTools(t *testing.T) {
 		call("move_task", `{"id":"2","column":"In Progress"}`, "KB-2 is blocked by KB-1 [todo]"),
 		call("create_task", `{"title":"Sneak","column":"doing","blocked_by":["1"]}`, "is blocked by KB-1 [todo]"),
 		call("create_task", `{"title":"Sneak","column":"doing","parent":"2"}`, "is blocked by KB-1 [todo]"),
+		call("create_task", `{"title":"Sneak","column":"review","blocked_by":["1"]}`, "is blocked by KB-1 [todo]"),
+		call("move_task", `{"id":"3","column":"review"}`, "KB-3 is blocked by KB-1 [todo]"),
+		call("finish_task", `{"id":"3","summary":"done"}`, "KB-3 is blocked by KB-1 [todo]"), // it was never started
 		call("next_task", `{}`, "Nothing to pick up: 1 task(s) are blocked: KB-3 by KB-1"),
 		call("list_tasks", `{}`, `"Page" ⛔KB-1`, `"Part" ↳KB-2 ⛔KB-1`),
 		call("get_task", `{"id":"2"}`, "waits for: KB-1 [todo]"),
@@ -432,8 +435,10 @@ func TestBlockedTools(t *testing.T) {
 	if err := s.SaveSettings("me", b.Settings); err != nil {
 		t.Fatal(err)
 	}
-	if t2, _ := s.Task("KB-2"); t2.Assignee != "" || t2.Column != "todo" {
-		t.Errorf("a refused start changed the task: %+v", t2)
+	for _, id := range []string{"KB-2", "KB-3"} {
+		if o, _ := s.Task(id); o.Assignee != "" || o.Column != "todo" || len(o.Comments) != 0 {
+			t.Errorf("a refused start or finish changed the task: %+v", o)
+		}
 	}
 
 	move("KB-1", "review")
@@ -446,8 +451,11 @@ func TestBlockedTools(t *testing.T) {
 	const note = "note: KB-1 [todo], which this waits for, is not finished"
 	call("start_task", `{"id":"3"}`, "Started KB-3", note)
 	call("next_task", `{}`, "Next: KB-3", note)
+	call("finish_task", `{"id":"3","summary":"done"}`, "Finished KB-3")
+	call("start_task", `{"id":"3"}`, "Started KB-3", note) // changes asked for in review
 
 	call("update_task", `{"id":"2","blocked_by":["kb-3"]}`, "KB-2 can't wait for its own sub-task KB-3")
+	call("update_task", `{"id":"2","blocked_by":["1"]}`, "Updated KB-2") // as it is: a retry is no error
 	call("update_task", `{"id":"2","blocked_by":[]}`, "Updated KB-2")
 	if out := call("get_task", `{"id":"2"}`); strings.Contains(out, "waits for") {
 		t.Errorf("the links were not cleared: %s", out)
@@ -466,8 +474,8 @@ func TestCreateTasksLinks(t *testing.T) {
 		{"title":"After twin","blocked_by":["Twin"]},
 		{"title":"Too early","blocked_by":["Last"]},
 		{"title":"Last","blocked_by":["2"]}]}`, "Content-Type: application/json")
-	for _, w := range []string{"Created 5 task(s)", "4 failed", `"Bad", an earlier item, was not created`, `more than one earlier item is titled "Twin"`,
-		`"Last" is neither a task's id nor the title of an earlier item`} {
+	for _, w := range []string{"Created 5 task(s)", "4 failed", `"Bad" is neither a task's id nor the title of an earlier item that was created`, `more than one earlier item is titled "Twin"`,
+		`"Last" is neither a task's id`} {
 		if !strings.Contains(out, w) {
 			t.Errorf("no %q in\n%s", w, out)
 		}

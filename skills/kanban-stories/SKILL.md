@@ -24,7 +24,7 @@ If you have the board's other tools (`list_tasks`, `create_task`) but not `list_
 | One story | `get_story id`: description, progress, its tasks with each plan's status and version (human-only tasks are hidden), and its comments with ids |
 | Create | `list_stories` first to avoid a duplicate, then `create_story title description? labels?` (needs the create permission). A new story is empty |
 | Put a task in a story | `update_task id story=<story id>` (moves its sub-tasks too). For new tasks, `story=<id>` on `create_task`; to split a story into tasks, on every item of `create_tasks` |
-| Take a task out | `update_task id story=""` (its sub-tasks leave too) |
+| Take a task out | `update_task id story=""` (its sub-tasks leave too). One sub-task alone has to leave its parent as well: ask the user first, then `update_task id parent="" story=""` |
 | Rename / edit | `update_story id title? description? labels?` (needs the edit permission) |
 | Comment | `add_comment id=<story id> text` (needs the comment permission); `reply_to=<#id>` answers a comment |
 | Delete | see below |

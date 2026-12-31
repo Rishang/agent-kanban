@@ -24,7 +24,7 @@ If `get_plan` ends with "Open comments on passages of this plan", reviewers sele
 
 If the steps changed, bring the board in step in the same go: rename or add sub-tasks, replace the checklist with `update_task`, and keep the plan's `Breakdown:` line the same as the links (`get_task` shows "waits for" and "holds up").
 
-- A sub-task that is replaced: first link the tasks that waited for it to the new one, and only then close the old one. A closed or deleted task counts as finished, so in the other order they would open too early.
+- A sub-task that is replaced: first link the tasks that waited for it to the new one, and only then close the old one (without `+close`, ask the user to delete it). A closed or deleted task counts as finished, so in the other order they would open too early.
 - A sub-task that is no longer needed: `close_task` if you have `+close`, otherwise ask the user to delete it.
 - An order that no longer holds: remove that link. `update_task blocked_by` replaces the whole list, so pass the ones to keep.
 
