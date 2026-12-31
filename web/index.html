@@ -11,6 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/marked@18.2.0/lib/marked.umd.js" integrity="sha384-DDYDxilZ1LlqPSbaRHlrwh12h+3fUewuQj7HjscrZIWt5bGyQ+n0DHtIoZE3i3zU" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.4.17/dist/purify.min.js" integrity="sha384-P0JNneQf81HOl9VwNXK76cQ9VMD6Nfsnepxb0cCOg8+UzEdzgPHAPV4wVQrvYQSx" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/vue@3.5.45/dist/vue.global.prod.js" integrity="sha384-K2FjvpG1y48yCE+7CBPhnKc16ShPmT3dlNwvoA3dhjV18+L5ugI0P8PWPvdjm/Fa" crossorigin="anonymous"></script>
+<script src="graph.js"></script>
 <style>
 :root {
   color-scheme: light dark;
@@ -487,6 +488,46 @@ option .avatar, selectedcontent .avatar { width: 18px; height: 18px; }
 .pv .size, .pv-size { font-size: 12px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin-left: 6px; color: var(--muted); }
 /* ---- plans view: the board's second view (rail → Plans); list column + plan column */
 .plan-list { flex: 0 0 300px; min-width: 260px; }
+/* ---- graph view (rail → Graph): a lane per story, cards placed by graph.js, arrows behind them */
+.graph { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.graph .col-head { padding: 0 2px 12px; }
+.graph .col-head .wip { font-weight: 400; font-size: 12px; }
+.g-scroll { flex: 1; min-height: 0; overflow: auto; border-radius: 12px; }
+.g-world { position: relative; min-width: 100%; }
+.g-lane { position: absolute; left: 0; right: 0; background: var(--col); border-radius: 12px; }
+.g-name { position: sticky; left: 14px; display: inline-flex; align-items: baseline; gap: 8px; max-width: min(560px, 100vw - 100px); padding: 10px 0 0; font-size: 12px; white-space: nowrap; color: var(--muted); }
+.g-name button { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0; background: none; border: 0; cursor: pointer; }
+.g-name code { font: 11px var(--mono); padding: 0; }
+.g-name b { color: var(--text); font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.g-name button:hover b { color: var(--accent); }
+.g-arrows { position: absolute; left: 0; top: 0; pointer-events: none; }
+.g-arrows path { fill: none; stroke: color-mix(in srgb, var(--muted) 60%, transparent); stroke-width: 1.5; }
+.g-arrows path.hot { stroke: var(--accent); stroke-width: 2.2; }
+.g-arrows path.implied { stroke-dasharray: 5 4; }
+.g-arrows marker path { fill: var(--muted); stroke: none; }
+.g-arrows marker path.hot { fill: var(--accent); stroke: none; }
+.g-card { position: absolute; display: flex; flex-direction: column; }
+.g-card.near { border-color: var(--accent); }
+.g-card.picked { box-shadow: 0 0 0 2px var(--accent); }
+.g-card.dim, .g-stub.dim { opacity: .3; }
+.g-card .col { display: inline-flex; align-items: center; gap: 5px; max-width: 60%; }
+.g-card .col span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.g-card .col .swatch { flex: none; }
+.g-card .title { flex: 1; min-height: 0; margin-bottom: 4px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.g-card .meta { flex-wrap: nowrap; min-height: 18px; white-space: nowrap; }
+.g-card .progress { flex: none; margin-top: 5px; }
+.g-ready { color: var(--ok); font-weight: 500; }
+.g-list-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; background: none; border: 0; border-radius: 5px; padding: 1px 3px; cursor: pointer; }
+.g-list-btn:hover { background: var(--hover); color: var(--text); }
+.g-list-btn .ico { transition: transform .15s; }
+.g-list-btn[aria-expanded=true] .ico { transform: rotate(180deg); }
+.g-stub { position: absolute; display: flex; justify-content: space-between; align-items: center; padding: 0 12px; background: none; border: 1px dashed var(--ok); border-radius: 10px; color: var(--ok); font-size: 12.5px; cursor: pointer; }
+.g-stub.near { border-color: var(--accent); }
+.g-stub:hover { background: var(--hover); }
+.g-stub small { color: var(--muted); }
+.g-list { position: absolute; z-index: 2; max-height: 260px; overflow-y: auto; margin: 0; padding: 8px 12px; list-style: none; font-size: 12.5px; background: var(--card); border: 1px solid var(--muted); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+.g-list li { display: flex; gap: 8px; padding: 3px 0; overflow-wrap: anywhere; }
+.g-list li.fin { color: var(--muted); }
 /* Stories: the third view. Story cards on the left, the open story's tasks, plans and progress beside them. */
 .story-tag { font-size: 11px; color: var(--muted); border: 1px dashed var(--border); border-radius: 999px; padding: 0 6px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .story-doc { flex: 1 1 auto; min-width: 0; }
@@ -654,6 +695,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
   <button id="rStories" :class="{ on: S.view === 'stories' }" @click="openStory()" title="Stories" aria-label="Stories"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 7h7M9 11h5"/></svg></button>
   <button id="rPlans" :class="{ on: S.view === 'plans', dot: awaiting }" @click="openPlan()" title="Plans" aria-label="Plans"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg></button>
   <button id="rBoard" :class="{ on: S.view === 'board' }" @click="showBoard()" title="Board" aria-label="Board" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7v7M12 7v4M16 7v9"/></svg></button>
+  <button id="rGraph" :class="{ on: S.view === 'graph' }" @click="showGraph()" title="Graph: which task waits for which" aria-label="Graph"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h6v6H3zM15 15h6v6h-6zM15 3h6v6h-6zM9 6h6M6 9v9h9"/></svg></button>
   <div class="fill"></div>
   <button id="rProjects" :class="{ on: S.projOpen }" @click="toggleProjects()" title="Projects (p)" aria-label="Projects"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/></svg></button>
   <button id="settingsBtn" @click="openSettings()" title="Settings (,)" aria-label="Settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
@@ -666,6 +708,7 @@ mark.pc.flash { animation: pcflash 1.4s; }
   <section class="board" id="board" v-show="S.view === 'board'"><kb-board></kb-board></section>
   <section class="board" id="storiesView" v-show="S.view === 'stories'" aria-label="Stories"><kb-stories></kb-stories></section>
   <section class="board" id="plansView" v-show="S.view === 'plans'" aria-label="Plans"><kb-plans></kb-plans></section>
+  <section class="board" id="graphView" v-show="S.view === 'graph'" aria-label="Graph"><kb-graph></kb-graph></section>
   <aside class="side" v-show="S.sidePanel"><kb-side></kb-side></aside>
 </main>
 </div>
@@ -936,6 +979,35 @@ mark.pc.flash { animation: pcflash 1.4s; }
       <input v-if="quickCol === c.id" :ref="el => quickEl = el" v-model="quickText" placeholder="Task title, Enter to add · Esc to cancel"
         @keydown.enter="addQuick(c.id)" @keydown.esc.stop="quickCol = null" @blur="quickText.trim() || (quickCol = null)">
       <button v-else @click="openQuick(c.id)">+ Add task</button>
+    </div>
+  </div>
+</script>
+<script type="text/x-template" id="tpl-graph">
+  <div class="graph">
+    <div class="col-head">Graph <span v-if="L?.total" class="wip">{{ L.total }} linked task{{ L.total > 1 ? 's' : '' }}{{ L.hidden ? ' · ' + L.hidden + ' without links ' + (L.hidden > 1 ? 'are' : 'is') + ' hidden' : '' }}</span></div>
+    <div v-if="L && !L.total" class="empty">No linked tasks yet. Open a task and use “Blocked by” to say which task it waits for; agents set links too.</div>
+    <div v-else-if="L" class="g-scroll" @click="onBlank">
+      <div class="g-world" :style="{ width: L.width + 'px', height: L.height + 'px' }">
+        <div v-for="l in L.lanes" :key="l.id" class="g-lane" :style="{ top: l.top + 'px', height: l.height + 'px' }">
+          <div class="g-name"><button v-if="l.id" :data-story="l.id" title="Open the story"><code>{{ l.id }}</code><b>{{ storyById(l.id)?.title }}</b></button><b v-else>No story</b>
+            <span title="Of the linked tasks in this lane">{{ l.done }}/{{ l.count }} done</span></div></div>
+        <svg class="g-arrows" :width="L.width" :height="L.height" aria-hidden="true">
+          <defs><marker v-for="m in ['', 'hot']" :key="m" :id="'g-tip' + m" viewBox="0 0 8 8" refX="0" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path :class="m" d="M0 0l8 4-8 4z"/></marker></defs>
+          <path v-for="e in arrows" :key="e.key" :data-arrow="e.key" :d="e.d" :class="{ hot: e.hot, implied: e.implied }" :marker-end="e.hot ? 'url(#g-tiphot)' : 'url(#g-tip)'"/></svg>
+        <button v-for="s in L.stubs" :key="s.key" class="g-stub" :class="{ near: s.ids.some(isNear), dim: s.ids.every(dim) }" :style="box(s, STUB)" :aria-expanded="s.open" @click.stop="toggleFold(s.lane)">
+          <span>✓ {{ s.ids.length }} done</span><small>{{ s.open ? 'hide' : 'show' }}</small></button>
+        <article v-for="{ t, p } in cards" :key="t.id" class="card g-card" :data-id="t.id" tabindex="0" :style="box(p, CH)"
+          :class="{ picked: t.id === picked, near: isNear(t.id), dim: dim(t.id), closed: isClosed(t) }">
+          <div class="id"><span>{{ t.id }}</span><span class="col"><span :title="colName(t.column)">{{ colName(t.column) }}</span><i class="swatch" :style="{ background: colColor(t.column) }"></i></span></div>
+          <div class="title" :title="t.title">{{ t.title }}</div>
+          <div class="meta"><wait-tag :t="t" /><span v-if="ready(t)" class="g-ready">ready</span>
+            <button v-if="t.checklist.length" class="g-list-btn" :aria-expanded="listOf === t.id" :aria-label="'Checklist of ' + t.id + ', ' + done(t) + ' of ' + t.checklist.length + ' done'"
+              @click.stop="listOf = listOf === t.id ? null : t.id" @keydown.esc="list && ($event.stopPropagation(), listOf = null)">☑ {{ done(t) }}/{{ t.checklist.length }}<icon name="chevron" :size="12" /></button></div>
+          <div v-if="t.checklist.length" class="progress"><span :style="{ width: done(t) / t.checklist.length * 100 + '%' }"></span></div>
+        </article>
+        <ul v-if="list" ref="listEl" class="g-list" :style="{ left: list.p.x + 'px', top: list.p.y + CH + 4 + 'px', width: CW + 'px' }" :aria-label="'Checklist of ' + list.t.id" @click.stop @mousedown.prevent>
+          <li v-for="(c, i) in list.t.checklist" :key="i" :class="{ fin: c.done }"><span>{{ c.done ? '☑' : '☐' }}</span><span>{{ c.text }}</span></li></ul>
+      </div>
     </div>
   </div>
 </script>
@@ -1211,7 +1283,7 @@ if (!window.Vue || !window.marked || !window.DOMPurify) {
 }
 // ---------- State (from GET /api/board, refreshed on every SSE event) ----------
 // All UI state. S.B is the board from GET /api/board, replaced on every SSE event.
-const S = Vue.reactive({ B: { settings: { perms: {} }, columns: [], members: [], labels: [], priorities: [], tasks: [], stories: [], storyStatuses: [], events: [], seen: {}, db: '' }, openId: null, view: 'board', planId: null, storyId: null, online: null, palOpen: false, projOpen: false, settingsOpen: false, sidePanel: true, saved: '', live: false, q: '', who: '', sort: 'updated', flashId: null,
+const S = Vue.reactive({ B: { settings: { perms: {} }, columns: [], members: [], labels: [], priorities: [], tasks: [], stories: [], storyStatuses: [], events: [], seen: {}, db: '' }, openId: null, view: 'board', planId: null, storyId: null, graphId: null, online: null, palOpen: false, projOpen: false, settingsOpen: false, sidePanel: true, saved: '', live: false, q: '', who: '', sort: 'updated', flashId: null,
   projects: [], proj: null });
 const members = Vue.computed(() => Object.fromEntries(S.B.members.map(m => [m.name, m])));
 const labels = Vue.computed(() => Object.fromEntries(S.B.labels.map(l => [l.name, l.color])));
@@ -1269,15 +1341,18 @@ const doingCols = () => {
   return (named.length ? named : [cs[cs.findIndex(open) + 1]].filter(open)).map(c => c.id);
 };
 // Links between tasks, both ways: open = the unfinished tasks each one waits for, its parent's included (the store's
-// OpenBlockers), blocks = the tasks that name it as a blocker. A blocker that is gone counts as finished.
+// OpenBlockers), waits = the finished ones too (the graph draws them), blocks = the tasks that name it as a blocker.
+// A blocker that is gone counts as finished. ids = every task by its id.
 const links = Vue.computed(() => {
-  const ids = new Map(S.B.tasks.map(t => [t.id, t])), open = {}, blocks = {};
+  const ids = new Map(S.B.tasks.map(t => [t.id, t])), waits = {}, open = {}, blocks = {};
   for (const t of S.B.tasks) {
     const own = t.blockedBy || [], up = ids.get(t.parent)?.blockedBy || [];
     for (const id of own) (blocks[id] ||= []).push(t);
-    if (own.length || up.length) open[t.id] = [...new Set([...own, ...up])].map(id => ids.get(id)).filter(b => b && !finished(b));
+    if (!own.length && !up.length) continue;
+    waits[t.id] = [...new Set([...own, ...up])].map(id => ids.get(id)).filter(Boolean);
+    open[t.id] = waits[t.id].filter(b => !finished(b));
   }
-  return { open, blocks, doing: doingCols() };
+  return { ids, waits, open, blocks, doing: doingCols() };
 });
 const randColor = () => '#' + (Math.random() * 0xffffff | 0).toString(16).padStart(6, '0');
 // Generic glyphs (not brand logos) for members; Member.icon overrides the name-based default.
@@ -1304,6 +1379,8 @@ const archived = t => S.B.settings.archiveDays > 0 && finished(t) && Date.now() 
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
 const clone = x => JSON.parse(JSON.stringify(x));
 const without = (a, i) => a.filter((_, k) => k !== i);
+// What the header's filter box searches; q in lower case.
+const matches = (t, q) => (t.id + ' ' + t.title + ' ' + t.labels.join(' ')).toLowerCase().includes(q);
 const doneCount = t => t?.checklist.filter(c => c.done).length ?? 0;
 const readHash = () => decodeURIComponent(location.hash.slice(1));
 const hashOf = (...parts) => '#' + parts.map(encodeURIComponent).join('/');
@@ -1674,8 +1751,8 @@ const Board = {
     const dragId = Vue.ref(null), overCol = Vue.ref(null), quickCol = Vue.ref(null), quickText = Vue.ref('');
     const quickEl = Vue.ref(null);
     const visible = Vue.computed(() => {
-      const q = S.q.toLowerCase(), who = S.who;
-      const hit = t => (!who || t.assignee === who) && (!q || (t.id + ' ' + t.title + ' ' + t.labels.join(' ')).toLowerCase().includes(q));
+      const q = S.q.trim().toLowerCase(), who = S.who;
+      const hit = t => (!who || t.assignee === who) && (!q || matches(t, q));
       return S.B.tasks.filter(t => isTop(t) && (q || !archived(t)) && (hit(t) || subsOf(t.id).some(hit)));
     });
     const lists = Vue.computed(() => Object.fromEntries(S.B.columns.map(c => [c.id, sorted(visible.value.filter(t => t.column === c.id))])));
@@ -1884,7 +1961,8 @@ function htmlPlan(page) {
 }
 
 // The views besides the board, each with the item it has open: #project/plans/KBP-7 (or a task on it), #project/stories/KBS-9.
-const VIEW_SEL = { plans: 'planId', stories: 'storyId' };
+// The graph has none: #project/graph.
+const VIEW_SEL = { plans: 'planId', stories: 'storyId', graph: 'graphId' };
 // setView shows view with item id open; the board clears every view's open item.
 function setView(view, id) {
   doneTyping();
@@ -1898,6 +1976,7 @@ const addToPlan = (plan, task) => plan && task && save('set_plan', { id: plan, t
 function openPlan(id = S.planId) { showView('plans', id); }
 function openStory(id = S.storyId) { showView('stories', id); }
 function showBoard() { showView('board'); }
+function showGraph() { showView('graph'); }
 
 // ---------- Drawer (task details, autosave) ----------
 // Leaving a text box saves it: do so before the item it belongs to is switched away.
@@ -2703,6 +2782,52 @@ const Plans = {
 };
 
 
+// ---------- Graph: which task waits for which ----------
+const Graph = {
+  template: '#tpl-graph',
+  setup() {
+    // open: the lanes that show their finished tasks. picked: the task whose links are highlighted, the last one opened.
+    const open = Vue.ref([]), picked = Vue.ref(null), listOf = Vue.ref(null), listEl = Vue.ref(null);
+    Vue.watch(() => S.openId, id => { if (id) picked.value = id; }, { immediate: true });
+    Vue.watch(() => S.proj, () => { open.value = []; picked.value = listOf.value = null; });
+    Vue.watch(listOf, () => listEl.value?.scrollIntoView({ block: 'nearest' }), { flush: 'post' }); // it may open below the visible part
+    // What the layout depends on, as text: most edits, such as a new title, give the same text, so nothing is laid out again.
+    // While another view shows, it stays as it was.
+    const input = Vue.computed(old => {
+      if (S.view !== 'graph') return old;
+      const { ids, waits, blocks } = links.value, linked = new Set();
+      for (const id in blocks) if (ids.has(id)) for (const t of [ids.get(id), ...blocks[id]]) linked.add(t.id);
+      const now = S.B.tasks.filter(t => !archived(t)), shown = now.filter(t => linked.has(t.id)).sort((a, b) => a.created - b.created || (a.id < b.id ? -1 : 1));
+      const list = shown.map(t => ({ id: t.id, lane: storyById(t.story) ? t.story : '', done: finished(t), deps: (waits[t.id] || []).map(b => b.id) }));
+      const lanes = [...(S.B.stories || []).map(x => x.id), ''].filter(id => list.some(t => t.lane === id));
+      return JSON.stringify({ list, lanes, hidden: now.length - shown.length, open: open.value, keep: list.find(t => t.done && t.id === picked.value)?.id });
+    });
+    const L = Vue.computed(() => {
+      if (!input.value) return null;
+      const { list, lanes, hidden, open, keep } = JSON.parse(input.value), { tasks, stubs } = GraphLayout.fold(list, open, keep);
+      const g = GraphLayout.layout(tasks, lanes, stubs);
+      for (const l of g.lanes) { const ts = list.filter(t => t.lane === l.id); l.count = ts.length; l.done = ts.filter(t => t.done).length; }
+      return { ...g, all: new Map(list.map(t => [t.id, t.deps])), total: list.length, hidden }; // all: the folded tasks' links too
+    });
+    const cards = Vue.computed(() => [...L.value.pos].map(([id, p]) => ({ t: links.value.ids.get(id), p })).filter(c => c.t));
+    const near = Vue.computed(() => L.value?.deps.has(picked.value) ? GraphLayout.lineage(L.value.all, picked.value) : null);
+    const isNear = id => !!near.value && (near.value.up.has(id) || near.value.down.has(id));
+    // Highlighted arrows come last, on top. One that others imply shows only at the picked task.
+    const arrows = Vue.computed(() => L.value.edges.filter(e => !e.implied || e.from === picked.value || e.to === picked.value).map(e => ({
+      key: e.from + '>' + e.to, d: GraphLayout.path(e.segs), implied: e.implied,
+      hot: !!near.value && [near.value.up, near.value.down].some(s => s.has(e.from) && s.has(e.to)) })).sort((a, b) => a.hot - b.hot));
+    const list = Vue.computed(() => cards.value.find(c => c.t.id === listOf.value && c.t.checklist.length));
+    const isClosed = t => finished(t) && t.column !== doneCol()?.id;
+    // Not started, and nothing left to wait for. A board without an in-progress column has no started tasks.
+    const ready = t => { const at = id => S.B.columns.findIndex(c => c.id === id); return !finished(t) && !links.value.open[t.id]?.length && (!links.value.doing.length || at(t.column) < at(links.value.doing[0])); };
+    const dim = id => { const q = S.q.trim().toLowerCase(), t = links.value.ids.get(id); return !!q && !!t && !matches(t, q); };
+    const toggleFold = lane => { open.value = open.value.includes(lane) ? open.value.filter(l => l !== lane) : [...open.value, lane]; };
+    const onBlank = e => { listOf.value = null; if (!e.target.closest('.card')) picked.value = null; };
+    const { CW, CH, STUB } = GraphLayout, box = (p, h) => ({ left: p.x + 'px', top: p.y + 'px', width: CW + 'px', height: h + 'px' });
+    return { L, cards, arrows, isNear, picked, listOf, list, listEl, isClosed, ready, dim, toggleFold, onBlank, box, CW, CH, STUB, done: doneCount };
+  },
+};
+
 // ---------- Controls ----------
 document.addEventListener('click', e => {
   // The innermost link wins: sub-task rows and story tags sit inside cards, plan badges inside story task rows.
@@ -2736,9 +2861,9 @@ document.addEventListener('keydown', e => {
 });
 
 Vue.createApp({
-  components: { KbHeader: Header, KbProjects: Projects, KbPalette: Palette, KbSide: Side, KbBoard: Board, KbDrawer: Drawer, KbSettings: Settings, KbPlans: Plans, KbStories: Stories },
+  components: { KbHeader: Header, KbProjects: Projects, KbPalette: Palette, KbSide: Side, KbBoard: Board, KbDrawer: Drawer, KbSettings: Settings, KbPlans: Plans, KbStories: Stories, KbGraph: Graph },
   setup: () => ({ awaiting: Vue.computed(() => S.B.tasks.some(t => t.planStatus === 'awaiting')),
-    openPalette, closePalette, toggleProjects, setPanel, newTask, openPlan, openStory, showBoard, openSettings, closeTask, closeSettings }),
+    openPalette, closePalette, toggleProjects, setPanel, newTask, openPlan, openStory, showBoard, showGraph, openSettings, closeTask, closeSettings }),
 }).use(shared).mount('#app');
 // Drag the left edge of any drawer to resize; width remembered per browser, double-click resets.
 document.querySelectorAll('.drawer').forEach(d => {

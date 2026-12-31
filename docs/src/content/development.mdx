@@ -25,7 +25,8 @@ Needs Go (version in `go.mod`) and [Task](https://taskfile.dev).
 | `internal/mcpserver` | MCP tools, prompts and UTCP |
 | `internal/store` | Domain logic, schema, adapters, file export, Supabase mirror |
 | `internal/objstore` | S3 and folder backends |
-| `web/index.html` | The whole UI |
+| `web/index.html` | The UI |
+| `web/graph.js` | The layout of the Graph view. CI tests it with `node --test web/graph.test.mjs`; `task test` doesn't |
 | `skills/` | The agent skills |
 | `extensions/` | pi and opencode @mention watchers |
 
